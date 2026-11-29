@@ -3344,3 +3344,77 @@ test('new Work declares automatic completion while a saved legacy draft keeps hu
     ).item,
   ).toMatchObject({ completionMode: 'human', tasks: [] });
 });
+
+test('a denied earlier Work Activity page hides the accepted page and preserves the unfinished answer', async ({
+  page,
+}, info) => {
+  const value = await presentation(
+    page,
+    async () => {
+      await page.reload();
+    },
+    {
+      status: 'waiting_for_person',
+      question: 'Which launch day?',
+      questionKind: 'judgment',
+    },
+  );
+  let denyEarlier = true;
+  await page.route(
+    `**/api/work-items/${value.item.id}/history/timeline?*`,
+    (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get('cursor');
+      if (cursor && denyEarlier)
+        return route.fulfill({
+          status: 403,
+          json: { error: 'Progress is no longer available.' },
+        });
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: cursor ? 'earlier' : 'latest',
+              seq: cursor ? 1 : 2,
+              kind: 'wait',
+              content: cursor ? 'Earlier progress' : 'Accepted progress',
+              createdAt: value.item.createdAt,
+            },
+          ],
+          cursor: cursor ?? '',
+          nextCursor: cursor ? '' : 'earlier',
+        },
+      });
+    },
+  );
+  await value.open();
+  const answer = detail(page).getByLabel('Your answer', { exact: true });
+  await answer.fill('Thursday');
+  await detail(page)
+    .getByRole('button', { name: 'Activity', exact: true })
+    .click();
+  const activity = detail(page).getByRole('region', {
+    name: 'Activity',
+    exact: true,
+  });
+  const record = activity.getByText('Accepted progress', { exact: true });
+  await expect(record).toBeVisible();
+  await activity.getByRole('button', { name: 'Earlier', exact: true }).click();
+  await expect(activity.getByRole('alert')).toContainText(
+    'Progress is no longer available.',
+  );
+  await activity.screenshot({
+    path: info.outputPath('denied-work-activity.png'),
+  });
+  await expect(record).toHaveCount(0);
+  denyEarlier = false;
+  await activity
+    .getByRole('button', { name: 'Retry Activity', exact: true })
+    .click();
+  await expect(
+    activity.getByText('Earlier progress', { exact: true }),
+  ).toBeVisible();
+  await detail(page)
+    .getByRole('button', { name: 'Back to item', exact: true })
+    .click();
+  await expect(answer).toHaveValue('Thursday');
+});

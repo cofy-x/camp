@@ -63,7 +63,8 @@ export function WorkItemHistory<K extends Kind>({
     navigation ? query(navigation.cursor) : null,
     { enabled: active },
   );
-  const page = read.data;
+  const accessDenied = read.accessDenied || pending.accessDenied;
+  const page = accessDenied ? undefined : read.data;
   const error = navigationError || pending.error || read.error;
   const refreshed = useRef(refreshKey);
 
@@ -153,7 +154,7 @@ export function WorkItemHistory<K extends Kind>({
       {(!page || navigation) && !error && (
         <p role="status">Loading {title.toLowerCase()}…</p>
       )}
-      {(position.previous.length > 0 || page?.nextCursor) && (
+      {!accessDenied && (position.previous.length > 0 || page?.nextCursor) && (
         <nav className="work-history-navigation" aria-label={`${title} pages`}>
           {timeline && position.previous.length > 0 && (
             <Button

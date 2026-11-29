@@ -139,6 +139,10 @@ A denied review detail hid neither its previously inspected document nor its dec
 
 Both pagers used their accepted rows while an earlier-page read was pending. A 403 on that read left 20 rows visible on the original revision at desktop, narrow and short sizes. Each pager now checks both read scopes. A 503 before denial retains the page, a 503 after denial keeps the page hidden, and an authorized retry shows the correct older row. All 27 review-history browser cases passed across the three sizes, including focus, scroll and return navigation.
 
+### Work history navigation
+
+The Work history page now applies the current and destination read authority before displaying retained records or navigation. The original view showed a prior record after a denied Earlier request. The updated transient and denied navigation cases passed at desktop, touch and short sizes while retaining the independent Work answer draft.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
