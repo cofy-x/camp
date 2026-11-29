@@ -227,6 +227,10 @@ Opening Review history in a short Library switched the same scrolling pane away 
 
 The full checkout test command uses repository metadata and the Go toolchain. The opt-in real Camp regression failed on the original commit after successfully installing its locked dependencies because the immutable verification copy has no `.git` directory. The full checkout command now invokes the same named frontend suite as the explicit Camp project profile. The configured copy passed all 265 frontend tests, typecheck and the Vite build. The full checkout passed documentation, 284 Node cases and the frontend suite. Automatic detection and previously frozen script names retain their original meaning.
 
+### Feature-level runtime cycles
+
+The same emitted graph reporter on the starting and current source found 22 owners in both. Inter-owner edges fell from 98 to 93. The only mutually reachable group shrank from 13 owners to seven. Workspace composes Automation, collaboration and memory views. Work renders Run inspection and collaboration. GitHub opens the collaboration form for a selected event. Automation reads task, memory and Work evidence. Runners consumes Room and Run APIs while Workspace reads Runner readiness. The regression prints a concrete return path if an owner outside that group enters any emitted cycle. It allows edges to disappear, the group to split and unrelated one-way dependencies to be added. Temporary test graphs independently verified all three failure patterns and both allowed changes.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |

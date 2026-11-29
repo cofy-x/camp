@@ -3,18 +3,43 @@ import test from 'node:test';
 import { frontendDependencies } from './frontend-dependencies.mjs';
 
 const graph = frontendDependencies();
+const runtimeOwners = frontendDependencies({ owners: true, runtime: true });
 const dashboard = 'apps/dashboard/src/';
 
 test('the runtime owner map preserves lazy views and excludes type-only edges', () => {
   const source = frontendDependencies({ owners: true });
-  const runtime = frontendDependencies({ owners: true, runtime: true });
-  assert.ok(!runtime.get('team').includes('features/workspace'));
+  assert.ok(!runtimeOwners.get('team').includes('features/workspace'));
   // The registry's development gallery has only a literal lazy import.
-  assert.ok(runtime.get('app').includes('features/gallery'));
-  for (const [owner, imports] of runtime) {
+  assert.ok(runtimeOwners.get('app').includes('features/gallery'));
+  for (const [owner, imports] of runtimeOwners) {
     assert.ok(!imports.includes(owner));
     for (const imported of imports)
       assert.ok(source.get(owner).includes(imported));
+  }
+});
+
+test('runtime owner cycles stay within the reviewed features', () => {
+  const reviewed = new Set([
+    'features/automation',
+    'features/collaboration',
+    'features/github',
+    'features/memory',
+    'features/runners',
+    'features/workitems',
+    'features/workspace',
+  ]);
+  for (const start of runtimeOwners.keys()) {
+    if (reviewed.has(start)) continue;
+    const visited = new Set([start]);
+    const paths = [[start]];
+    for (const path of paths) {
+      for (const next of runtimeOwners.get(path.at(-1))) {
+        if (next === start) assert.fail([...path, next].join(' -> '));
+        if (visited.has(next)) continue;
+        visited.add(next);
+        paths.push([...path, next]);
+      }
+    }
   }
 });
 
