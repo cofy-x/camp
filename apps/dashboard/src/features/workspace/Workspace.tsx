@@ -2,6 +2,7 @@ import { useWorkspaceView } from './useWorkspaceView';
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -14,7 +15,7 @@ import {
   StatusBar,
   WindowVisibilityScope,
 } from '@cofy-x/camp-platinum';
-import type { AppWindowProps } from '@cofy-x/camp-platinum';
+import type { AppWindowProps, DesktopAPI } from '@cofy-x/camp-platinum';
 import type { Message, Reference, Room, Run, RunTimeline } from './api';
 import { isActiveRun, statusLabel, workspaceApi } from './api';
 import { AgentsPanel } from './AgentsPanel';
@@ -51,11 +52,13 @@ import {
 function RoomPane({
   room,
   denied,
+  desktop,
   children,
 }: {
   room?: Room;
   denied: boolean;
-  children: (room: Room) => ReactNode;
+  desktop: DesktopAPI;
+  children: (room: Room, desktop: DesktopAPI) => ReactNode;
 }) {
   const [previous, setPrevious] = useState(room);
   if (!denied && previous !== room) setPrevious(room);
@@ -65,11 +68,27 @@ function RoomPane({
     element.style.display = 'contents';
     return element;
   });
+  const [overlaySignal, setOverlaySignal] = useState(() => AbortSignal.abort());
+  const scopedDesktop = useMemo<DesktopAPI>(() => {
+    const owner = (signal?: AbortSignal) =>
+      signal ? AbortSignal.any([overlaySignal, signal]) : overlaySignal;
+    return {
+      ...desktop,
+      contextMenu: (items, point, signal) =>
+        desktop.contextMenu(items, point, owner(signal)),
+      dialog: (options, signal) => desktop.dialog(options, owner(signal)),
+    };
+  }, [desktop, overlaySignal]);
   const attach = useCallback(
     (marker: HTMLSpanElement | null) => {
       if (!marker) return;
+      const overlays = new AbortController();
       marker.after(host);
-      return () => host.remove();
+      setOverlaySignal(overlays.signal);
+      return () => {
+        overlays.abort();
+        host.remove();
+      };
     },
     [host],
   );
@@ -79,7 +98,7 @@ function RoomPane({
       {retained &&
         createPortal(
           <WindowVisibilityScope visible={Boolean(room)}>
-            {children(retained)}
+            {children(retained, scopedDesktop)}
           </WindowVisibilityScope>,
           host,
         )}
@@ -881,8 +900,13 @@ export function Workspace({ window, desktop }: AppWindowProps) {
                 )}
               </div>
             )}
-          <RoomPane key={roomId} room={room} denied={workspace.roomsDenied}>
-            {(room) =>
+          <RoomPane
+            key={roomId}
+            room={room}
+            denied={workspace.roomsDenied}
+            desktop={desktop}
+          >
+            {(room, desktop) =>
               panel === 'reviews' ? (
                 <>
                   <ReviewList

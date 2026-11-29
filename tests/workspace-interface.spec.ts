@@ -341,6 +341,77 @@ test('members manage their own Agents and cannot share another owner’s Agent',
   }
 });
 
+test('Room overlays retire when their catalog access or selected Room changes', async ({
+  page,
+}, info) => {
+  const room = await createRoom(
+    page,
+    `Room overlays ${randomUUID().slice(0, 8)}`,
+  );
+  const agent = await createAgent(page, 'Room reviewer');
+  const membershipPath = `/rooms/${room.id}/members/${agent.id}`;
+  expect((await mutate(page, membershipPath, {}, 'PUT')).ok()).toBeTruthy();
+  const original = 'Check this Room message before following up.';
+  await post(page, room.name, original);
+  await openRoomMore(page, 'Agents…');
+  const win = workspace(page);
+  const joined = win.getByRole('listitem').filter({ hasText: agent.name });
+  await joined.getByRole('button', { name: 'Leave Room', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(agent.name);
+  let removals = 0;
+  page.on('request', (request) => {
+    if (
+      request.method() === 'DELETE' &&
+      new URL(request.url()).pathname === `/api${membershipPath}`
+    )
+      removals++;
+  });
+  const catalog = '**/api/rooms';
+  const error = 'The Room catalog is unavailable.';
+  await page.route(catalog, (route) =>
+    route.fulfill({ status: 403, json: { error } }),
+  );
+  const revalidate = () =>
+    page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await revalidate();
+  const alert = win.getByRole('alert').filter({ hasText: error });
+  await expect(alert).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await win.screenshot({
+    path: info.outputPath('retired-room-confirmation.png'),
+  });
+  await page.unroute(catalog);
+  await alert.getByRole('button', { name: 'Retry' }).click();
+  await expect(
+    joined.getByRole('button', { name: 'Leave Room', exact: true }),
+  ).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(removals).toBe(0);
+
+  await win.getByRole('button', { name: 'Back to Chat' }).click();
+  const message = win
+    .locator('[data-message-id]')
+    .filter({ hasText: original });
+  await message.getByRole('button', { name: 'More message actions' }).click();
+  const followUp = page.getByRole('menuitem', { name: 'Follow up…' });
+  await expect(followUp).toBeVisible();
+  await page.route(catalog, async (route) => {
+    const response = await route.fetch();
+    const { rooms } = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        rooms: rooms.filter((item: { id: string }) => item.id !== room.id),
+      },
+    });
+  });
+  await revalidate();
+  await expect(win.locator('.p9-window-title')).not.toContainText(room.name);
+  await expect(followUp).toHaveCount(0);
+  await expect(message).toHaveCount(0);
+});
+
 test('removing a Room Agent confirms the work consequence and preserves existing discussion', async ({
   page,
 }, testInfo) => {
