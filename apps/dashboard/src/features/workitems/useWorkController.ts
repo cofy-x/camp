@@ -3,7 +3,7 @@ import type { AppWindowProps } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
-import { type AttentionItem, type AttentionPage } from '../attention/api';
+import type { AttentionItem, AttentionPage } from '../attention/api';
 import {
   workspaceApi,
   type Agent,

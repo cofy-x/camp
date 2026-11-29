@@ -215,6 +215,10 @@ The account read provider owns document visibility and page restoration. Team ow
 
 The existing graph command accepts `--owners` to group file imports by feature or layer and `--runtime` to inspect imports retained in emitted JavaScript before bundling. This includes conditional and lazy loaders. An independent file-by-file comparison confirmed the default graph was unchanged and that grouping either file graph yielded exactly its reported owner edges. The pre-migration snapshot had 195 TypeScript files with 790 distinct source edges and 659 emitted edges. The 22 owners had 101 and 94 edges respectively. The file graph was acyclic. The emitted graph grouped by directory has mutual reachability among Automation, Collaboration, GitHub, Memory, Runners, Work and Workspace. These groups compose each other's views and consume domain APIs. The file-level cycle check remains in force.
 
+### Type-only imports and runtime boundaries
+
+With verbatim module syntax, three declarations that contained only inline type bindings still emitted side-effect imports. All three destination API modules expose declarations without setup side effects. Moving the type marker to the import declaration removed the three emitted edges, including Automation's runtime dependency on the Workspace API. The source types and lazy loaders remain available. The pinned ESLint rule reported all three old declarations. Full lint, TypeScript and the three source-graph tests passed after migration.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |
