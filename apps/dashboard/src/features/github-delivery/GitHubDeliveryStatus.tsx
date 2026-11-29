@@ -1,10 +1,7 @@
-import type { WorkOperation } from '../workitems/useWorkItemOperation';
-import { workItemDetailPath } from '../workitems/api';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
-import { useReadStore } from '../../shared/reads/useRead';
 import { useTeam } from '../../team/TeamContext';
-import { githubDeliveryApi, type GitHubDelivery } from './api';
+import type { GitHubDelivery } from './api';
 
 const labels: Record<string, string> = {
   result: 'Waiting for the work result',
@@ -21,21 +18,26 @@ const labels: Record<string, string> = {
 
 export function GitHubDeliveryStatus({
   delivery,
-  workId,
   editable,
   closing = false,
-  operation,
-  workRevision,
+  busy,
+  blocked,
+  onCheck,
+  onContinue,
   onReviewScope,
   onProjectSettings,
   canRepair = false,
 }: {
   delivery: GitHubDelivery;
-  workId: string;
   editable: boolean;
   closing?: boolean;
-  operation: WorkOperation;
-  workRevision: number;
+  busy: boolean;
+  blocked: boolean;
+  onCheck: (deliveryRevision: number) => Promise<void>;
+  onContinue: (
+    action: 'repair_delivery' | 'retry_delivery',
+    deliveryRevision: number,
+  ) => void;
   onReviewScope?: () => void;
   onProjectSettings?: () => void;
   canRepair?: boolean;
@@ -46,11 +48,10 @@ export function GitHubDeliveryStatus({
   const receiptInFlight = useRef(false);
   const region = useRef<HTMLElement>(null);
   const recoveryControl = useRef<HTMLButtonElement>(null);
-  const reads = useReadStore();
   const checking =
     delivery.reconcile && ['queued', 'working'].includes(delivery.status);
-  const blocked = delivery.status === 'blocked';
-  const inspectRun = blocked && delivery.checkUrl;
+  const deliveryBlocked = delivery.status === 'blocked';
+  const inspectRun = deliveryBlocked && delivery.checkUrl;
   const url =
     inspectRun ||
     delivery.deploymentUrl ||
@@ -112,7 +113,8 @@ export function GitHubDeliveryStatus({
       (code === 'repair_limit' &&
         (!hasRepairEvidence || (delivery.repairs ?? 0) >= 3)));
 
-  const editableBlock = editable && !closing && blocked && !delivery.reconcile;
+  const editableBlock =
+    editable && !closing && deliveryBlocked && !delivery.reconcile;
   const showReceiptCheck =
     editable &&
     delivery.reconcile &&
@@ -122,7 +124,7 @@ export function GitHubDeliveryStatus({
     editableBlock && !showRepair && (reconnect || scopeChanged || allowance);
   const showRetry =
     editableBlock && (canResume || canRecheck) && delivery.stage !== 'result';
-  const actionDisabled = pending || operation.blocked;
+  const actionDisabled = pending || blocked;
 
   useLayoutEffect(() => {
     if (recoveryControl.current?.isConnected !== false) return;
@@ -151,8 +153,7 @@ export function GitHubDeliveryStatus({
     setPending(true);
     setError('');
     try {
-      await githubDeliveryApi.check(workId, delivery.revision);
-      await reads.refresh(workItemDetailPath(workId));
+      await onCheck(delivery.revision);
     } catch (error) {
       setError(
         error instanceof Error
@@ -168,10 +169,10 @@ export function GitHubDeliveryStatus({
   function continueDelivery(button: HTMLButtonElement, repair: boolean) {
     if (actionDisabled) return;
     rememberRecoveryFocus(button);
-    void operation.act(workId, repair ? 'repair_delivery' : 'retry_delivery', {
-      revision: workRevision,
-      deliveryRevision: delivery.revision,
-    });
+    onContinue(
+      repair ? 'repair_delivery' : 'retry_delivery',
+      delivery.revision,
+    );
   }
 
   function rememberRecoveryFocus(button: HTMLButtonElement) {
@@ -269,12 +270,12 @@ export function GitHubDeliveryStatus({
           {showRetry && (
             <Button
               aria-disabled={actionDisabled || undefined}
-              aria-busy={(operation.busy && canRecheck) || undefined}
+              aria-busy={(busy && canRecheck) || undefined}
               onClick={(event) => continueDelivery(event.currentTarget, false)}
               onBlur={(event) => releaseRecoveryFocus(event.currentTarget)}
             >
               {canRecheck
-                ? operation.busy
+                ? busy
                   ? 'Checking…'
                   : 'Check again'
                 : 'Resume delivery'}

@@ -43,6 +43,11 @@ test('shared read contracts, the desktop package and feature startup dependencie
           edge,
         );
       }
+      if (
+        file ===
+        dashboard + 'features/github-delivery/GitHubDeliveryStatus.tsx'
+      )
+        assert.ok(!target.startsWith(dashboard + 'features/workitems/'), edge);
       if (file.startsWith(dashboard + 'shared/reads/'))
         assert.ok(!target.startsWith(dashboard + 'features/'), edge);
     }

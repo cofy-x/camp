@@ -99,6 +99,10 @@ The project-runtime manifest owns the Node and pnpm pair used by the project too
 
 The editor reads the project manifest for both displayed and submitted versions. Command controls receive the resolved package-script capability. The Docker Dashboard stage copies the same manifest. Fifteen focused unit tests passed. The Node editor passed before and after at desktop, touch and short sizes. An expanded run passed 23 of 24 cases. The long Commands form reproduced the same offscreen Save assertion before this change at 900 × 480. Scrolling the short single pane to Save preserved every literal argument on readback.
 
+### Work detail and delivery recovery
+
+The Work detail binds the current Work ID, expected revision, scoped read and recorded operation. The delivery view presents recovery for the current delivery and supplies its revision to the selected action. This removes the view's reverse imports of Work API and operation internals. A direct dependency check protects the boundary. All 257 Dashboard unit tests and 18 targeted browser cases across three viewport sizes passed.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

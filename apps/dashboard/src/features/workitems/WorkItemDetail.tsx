@@ -1,3 +1,4 @@
+import { githubDeliveryApi } from '../github-delivery/api';
 import { GitHubDeliveryStatus } from '../github-delivery/GitHubDeliveryStatus';
 import { useEffect, useRef, useState } from 'react';
 import { Button, type DesktopAPI, type MenuItem } from '@cofy-x/camp-platinum';
@@ -535,9 +536,18 @@ export function WorkItemDetail({
                   item.githubDelivery.status === 'blocked') && (
                   <GitHubDeliveryStatus
                     delivery={item.githubDelivery}
-                    operation={operation}
-                    workRevision={item.revision}
-                    workId={item.id}
+                    busy={operation.busy}
+                    blocked={operation.blocked}
+                    onCheck={async (deliveryRevision) => {
+                      await githubDeliveryApi.check(item.id, deliveryRevision);
+                      await itemRead.refresh();
+                    }}
+                    onContinue={(action, deliveryRevision) =>
+                      void operation.act(item.id, action, {
+                        revision: item.revision,
+                        deliveryRevision,
+                      })
+                    }
                     editable={owner}
                     closing={Boolean(closing)}
                     onReviewScope={() => manage('allowance')}
