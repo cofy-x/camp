@@ -1,19 +1,17 @@
 package storage
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
 const reviewListPageBytes = 320 << 10
+const reviewListCursorBytes = 2048
 
 type ReviewListOptions struct {
 	RoomID     string
@@ -38,33 +36,15 @@ type reviewListCursor struct {
 	ID        string `json:"i"`
 }
 
-func encodeReviewListCursor(cursor reviewListCursor) string {
-	raw, _ := json.Marshal(cursor)
-	return base64.RawURLEncoding.EncodeToString(raw)
-}
-
 func decodeReviewListCursor(raw string, expected reviewListCursor) (reviewListCursor, error) {
-	invalid := func() (reviewListCursor, error) {
-		return reviewListCursor{}, problem("invalid_page", "Carry the original review cursor with the same account and filters.")
-	}
-	if len(raw) > 2048 {
-		return invalid()
-	}
-	decoded, err := base64.RawURLEncoding.DecodeString(raw)
-	if err != nil {
-		return invalid()
-	}
+	invalid := problem("invalid_page", "Carry the original review cursor with the same account and filters.")
 	var out reviewListCursor
-	decoder := json.NewDecoder(bytes.NewReader(decoded))
-	decoder.DisallowUnknownFields()
-	var extra any
-	if decoder.Decode(&out) != nil || decoder.Decode(&extra) != io.EOF {
-		return invalid()
+	if !canonicalCursorJSON.decode(raw, reviewListCursorBytes, &out) {
+		return reviewListCursor{}, invalid
 	}
-	canonical, _ := json.Marshal(out)
 	_, dateErr := time.Parse(time.RFC3339Nano, out.CreatedAt)
-	if !bytes.Equal(canonical, decoded) || out.Version != 1 || out.Actor != expected.Actor || out.Scope != expected.Scope || dateErr != nil || out.ID == "" || len(out.ID) > 128 {
-		return invalid()
+	if out.Version != 1 || out.Actor != expected.Actor || out.Scope != expected.Scope || dateErr != nil || out.ID == "" || len(out.ID) > 128 {
+		return reviewListCursor{}, invalid
 	}
 	return out, nil
 }
@@ -130,7 +110,7 @@ func (s *Store) ListReviews(ctx context.Context, options ReviewListOptions) (out
 			next := page
 			next.CreatedAt, next.ID = row.CreatedAt, row.ID
 			if index == options.Limit {
-				out.NextCursor = encodeReviewListCursor(next)
+				out.NextCursor = encodePageCursor(next)
 				break
 			}
 			out.Reviews = append(out.Reviews, row)
@@ -139,12 +119,12 @@ func (s *Store) ListReviews(ctx context.Context, options ReviewListOptions) (out
 				return err
 			}
 			// Reserve a complete bounded cursor and the HTTP response newline.
-			if len(encoded)+2049 > reviewListPageBytes {
+			if len(encoded)+reviewListCursorBytes+1 > reviewListPageBytes {
 				out.Reviews = out.Reviews[:len(out.Reviews)-1]
 				if len(out.Reviews) == 0 {
 					return problem("invalid_page", "This retained review exceeds the bounded display response.")
 				}
-				out.NextCursor = encodeReviewListCursor(next)
+				out.NextCursor = encodePageCursor(next)
 				break
 			}
 		}

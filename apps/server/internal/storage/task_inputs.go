@@ -188,8 +188,7 @@ func (s *Store) TaskRunsPage(ctx context.Context, id, cursor string, limit int) 
 	for i, row := range rows {
 		if i == limit {
 			last := page.Items[i-1]
-			data, _ := json.Marshal(taskRunCursor{Task: id, At: last.CreatedAt, ID: last.ID})
-			page.NextCursor = base64.RawURLEncoding.EncodeToString(data)
+			page.NextCursor = encodePageCursor(taskRunCursor{Task: id, At: last.CreatedAt, ID: last.ID})
 			break
 		}
 		page.Items = append(page.Items, TaskRunSummary{ID: row.ID, AgentID: row.AgentID, AgentName: row.AgentName, RunnerName: row.RunnerName, ChecksDeferred: row.ChecksDeferred != 0, Status: row.Status, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt})

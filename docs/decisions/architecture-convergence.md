@@ -39,6 +39,10 @@ Library acquires the durable human writer lease from storage and passes it expli
 
 Room policies and collaboration summaries now use the same endpoint builders at each subscriber. The Runner installation read keeps its selected-platform key. Four unused request methods were removed after tracing value references, type references and service injection. The shared read store still controls fetching and invalidation. Regression cases assert encoded identities, policy invalidation and the exact Run reply request. All 257 Vitest tests and TypeScript passed.
 
+### Storage page cursors
+
+Ten typed positions share the raw URL-base64 JSON writer. Each reader still owns its filters, frontier and error. Five require canonical decoded JSON, and two of those also require the original base64 spelling. A uniform strict decoder would have invalidated previously accepted tokens. Historical fixtures passed against the old and new readers, including embedded line breaks in the base64 spelling and extra JSON fields. Room, task and Work history readers retain their own compatibility rules.
+
 ## Remaining work
 
 - Check the deployed Runner import closure on both supported build targets. A successful Go build also checks Go package cycles, but permits dependencies contrary to the architectural contract.

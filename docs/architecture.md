@@ -23,6 +23,8 @@ flowchart LR
 
 Keep these authority boundaries stable as implementations change. Workspace, sandbox, process and checkpoint adapters are composed behind the [native contract](native-runner.md); their different capabilities do not create another source of publication authority. Add an abstraction when it has a distinct owner and an actual caller, and preserve the same journal, permission and recovery guarantees across adapters.
 
+Storage [page cursor encoding](../apps/server/internal/storage/page_cursor.go) preserves each page's field shape. The individual page reader verifies its scope and frontier, including its accepted historical representations.
+
 The [lifecycle map](lifecycles.md) locates state that depends on multiple records or async stages, including browser navigation and recovery.
 
 ## Package boundaries

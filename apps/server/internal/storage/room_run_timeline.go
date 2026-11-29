@@ -83,8 +83,7 @@ type RoomRunTimelinePage struct {
 
 func timelineCursor(position roomRunTimelineCursor, last RunTimeline) string {
 	position.At, position.ID = last.CreatedAt, last.ID
-	data, _ := json.Marshal(position)
-	return base64.RawURLEncoding.EncodeToString(data)
+	return encodePageCursor(position)
 }
 
 // Bound enforces the wire limit on stored summaries and after the Manager adds

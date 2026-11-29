@@ -1,17 +1,15 @@
 package storage
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
-	"io"
 
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
 const reviewEventPageBytes = 128 << 10
+const reviewEventCursorBytes = 1024
 
 type ReviewEventOptions struct {
 	Through int64
@@ -36,32 +34,14 @@ type reviewEventCursor struct {
 	Before  int64  `json:"b"`
 }
 
-func encodeReviewEventCursor(page reviewEventCursor) string {
-	raw, _ := json.Marshal(page)
-	return base64.RawURLEncoding.EncodeToString(raw)
-}
-
 func decodeReviewEventCursor(raw string, expected reviewEventCursor) (reviewEventCursor, error) {
-	invalid := func() (reviewEventCursor, error) {
-		return reviewEventCursor{}, problem("invalid_page", "Carry this review's original history cursor with the same account and revision.")
-	}
-	if len(raw) > 1024 {
-		return invalid()
-	}
-	decoded, err := base64.RawURLEncoding.DecodeString(raw)
-	if err != nil {
-		return invalid()
-	}
+	invalid := problem("invalid_page", "Carry this review's original history cursor with the same account and revision.")
 	var out reviewEventCursor
-	decoder := json.NewDecoder(bytes.NewReader(decoded))
-	decoder.DisallowUnknownFields()
-	var extra any
-	if decoder.Decode(&out) != nil || decoder.Decode(&extra) != io.EOF {
-		return invalid()
+	if !canonicalCursorJSON.decode(raw, reviewEventCursorBytes, &out) {
+		return reviewEventCursor{}, invalid
 	}
-	canonical, _ := json.Marshal(out)
-	if !bytes.Equal(canonical, decoded) || out.Version != 1 || out.Actor != expected.Actor || out.Review != expected.Review || out.Through < 1 || out.Before < 1 || out.Before > out.Through || (expected.Through != 0 && expected.Through != out.Through) {
-		return invalid()
+	if out.Version != 1 || out.Actor != expected.Actor || out.Review != expected.Review || out.Through < 1 || out.Before < 1 || out.Before > out.Through || (expected.Through != 0 && expected.Through != out.Through) {
+		return reviewEventCursor{}, invalid
 	}
 	return out, nil
 }
@@ -103,7 +83,7 @@ func (s *Store) ReviewEvents(ctx context.Context, id string, options ReviewEvent
 		if options.Cursor == "" {
 			page.Before = page.Through
 		}
-		out.Through, out.Cursor = page.Through, encodeReviewEventCursor(page)
+		out.Through, out.Cursor = page.Through, encodePageCursor(page)
 		rows, e := q.ReviewEventPage(ctx, sqlgen.ReviewEventPageParams{ReviewID: id, BeforeRevision: page.Before, ThroughRevision: page.Through, ResultLimit: int64(options.Limit + 1)})
 		if e != nil {
 			return e
@@ -112,7 +92,7 @@ func (s *Store) ReviewEvents(ctx context.Context, id string, options ReviewEvent
 			next := page
 			next.Before = row.Revision
 			if index == options.Limit {
-				out.NextCursor = encodeReviewEventCursor(next)
+				out.NextCursor = encodePageCursor(next)
 				break
 			}
 			out.Events = append(out.Events, ReviewEvent{ID: row.ID, Seq: row.Seq, ReviewID: row.ReviewID, ActorUserID: row.ActorUserID, ActorName: row.ActorName, Action: row.Action, Comment: row.Comment, Commit: row.CommitID, ReviewerUserID: row.ReviewerUserID, Revision: row.Revision, MessageID: row.MessageID, CreatedAt: row.CreatedAt})
@@ -121,12 +101,12 @@ func (s *Store) ReviewEvents(ctx context.Context, id string, options ReviewEvent
 				return e
 			}
 			// Reserve a complete next cursor and the response newline.
-			if len(encoded)+1025 > reviewEventPageBytes {
+			if len(encoded)+reviewEventCursorBytes+1 > reviewEventPageBytes {
 				out.Events = out.Events[:len(out.Events)-1]
 				if len(out.Events) == 0 {
 					return problem("invalid_page", "This retained event exceeds the bounded history response.")
 				}
-				out.NextCursor = encodeReviewEventCursor(next)
+				out.NextCursor = encodePageCursor(next)
 				break
 			}
 		}

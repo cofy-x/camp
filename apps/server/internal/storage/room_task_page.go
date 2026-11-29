@@ -66,8 +66,7 @@ func (s *Store) RoomTasksPage(ctx context.Context, room, cursor string, attentio
 		size += len(v.value) + 1
 		if i < len(rows)-1 {
 			position.At, position.ID = v.at, v.id
-			raw, _ := json.Marshal(position)
-			page.NextCursor = base64.RawURLEncoding.EncodeToString(raw)
+			page.NextCursor = encodePageCursor(position)
 		} else {
 			page.NextCursor = ""
 		}
