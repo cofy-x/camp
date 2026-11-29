@@ -115,6 +115,10 @@ The resource catalog and Room list now come directly from the account-scoped rea
 
 The source pin check covers the Go and Node tool-manager files, the direct Node and Go base images in the root Dockerfile and explicit pnpm bootstrap commands used in Make, Docker and workflow jobs. Independent tools can still read their required native configuration. The browser policy check reads the pnpm expectation from the package manifest. A mismatched checkout fixture failed on the old checker and passed the new diagnostics. The 21 documentation and CI policy tests passed, as did lint and the repository documentation check.
 
+### Runner manifest identity
+
+The installer pin and runtime sidecar each validate the same manifest bytes before decoding. The legacy standalone bundle and the inexpensive installed-status path retain their separate checks. A system-call trace of a real stage changed from two read opens to one for the installed manifest. Pin and sidecar error ordering, Linux and Mac roles, the installation barrier and ten focused race tests passed, including six verification passes over 10,004 declared files.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
