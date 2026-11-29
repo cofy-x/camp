@@ -277,7 +277,7 @@ for (const restored of [true, false])
       await expect(retry).toBeVisible();
       await expect(item).toHaveCount(0);
       access = 'current';
-      await retry.click();
+      await revalidate();
       await expect(retry).toHaveCount(0);
     }
     await openRoomMore(page, 'Rename Room…');
@@ -297,7 +297,7 @@ for (const restored of [true, false])
     await expect(edit).toBeDisabled();
     expect(requests).toEqual([]);
     access = restored ? 'restored' : 'removed';
-    await retry.click();
+    await revalidate();
     await expect(retry).toHaveCount(0);
     if (!restored) {
       await expect(win.locator('.p9-window-title')).not.toContainText(
@@ -334,7 +334,7 @@ for (const restored of [true, false])
     await expect(retryWrite).toBeDisabled();
     await expect(check).toBeEnabled();
     access = 'removed';
-    await retry.click();
+    await revalidate();
     await expect(win.locator('.p9-window-title')).not.toContainText(
       selected.name,
     );
