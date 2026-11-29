@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -18,6 +19,7 @@ import {
   type Publication,
 } from './api';
 import type { Reference } from '../workspace/api';
+import type { FileVersion } from '../../shared/content/fileVersion';
 import { useTeam } from '../../team/TeamContext';
 import { useRead } from '../../shared/reads/useRead';
 import { useAccount } from '../../team/AuthContext';
@@ -51,6 +53,10 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   const sourcesToggle = useRef<HTMLButtonElement>(null);
   const importLauncher = useRef<HTMLButtonElement>(null);
   const libraryActions = useRef<HTMLButtonElement>(null);
+  const fileSelection = useRef<HTMLDivElement>(null);
+  const previewPosition = useRef<{ file: FileVersion; top: number } | null>(
+    null,
+  );
   const sourcesPanel = useRef<HTMLElement>(null);
   const closeSources = () => {
     setSourcesOpen(false);
@@ -110,6 +116,18 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   const commit = filesRead.data?.commit ?? '';
   const path = files.includes(requestedPath) ? requestedPath : (files[0] ?? '');
   useEffect(() => setReviewScope(null), [resourceId, path]);
+  useLayoutEffect(() => {
+    if (reviewScope) return;
+    const position = previewPosition.current;
+    previewPosition.current = null;
+    if (
+      fileSelection.current &&
+      position?.file.resourceId === resourceId &&
+      position.file.path === path &&
+      position.file.commit === commit
+    )
+      fileSelection.current.scrollTop = position.top;
+  }, [reviewScope, resourceId, path, commit]);
   const [pending, setPending] = useState(false);
   const editorRequest = useRef(0);
   const editorController = useRef<AbortController | null>(null);
@@ -201,11 +219,17 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
             },
             {
               label: 'Review history…',
-              action: () =>
+              action: () => {
+                // Short windows share the outer scroller between the preview and history.
+                previewPosition.current ??= {
+                  file: selected,
+                  top: fileSelection.current?.scrollTop ?? 0,
+                };
                 setReviewScope({
                   resourceId: resource.id,
                   path: selected.path,
-                }),
+                });
+              },
             },
           ],
         });
@@ -684,6 +708,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     sourcesToggle,
     importLauncher,
     libraryActions,
+    fileSelection,
     sourcesPanel,
     closeSources,
     requestReview,

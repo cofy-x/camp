@@ -219,6 +219,10 @@ The existing graph command accepts `--owners` to group file imports by feature o
 
 With verbatim module syntax, three declarations that contained only inline type bindings still emitted side-effect imports. All three destination API modules expose declarations without setup side effects. Moving the type marker to the import declaration removed the three emitted edges, including Automation's runtime dependency on the Workspace API. The source types and lazy loaders remain available. The pinned ESLint rule reported all three old declarations. Full lint, TypeScript and the three source-graph tests passed after migration.
 
+### File preview position in short windows
+
+Opening Review history in a short Library switched the same scrolling pane away from the preview. Returning reset its measured 180-pixel offset to zero on the original and migrated views. The controller now restores the outer pane before paint only when resource, path and commit still match. The regression also opens history twice, resizes an existing window and verifies focus restoration. All 42 adjacent browser cases across three sizes and six independent repetitions of the reading case passed.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |

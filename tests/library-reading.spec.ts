@@ -54,6 +54,35 @@ async function expectOneReadingScroller(win: Locator) {
     .toBe(1);
 }
 
+async function checkPreviewReturnPosition(page: Page) {
+  const win = library(page);
+  const fileTab = win.locator('.camp-file-tab:not([hidden])');
+  const readingPane = (await fileTab.evaluate(
+    (element) => getComputedStyle(element).overflowY === 'visible',
+  ))
+    ? win.locator('.camp-file-selection')
+    : fileTab;
+  const readingPosition = await readingPane.evaluate((element) => {
+    element.scrollTop = 180;
+    return element.scrollTop;
+  });
+  expect(readingPosition).toBeGreaterThan(0);
+  await openLibraryAction(page, 'Review history…');
+  await expect(
+    win.getByRole('region', { name: 'Document reviews' }),
+  ).toContainText('No reviews yet.');
+  await openLibraryAction(page, 'Review history…');
+  await win
+    .getByRole('button', { name: 'Back to Preview', exact: true })
+    .click();
+  await expect(
+    win.getByRole('button', { name: 'More Library actions', exact: true }),
+  ).toBeFocused();
+  expect(await readingPane.evaluate((element) => element.scrollTop)).toBe(
+    readingPosition,
+  );
+}
+
 test('an empty resource can configure its environment without starting agent work', async ({
   page,
   isMobile,
@@ -353,7 +382,7 @@ test('Library renders readable Markdown and keeps file actions safe in small win
   page,
   isMobile,
 }, testInfo) => {
-  const room = await createRoom(page, `reading-${testInfo.project.name}`);
+  const room = await createRoom(page, `reading-${randomUUID().slice(0, 8)}`);
   const path = 'handoff/customer-onboarding-guide.md';
   const otherPath = 'zz-checklist.txt';
   const content = [
@@ -469,12 +498,6 @@ test('Library renders readable Markdown and keeps file actions safe in small win
     .click();
   await expect(preview.locator('pre')).toHaveText(content);
   await expect(preview.getByRole('table')).toHaveCount(0);
-  const readingPane = win.locator('.camp-file-tab:not([hidden])');
-  const readingPosition = await readingPane.evaluate((element) => {
-    element.scrollTop = 180;
-    return element.scrollTop;
-  });
-  expect(readingPosition).toBeGreaterThan(0);
   await expect(
     win.getByRole('tab', { name: 'Reviews & Delivery', exact: true }),
   ).toHaveCount(0);
@@ -484,20 +507,8 @@ test('Library renders readable Markdown and keeps file actions safe in small win
   await expect(
     win.getByRole('combobox', { name: 'Use in room', exact: true }),
   ).toHaveCount(0);
-  await openLibraryAction(page, 'Review history…');
-  await expect(
-    win.getByRole('region', { name: 'Document reviews' }),
-  ).toContainText('No reviews yet.');
-  await win
-    .getByRole('button', { name: 'Back to Preview', exact: true })
-    .click();
-  await expect(
-    win.getByRole('button', { name: 'More Library actions', exact: true }),
-  ).toBeFocused();
+  await checkPreviewReturnPosition(page);
   await expect(preview.locator('pre')).toHaveText(content);
-  expect(await readingPane.evaluate((element) => element.scrollTop)).toBe(
-    readingPosition,
-  );
   await preview
     .getByRole('button', { name: 'Show preview', exact: true })
     .click();
@@ -551,6 +562,7 @@ test('Library renders readable Markdown and keeps file actions safe in small win
   const end = preview.getByText('Document end marker.', { exact: true });
   await end.scrollIntoViewIfNeeded();
   await expect(end).toBeInViewport();
+  await checkPreviewReturnPosition(page);
   const edit = win.getByRole('button', { name: 'Edit Text', exact: true });
   await edit.scrollIntoViewIfNeeded();
   await expect(edit).toBeInViewport();

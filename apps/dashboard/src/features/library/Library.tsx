@@ -25,6 +25,7 @@ export function Library({ desktop, window }: AppWindowProps) {
     sourcesToggle,
     importLauncher,
     libraryActions,
+    fileSelection,
     sourcesPanel,
     closeSources,
     requestReview,
@@ -488,7 +489,7 @@ export function Library({ desktop, window }: AppWindowProps) {
                     </button>
                   ))}
                 </nav>
-                <div className="camp-file-selection">
+                <div className="camp-file-selection" ref={fileSelection}>
                   {reference ? (
                     <FileDetail
                       resource={resource}
