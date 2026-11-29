@@ -155,6 +155,10 @@ Three imports made the shared source layer depend on Team. Recorded-operation re
 
 Inbox, Work history, the Review list and Review history now use the same typed selector while both their current and destination reads are active. A transient destination error retains the current page, including an authorized empty result. Denial on either read hides it. Only the individual navigation owner can commit the destination. Eight table cases, all 43 read-store tests and 15 targeted browser cases across three viewport sizes passed.
 
+### GitHub source submission and recovery
+
+A tab-storage failure previously displayed receipt recovery for a request that had never been sent. A synchronous submission guard now preserves the distinction between storage failure, an in-flight write and an uncertain response. The same retained ID is available to check after a lost response. Source creation shows recovery above the source list and disabled fields, making it reachable immediately on short windows. The former code failed the storage case at each of three viewport sizes and the post-reload viewport check at 900 × 480. All six corrected cases passed, including two submissions in one event turn producing a single POST.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

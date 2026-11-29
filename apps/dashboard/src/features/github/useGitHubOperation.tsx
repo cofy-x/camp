@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
 import { APIError } from '../../shared/api/http';
 import {
@@ -23,12 +23,15 @@ export function useGitHubOperation(scope: string) {
       (value): value is string => typeof value === 'string',
     ),
   );
+  const pending = useRef(recovery);
+  const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [missing, setMissing] = useState(false);
 
   function confirmed() {
     clearSessionReceipt(key);
+    pending.current = null;
     setRecovery(null);
     setError('');
     setMissing(false);
@@ -36,19 +39,30 @@ export function useGitHubOperation(scope: string) {
   }
 
   async function run(action: (requestId: string) => Promise<unknown>) {
-    if (busy || recovery) return false;
+    if (inFlight.current || pending.current) return false;
+    inFlight.current = true;
     const requestId = crypto.randomUUID();
     setBusy(true);
     setError('');
     try {
       writeSessionReceipt(key, requestId);
+      pending.current = requestId;
       await action(requestId);
       confirmed();
       return true;
     } catch (error) {
-      if (!(error instanceof APIError) || !error.status || error.status >= 500)
-        setRecovery(requestId);
-      else clearSessionReceipt(key);
+      if (pending.current === requestId) {
+        if (
+          !(error instanceof APIError) ||
+          !error.status ||
+          error.status >= 500
+        )
+          setRecovery(requestId);
+        else {
+          clearSessionReceipt(key);
+          pending.current = null;
+        }
+      }
       setError(
         error instanceof Error
           ? error.message
@@ -57,15 +71,18 @@ export function useGitHubOperation(scope: string) {
       team.refresh();
       return false;
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
 
   async function check() {
-    if (!recovery || busy) return;
+    const requestId = pending.current;
+    if (!requestId || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     try {
-      await githubApi.receipt(recovery);
+      await githubApi.receipt(requestId);
       confirmed();
     } catch (error) {
       setMissing(error instanceof APIError && error.status === 404);
@@ -77,6 +94,7 @@ export function useGitHubOperation(scope: string) {
             : 'Could not check the saved operation.',
       );
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }

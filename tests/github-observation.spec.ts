@@ -666,3 +666,56 @@ test('reading needs no execution setup and the authorization form keeps its bloc
   expect(starts).toBe(0);
   expect(errors.errors).toEqual([]);
 });
+
+test('GitHub source submission waits for a retained request and sends it once', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const room = await createRoom(
+    page,
+    `Source storage ${randomUUID().slice(0, 8)}`,
+  );
+  await openRoomMore(page, 'Sources & rules…');
+  const panel = settings(page);
+  await panel.getByText('Connect GitHub…', { exact: true }).click();
+  const repository = panel.getByLabel('Repository', { exact: true });
+  await repository.fill('camp-example/research');
+  await panel.getByLabel('Webhook secret', { exact: true }).fill(secret);
+  let requests = 0;
+  await page.route(`**/api/rooms/${room.id}/github-sources`, (route) => {
+    if (route.request().method() === 'POST') requests++;
+    return route.fallback();
+  });
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.includes(':github-operation:')) {
+        Storage.prototype.setItem = save;
+        throw new DOMException('Tab storage is full.', 'QuotaExceededError');
+      }
+      save.call(this, key, value);
+    };
+  });
+  const add = panel.getByRole('button', { name: 'Add Source', exact: true });
+  await add.click();
+  await expect(panel.getByRole('alert')).toContainText(
+    'Camp could not retain this request',
+  );
+  await panel.screenshot({
+    path: info.outputPath('source-storage-failure.png'),
+  });
+  expect(requests).toBe(0);
+  await expect(
+    panel.getByRole('button', { name: 'Check Saved Operation' }),
+  ).toHaveCount(0);
+  await expect(repository).toBeEnabled();
+  await expect(repository).toHaveValue('camp-example/research');
+  await add.evaluate((button: HTMLButtonElement) => {
+    button.form!.requestSubmit();
+    button.form!.requestSubmit();
+  });
+  await expect(panel.locator('.github-sources li')).toContainText(
+    'camp-example/research',
+  );
+  expect(requests).toBe(1);
+});
