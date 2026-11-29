@@ -183,6 +183,10 @@ Selecting a Runner import from history previously left its status and Cancel con
 
 The application now supplies the single synchronous owner-change callback to the authentication gate. It suspends uploads and switches the conversation owner before publishing the accepted session. Sign Out still waits for private writers and logout. This removed two reverse feature imports from the authentication gate. A graph rule rejects their return. The 23 upload and conversation unit cases, 15 auth and draft scenarios, and three real sign-out and sign-in round trips at different viewport sizes passed. The latter recovered the same Room and unsent text.
 
+### Runner connection code
+
+The connection view drops the issued plaintext when it observes consumption or revocation. A denied history read hides the code and registration details. A later allowed read can restore the known terminal status even when the bounded history has dropped that row. The former fallback showed the consumed credential again after denial. Nine connection cases across three viewport sizes covered issuance, consumption, denial and history eviction.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |

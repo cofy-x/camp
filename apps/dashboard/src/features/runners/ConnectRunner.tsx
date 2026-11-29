@@ -72,12 +72,24 @@ export function ConnectRunner({
     platforms.find((item) => item.id === platform)?.name ?? platform;
   const installation =
     observedInstallation?.target === platform ? observedInstallation : null;
-  const latest =
-    enrollments.find((item) => item.id === enrollment?.enrollment.id) ??
-    enrollment?.enrollment;
+  const observed = enrollments.find(
+    (item) => item.id === enrollment?.enrollment.id,
+  );
+  // Consumption and revocation permanently invalidate the issued credential,
+  // even after that history record leaves the bounded list.
+  useEffect(() => {
+    if (
+      enrollment?.token &&
+      observed &&
+      (observed.revoked || observed.runnerId)
+    )
+      setEnrollment({ enrollment: observed, token: '' });
+  }, [enrollment, observed]);
+  const latest = observed ?? enrollment?.enrollment;
   const consumed = latest?.runnerId;
   const expired = latest && new Date(latest.expiresAt).getTime() <= Date.now();
-  const visibleCode = enrollment && !latest?.revoked && !consumed && !expired;
+  const visibleCode =
+    enrollment?.token && !latest?.revoked && !consumed && !expired;
   const unused = enrollments.filter(
     (item) =>
       !item.revoked &&
@@ -291,7 +303,7 @@ export function ConnectRunner({
         aria-label="Connect this machine"
       >
         <h3>2. Connect this machine</h3>
-        {consumed ? (
+        {codesRead.accessDenied ? null : consumed ? (
           <>
             <p role="status">
               {latest.name} registered. Finish setup on its machine, then open

@@ -2174,3 +2174,72 @@ test('a revoked import status hides another import’s details and keeps its rec
     .click();
   await expect(title).toBeVisible();
 });
+
+test('withdrawing the enrollment list cannot redisplay an already consumed connection code', async ({
+  page,
+}, info) => {
+  await mockRunners(page);
+  await signIn(page);
+  const notify = await fixtureNotifications(page);
+  await page.reload();
+  const enrollment = {
+    id: 'fixture-code',
+    name: 'Fixture machine',
+    expiresAt: '2030-01-01T00:00:00Z',
+  };
+  let consumed = false;
+  let denied = false;
+  let issued = 0;
+  await page.route('**/api/runner-enrollments', (route) => {
+    if (route.request().method() === 'POST') {
+      issued++;
+      return route.fulfill({
+        json: { enrollment, token: 'test-only-enrollment' },
+      });
+    }
+    if (denied)
+      return route.fulfill({
+        status: 403,
+        json: { error: 'Enrollment access was withdrawn.' },
+      });
+    return route.fulfill({
+      json: {
+        enrollments: consumed
+          ? [{ ...enrollment, runnerId: runners[0].id }]
+          : [],
+      },
+    });
+  });
+  await openApp(page, 'Runners');
+  const panel = await connectRunner(page);
+  await panel.getByLabel('Runner name', { exact: true }).fill(enrollment.name);
+  await panel
+    .getByRole('button', { name: 'Create Connection Code', exact: true })
+    .click();
+  const code = panel.getByLabel('Connection code', { exact: true });
+  await expect(code).toBeVisible();
+  consumed = true;
+  await notify('runner_enrollment.updated', '', enrollment.id);
+  const registered = panel.getByRole('button', {
+    name: 'Open Runner',
+    exact: true,
+  });
+  await expect(registered).toBeVisible();
+  await expect(code).toHaveCount(0);
+  denied = true;
+  await notify('runner_enrollment.updated', '', enrollment.id);
+  await expect(panel.getByRole('alert')).toContainText(
+    'Enrollment access was withdrawn.',
+  );
+  await panel.screenshot({
+    path: info.outputPath('denied-enrollment.png'),
+    mask: [code],
+  });
+  await expect(code).toHaveCount(0);
+  await expect(registered).toHaveCount(0);
+  denied = false;
+  consumed = false; // The bounded list no longer includes the finalized record.
+  await panel.getByRole('button', { name: 'Retry Codes', exact: true }).click();
+  await expect(registered).toBeVisible();
+  expect(issued).toBe(1);
+});
