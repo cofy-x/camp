@@ -61,6 +61,10 @@ The former projection re-encoded the accepted prefix for every change. `Benchmar
 
 The Runner packager consumes the archive builder's filename, SHA-256, compressed size and unpacked byte count for the installer pin and offline catalog. The staging manifest supplies its digest once. The previous packager repeated the hash and tree walk. Verification still reads transferred bytes and validates the descriptor. The archive test checks identical tar bytes, content-addressed naming, byte counts and link handling. The release/worker tests and Go archive tool tests passed. Host-native package qualification requires its separately installed runtimes.
 
+### File mode fixtures
+
+A full source run under umask 077 exposed two checkpoint tests that requested exact modes only during file creation. Their synthetic source now explicitly sets the modes whose restoration is under test. The managed runtime install check now compares the extracted executable with a file created with its archive mode under the same umask, and also requires owner execute permission. This retains the installer’s private runtime semantics. The previous tests failed under 077. The checkpoint suite passed under 077 and 022, and the CLI install test passed under 077, 027 and 022.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

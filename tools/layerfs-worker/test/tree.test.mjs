@@ -85,7 +85,10 @@ test('complete captures retain binary, modes, empty directories, dotfiles, ignor
   for (const dir of ['.git', 'empty', 'node_modules', 'a'])
     await mkdir(path.join(source, dir), { mode: 0o750 });
   const bytes = Buffer.from([0, 1, 255, 254, 0, 128]);
-  await writeFile(path.join(source, 'a/member'), bytes, { mode: 0o755 });
+  // Set the exact input modes whose preservation is checked after restore.
+  await chmod(path.join(source, 'empty'), 0o750);
+  await writeFile(path.join(source, 'a/member'), bytes);
+  await chmod(path.join(source, 'a/member'), 0o755);
   // This path precedes a/member in canonical byte order but is traversed later.
   await link(path.join(source, 'a/member'), path.join(source, 'a.alias'));
   await writeFile(path.join(source, '.git/HEAD'), 'ref: refs/heads/main\n');
@@ -176,9 +179,8 @@ test('packed captures retain the legacy manifest, deduplicate content and surviv
   const { root, source } = await fixture(t);
   await writeFile(path.join(source, 'empty'), '');
   await writeFile(path.join(source, 'first'), 'shared content');
-  await writeFile(path.join(source, 'second'), 'shared content', {
-    mode: 0o755,
-  });
+  await writeFile(path.join(source, 'second'), 'shared content');
+  await chmod(path.join(source, 'second'), 0o755);
   await writeFile(path.join(source, 'large'), Buffer.alloc(100_000, 37));
   const legacy = await captureTree(source, path.join(root, 'captures'), {
     smallFilePack: false,
