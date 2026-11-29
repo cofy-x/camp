@@ -23,7 +23,10 @@ func TestStoppedSourceChangesPreserveOtherSettingsAndRejectStaleIdentity(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = SaveSources(config, map[string]string{"notes": source}); err != nil {
+	// The caller may still hold an older configuration for the same registration.
+	previous := config
+	previous.Slots = 1
+	if err = SaveSources(previous, map[string]string{"notes": source}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := LoadConfig(config.DataDir)

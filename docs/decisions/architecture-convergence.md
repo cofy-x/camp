@@ -127,6 +127,10 @@ Migration 47 creates a read-only SQLite view used by both the Room timeline and 
 
 The summary, full details and paged Activity each gate their retained data on the corresponding read scope. A stale Stop response cannot restore a cleared Run. Three browser regressions on the original view displayed an agent identity, a file outside the summary, or a prior Activity entry after its read was denied. Each passed at desktop, touch and short sizes after migration. The full nine-case Chromium inspector suite passed, including Stop, frozen Activity and diagnostics.
 
+### Stopped Runner configuration
+
+Workspace selection, tool grants and source aliases use one private update path. It holds the stopped-owner lock, reloads disk state, checks Runner, storage and registration identities and saves a single selected change. Each caller retains its validation order and field-specific error. Installation metadata uses a different identity contract. The stale-snapshot fixture exercises independent edits without losing unrelated fields. The six targeted cases, full daemon race suite and vet passed.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
