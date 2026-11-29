@@ -138,7 +138,7 @@ async function capture(page: Page, scene: string) {
 
 async function presentation(
   page: Page,
-  reload: () => Promise<void>,
+  reload: (item: WorkItem) => Promise<void>,
   initial: Partial<WorkItem> = {},
 ) {
   await signIn(page);
@@ -262,7 +262,7 @@ async function presentation(
       'evidence' | 'decisions' | 'tasks' | 'timers' | 'actions';
     return route.fulfill({ json: { items: item[kind], nextCursor: '' } });
   });
-  await reload();
+  await reload(item);
   return {
     room,
     agent,
@@ -411,27 +411,33 @@ test('Work scheduling shows the linked rule’s authority @work-loop', async ({
   page,
 }) => {
   await page.clock.setFixedTime(new Date('2026-11-22T09:00:00Z'));
+  const policy = { enabled: true, mode: 'auto' };
   const value = await presentation(
     page,
-    async () => {
+    async (item) => {
+      await page.route(
+        `**/api/rooms/${item.roomId}/automation-policies`,
+        (route) =>
+          route.fulfill({
+            json: {
+              policies: [
+                {
+                  ...policy,
+                  id: item.policyId,
+                  roomId: item.roomId,
+                  sourceId: 'room',
+                  ownerUserId: item.ownerUserId,
+                },
+              ],
+            },
+          }),
+      );
       await page.reload();
     },
     {
       goal: 'Summarize weekly customer feedback',
       policyId: 'feedback-follow-up',
     },
-  );
-  const policy = {
-    id: value.item.policyId,
-    roomId: value.room.id,
-    sourceId: 'room',
-    ownerUserId: value.item.ownerUserId,
-    enabled: true,
-    mode: 'auto',
-  };
-  await page.route(
-    `**/api/rooms/${value.room.id}/automation-policies`,
-    (route) => route.fulfill({ json: { policies: [policy] } }),
   );
   const openFollowUp = async () => {
     await value.open();
