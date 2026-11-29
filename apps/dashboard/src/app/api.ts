@@ -28,13 +28,10 @@ export const desktopApi = {
       `/bootstrap?clientId=${encodeURIComponent(getClientId())}`,
     ),
   health: () => request('/health'),
-  layout: (layout: DesktopLayout) => {
-    const body = JSON.stringify({ clientId: getClientId(), layout });
-    // Browsers cap the shared keepalive request budget at 64 KiB.
-    return request<{ ok: boolean }>('/layout', {
+  layout: (layout: DesktopLayout) =>
+    request<{ ok: boolean }>('/layout', {
       method: 'PUT',
-      body,
-      keepalive: new TextEncoder().encode(body).byteLength <= 60_000,
-    });
-  },
+      json: { clientId: getClientId(), layout },
+      keepalive: true,
+    }),
 };

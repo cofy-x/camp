@@ -82,7 +82,6 @@ export interface GitHubReceipt {
 }
 
 const id = encodeURIComponent;
-const body = (value: unknown) => JSON.stringify(value);
 
 export const githubApi = {
   verify: (room: string, source: string, signal: AbortSignal) =>
@@ -96,7 +95,7 @@ export const githubApi = {
   ) =>
     request<{ source: GitHubSource }>(`/rooms/${id(room)}/github-sources`, {
       method: 'POST',
-      body: body(value),
+      json: value,
     }),
   updateSource: (
     source: string,
@@ -109,7 +108,7 @@ export const githubApi = {
   ) =>
     request<{ source: GitHubSource }>(`/github-sources/${id(source)}`, {
       method: 'PATCH',
-      body: body(value),
+      json: value,
     }),
   receipt: (requestId: string) =>
     request<GitHubReceipt>(`/github-requests/${id(requestId)}`),
@@ -130,7 +129,7 @@ export const githubApi = {
   dismiss: (event: string, value: { requestId: string; reason: string }) =>
     request<{ event: GitHubEvent }>(`/github-events/${id(event)}/dismiss`, {
       method: 'POST',
-      body: body(value),
+      json: value,
     }),
   payloadURL: (event: string) => `/api/github-events/${id(event)}/payload`,
 };

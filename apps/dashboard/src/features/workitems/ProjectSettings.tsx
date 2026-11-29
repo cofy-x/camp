@@ -26,7 +26,7 @@ const service = {
   cancelReceipt: (id: string) =>
     request<Receipt>(`/project-setting-requests/${id}/cancel`, {
       method: 'POST',
-      body: '{}',
+      json: {},
     }),
 };
 
@@ -202,7 +202,7 @@ export function ProjectSettings({
         void operation.run((requestId) =>
           request<Receipt>(`/rooms/${roomId}/project-settings`, {
             method: 'POST',
-            body: JSON.stringify({ ...frozen, requestId }),
+            json: { ...frozen, requestId },
           }),
         );
       }}

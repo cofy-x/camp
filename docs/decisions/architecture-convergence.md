@@ -23,6 +23,10 @@ The Dashboard entry point composes the app registry, team/session and feature mo
 
 ## Decisions and verification
 
+### Dashboard request bodies
+
+The shared HTTP request now accepts a JSON object, a multipart form or no payload. All production JSON writers use it. A standalone encoding helper would still allow pre-serialized strings and split keepalive sizing from the actual encoding. Tests exercise DELETE with and without a payload, empty objects, original file uploads, cancellation signals and multibyte layout bytes at the keepalive boundary. All 256 Vitest tests, TypeScript and changed-file lint and formatting passed.
+
 ## Remaining work
 
 - Check the deployed Runner import closure on both supported build targets. A successful Go build also checks Go package cycles, but permits dependencies contrary to the architectural contract.

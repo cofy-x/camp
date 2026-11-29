@@ -176,10 +176,6 @@ export interface AutomationReceipt {
 }
 
 const id = encodeURIComponent;
-const json = (method: string, value: unknown) => ({
-  method,
-  body: JSON.stringify(value),
-});
 
 export function sourceEventPath(eventId: string) {
   return `/automation-events/${id(eventId)}`;
@@ -198,7 +194,7 @@ export const automationApi = {
   ) =>
     request<{ policy: AutomationPolicy }>(
       `/rooms/${id(room)}/automation-policies/${id(source)}`,
-      json('PUT', value),
+      { method: 'PUT', json: value },
     ),
   activity: (
     room: string,
@@ -219,10 +215,10 @@ export const automationApi = {
   receipt: (requestId: string) =>
     request<AutomationReceipt>(`/automation-requests/${id(requestId)}`),
   cancelReceipt: (requestId: string) =>
-    request<AutomationReceipt>(
-      `/automation-requests/${id(requestId)}/cancel`,
-      json('POST', {}),
-    ),
+    request<AutomationReceipt>(`/automation-requests/${id(requestId)}/cancel`, {
+      method: 'POST',
+      json: {},
+    }),
   evaluationContext: <K extends 'work-items' | 'memories'>(
     evaluationId: string,
     kind: K,
@@ -248,10 +244,10 @@ export const automationApi = {
       requestId: string;
     },
   ) =>
-    request<AutomationReceipt>(
-      `/tasks/${id(task)}/subscriptions`,
-      json('PUT', value),
-    ),
+    request<AutomationReceipt>(`/tasks/${id(task)}/subscriptions`, {
+      method: 'PUT',
+      json: value,
+    }),
   deliveryAction: (
     delivery: string,
     action: 'reconcile' | 'resend',
@@ -259,7 +255,7 @@ export const automationApi = {
   ) =>
     request<AutomationReceipt>(
       `/automation-deliveries/${id(delivery)}/${action}`,
-      json('POST', value),
+      { method: 'POST', json: value },
     ),
   credential: (
     source: string,
@@ -272,6 +268,6 @@ export const automationApi = {
   ) =>
     request<AutomationReceipt>(
       `/github-sources/${id(source)}/comment-credential`,
-      json('PUT', value),
+      { method: 'PUT', json: value },
     ),
 };

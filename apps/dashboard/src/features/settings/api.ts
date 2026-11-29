@@ -71,6 +71,6 @@ export const settingsApi = {
   ) =>
     request<ModelSettings>('/settings/models', {
       method: 'PATCH',
-      body: JSON.stringify(value),
+      json: value,
     }),
 };

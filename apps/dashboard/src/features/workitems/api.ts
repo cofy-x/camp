@@ -296,30 +296,28 @@ const id = encodeURIComponent;
 export const workItemDetailPath = (itemId: string) =>
   `/work-items/${id(itemId)}?view=current`;
 
-const post = (value: unknown) => ({
-  method: 'POST',
-  body: JSON.stringify(value),
-});
-
 export const workItemsApi = {
   create: (roomId: string, value: WorkItemInput) =>
-    request<{ item: WorkItem }>(`/rooms/${id(roomId)}/work-items`, post(value)),
+    request<{ item: WorkItem }>(`/rooms/${id(roomId)}/work-items`, {
+      method: 'POST',
+      json: value,
+    }),
   decide: (itemId: string, value: WorkItemOperation) =>
-    request<{ item: WorkItem }>(
-      `/work-items/${id(itemId)}/decisions`,
-      post(value),
-    ),
+    request<{ item: WorkItem }>(`/work-items/${id(itemId)}/decisions`, {
+      method: 'POST',
+      json: value,
+    }),
   act: (itemId: string, action: WorkActionName, value: WorkActionInput) =>
     request<{ item: WorkItem }>(
       `/work-items/${id(itemId)}/actions/${id(action)}`,
-      post(value),
+      { method: 'POST', json: value },
     ),
   receipt: (requestId: string) =>
     request<{ item: WorkItem }>(`/work-item-requests/${id(requestId)}`),
   cancelReceipt: (requestId: string) =>
     request<{ cancelled: boolean }>(
       `/work-item-requests/${id(requestId)}/cancel`,
-      post({}),
+      { method: 'POST', json: {} },
     ),
 };
 
