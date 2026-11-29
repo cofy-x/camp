@@ -4,7 +4,6 @@ package resources
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,7 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
 const (
@@ -207,7 +206,7 @@ func readSnapshotWithPolicy(ctx context.Context, directory string, importing boo
 	return result, errors.Join(issues...)
 }
 
-func differences(before, after snapshot) ([]storage.RunFile, error) {
+func differences(before, after snapshot) ([]runfiles.File, error) {
 	names := make([]string, 0, len(before)+len(after))
 	for name := range before {
 		names = append(names, name)
@@ -218,7 +217,7 @@ func differences(before, after snapshot) ([]storage.RunFile, error) {
 		}
 	}
 	slices.Sort(names)
-	result := []storage.RunFile{}
+	var summary runfiles.Builder
 	for _, name := range names {
 		previous, had := before[name]
 		current, has := after[name]
@@ -231,41 +230,11 @@ func differences(before, after snapshot) ([]storage.RunFile, error) {
 		} else if !has {
 			status = "deleted"
 		}
-		item := storage.RunFile{Path: name, Status: status, Before: preview(previous.content), After: preview(current.content)}
-		candidate := append(result, item)
-		encoded, err := json.Marshal(candidate)
-		if err != nil || len(encoded) > storage.MaxRunFilesSize {
-			const omitted = "[Preview omitted; complete content is included in the patch]"
-			if had {
-				item.Before = omitted
-			}
-			if has {
-				item.After = omitted
-			}
-			candidate = append(result, item)
-			encoded, err = json.Marshal(candidate)
-			if err != nil || len(encoded) > storage.MaxRunFilesSize {
-				return result, errors.New("Changed file paths exceed 1 MiB; the displayable portion has been retained")
-			}
+		if err := summary.Add(name, status, previous.content, current.content); err != nil {
+			return summary.Files(), err
 		}
-		result = candidate
 	}
-	return result, nil
-}
-
-func preview(content []byte) string {
-	if !utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0 {
-		return fmt.Sprintf("[Binary file: %d bytes; complete content is included in the patch]", len(content))
-	}
-	const limit = 128 << 10
-	if len(content) > limit {
-		end := limit
-		for !utf8.Valid(content[:end]) {
-			end--
-		}
-		return string(content[:end]) + "\n[Preview truncated; complete content is included in the patch]"
-	}
-	return string(content)
+	return summary.Files(), nil
 }
 
 // Git reads project ignore rules through a separate empty repository, so source

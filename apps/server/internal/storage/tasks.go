@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -337,7 +338,7 @@ func enqueueTaskRound(ctx context.Context, q *sqlgen.Queries, t *CollaborationTa
 		origin = m.ID
 	}
 	b := t.Budget
-	r := Run{TaskID: t.ID, InputCommit: t.CheckpointCommit, TaskInputRevision: t.InputRevision, RequestedByUserID: t.RequestedByUserID, RunnerID: p.RunnerID, RunnerName: p.RunnerName, ID: newID(), RoomID: t.RoomID, ThreadRootID: t.ThreadRootID, OriginMessageID: origin, AgentID: agentID, AgentSnapshot: p.Agent, ResourceID: t.ResourceID, Environment: t.Environment, Prompt: truncateUTF8(instruction, MaxRunPromptSize), Status: "queued", CreatedAt: now(), UpdatedAt: now(), Model: b.Model, RuntimeKey: b.RuntimeKey, MaxTokens: b.MaxTokens, MaxSteps: b.MaxSteps, TimeoutSeconds: b.TimeoutSeconds, References: t.References, Files: []RunFile{}, Checks: json.RawMessage(`[]`)}
+	r := Run{TaskID: t.ID, InputCommit: t.CheckpointCommit, TaskInputRevision: t.InputRevision, RequestedByUserID: t.RequestedByUserID, RunnerID: p.RunnerID, RunnerName: p.RunnerName, ID: newID(), RoomID: t.RoomID, ThreadRootID: t.ThreadRootID, OriginMessageID: origin, AgentID: agentID, AgentSnapshot: p.Agent, ResourceID: t.ResourceID, Environment: t.Environment, Prompt: truncateUTF8(instruction, MaxRunPromptSize), Status: "queued", CreatedAt: now(), UpdatedAt: now(), Model: b.Model, RuntimeKey: b.RuntimeKey, MaxTokens: b.MaxTokens, MaxSteps: b.MaxSteps, TimeoutSeconds: b.TimeoutSeconds, References: t.References, Files: []runfiles.File{}, Checks: json.RawMessage(`[]`)}
 	if err := authorizeRunExecution(ctx, q, r); err != nil {
 		return err
 	}

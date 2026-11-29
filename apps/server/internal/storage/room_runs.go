@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"strings"
 
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -77,17 +77,8 @@ func validateRun(r Run) error {
 	default:
 		return problem("invalid_run", "The run status is invalid.")
 	}
-	if r.Files == nil {
-		r.Files = []RunFile{}
-	}
-	b, e := json.Marshal(r.Files)
-	if e != nil || len(b) > MaxRunFilesSize {
-		return problem("invalid_run", "The result files exceed the storage limit.")
-	}
-	for _, f := range r.Files {
-		if f.Path == "" || path.IsAbs(f.Path) || path.Clean(f.Path) != f.Path || f.Path == ".." || strings.HasPrefix(f.Path, "../") || strings.ContainsAny(f.Path, "\\\x00") {
-			return problem("invalid_run", "The result file path is invalid.")
-		}
+	if err := runfiles.Validate(r.Files); err != nil {
+		return problem("invalid_run", err.Error())
 	}
 	if len(r.Checks) > MaxRunOutputSize || len(r.Checks) > 0 && !json.Valid(r.Checks) {
 		return problem("invalid_run", "The check results are invalid.")
@@ -370,7 +361,7 @@ func finishRun(ctx context.Context, q *sqlgen.Queries, r Run, summary string, re
 			}
 		}
 		if r.Files == nil {
-			r.Files = []RunFile{}
+			r.Files = []runfiles.File{}
 		}
 		if len(r.Checks) == 0 {
 			r.Checks = json.RawMessage(`[]`)

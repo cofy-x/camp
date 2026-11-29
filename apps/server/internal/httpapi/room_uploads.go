@@ -39,7 +39,7 @@ func (a *API) uploadRoomFile(w http.ResponseWriter, r *http.Request) {
 	}
 	const maxBytes = resources.MaxFileBytes + 32<<10
 	if r.ContentLength > maxBytes {
-		writeError(w, 413, "body_too_large", "Attachments must be no larger than 8 MiB.")
+		writeError(w, 413, "body_too_large", resources.ErrUploadSize.Error())
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
@@ -82,7 +82,7 @@ func (a *API) uploadRoomFile(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(data) > limit {
 			if field == "file" {
-				writeError(w, 413, "file_too_large", "Attachments must be no larger than 8 MiB.")
+				a.fail(w, r, resources.ErrUploadSize)
 			} else {
 				writeError(w, 400, "invalid_upload", "The upload request ID exceeds 128 UTF-8 bytes.")
 			}

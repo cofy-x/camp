@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
 var roomBudget = Budget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180}
@@ -158,7 +160,7 @@ func TestFinishPublishesAndPostsExactlyOnce(t *testing.T) {
 	run.SessionGeneration = session.Generation
 	run.Status = "succeeded"
 	run.ResultCommit = strings.Repeat("b", 40)
-	run.Files = []RunFile{{Path: "report.md", Status: "added", After: "# Report"}}
+	run.Files = []runfiles.File{{Path: "report.md", Status: "added", After: "# Report"}}
 	saved, e := s.FinishRun(ctx, run, "The report is ready.", true)
 	if e != nil || !saved.Published {
 		t.Fatalf("finish %#v %v", saved, e)

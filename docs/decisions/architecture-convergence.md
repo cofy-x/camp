@@ -51,9 +51,14 @@ Task subscription commands and Work watches share one SQL upsert. It returns the
 
 The administrator settings response reads its file count, per-file byte limit and aggregate byte limit from the ingestion constants. Its HTTP contract test compares all three keys and units with the resource package. The endpoint test passed before migration and under the race detector after migration.
 
+### Runner file handling and retained previews
+
+`runfiles` owns the preview JSON shape, size and path checks, and omission of previews when the array reaches its byte limit. Resource capture detects changed paths and SQLite revalidates the retained projection. Upload failures belong to resources and HTTP maps them to their existing status, code and message. Making storage import the Git manager would have coupled persistence to filesystem I/O. The production import test failed on the original tree for both supported Runner targets and passed after migration. Resource, preview and upload race tests passed.
+
+The former projection re-encoded the accepted prefix for every change. `BenchmarkPreviewProjection` measures 2,000 added files with 14-byte contents. Three Linux amd64 samples with three iterations each took 413–419 ms and allocated 166–168 MB per operation on the original tree, compared with 1.08–1.34 ms and 0.87 MB after incremental accounting. This measures preview construction in memory. The exact encoded ceiling, omitted sides and retained prefix are covered separately.
+
 ## Remaining work
 
-- Check the deployed Runner import closure on both supported build targets. A successful Go build also checks Go package cycles, but permits dependencies contrary to the architectural contract.
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
 - Inspect browser module cycles, feature-to-startup edges and links between the design package and Dashboard. Resolve actual violations before adding architecture checks.
 - Review toolchain pins in independently installed runtime packages against their consumers. Distinguish release pins and generated lockfiles from source-build defaults.

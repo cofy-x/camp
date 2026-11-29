@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -29,7 +30,7 @@ func largeConversation(t *testing.T) (*Store, Room) {
 				return err
 			}
 			if i%10 == 0 {
-				run := Run{ID: fmt.Sprintf("execution-%05d", i), RoomID: room.ID, OriginMessageID: name, AgentID: agent.ID, ResourceID: room.ResourceID, Status: "succeeded", CreatedAt: now, UpdatedAt: now, Output: "PRIVATE_ORIGINAL_OUTPUT", AgentSnapshot: Agent{ID: agent.ID, Name: agent.Name, Instructions: strings.Repeat("PRIVATE_INSTRUCTIONS ", 100)}, Files: []RunFile{{Path: "note.md", Status: "added", After: "PRIVATE_FILE_BODY"}}}
+				run := Run{ID: fmt.Sprintf("execution-%05d", i), RoomID: room.ID, OriginMessageID: name, AgentID: agent.ID, ResourceID: room.ResourceID, Status: "succeeded", CreatedAt: now, UpdatedAt: now, Output: "PRIVATE_ORIGINAL_OUTPUT", AgentSnapshot: Agent{ID: agent.ID, Name: agent.Name, Instructions: strings.Repeat("PRIVATE_INSTRUCTIONS ", 100)}, Files: []runfiles.File{{Path: "note.md", Status: "added", After: "PRIVATE_FILE_BODY"}}}
 				if err = createRun(ctx, q, run); err != nil {
 					return err
 				}

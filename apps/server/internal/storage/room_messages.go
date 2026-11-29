@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -232,7 +233,7 @@ func (s *Store) SendMessage(ctx context.Context, room string, input SendMessageI
 		}
 		result = SendResult{Message: m, Runs: []Run{}}
 		for _, agent := range agents {
-			run := Run{RequestedByUserID: actor.ID, Model: b.Model, RuntimeKey: b.RuntimeKey, ID: newID(), RoomID: room, ThreadRootID: in.ThreadRootID, OriginMessageID: m.ID, AgentID: agent.ID, AgentSnapshot: agent, ResourceID: r.ResourceID, Environment: json.RawMessage(resource.Environment), Prompt: in.Content, Status: "queued", CreatedAt: stamp, UpdatedAt: stamp, Files: []RunFile{}, Checks: json.RawMessage(`[]`), MaxTokens: b.MaxTokens, MaxSteps: b.MaxSteps, TimeoutSeconds: b.TimeoutSeconds, References: references}
+			run := Run{RequestedByUserID: actor.ID, Model: b.Model, RuntimeKey: b.RuntimeKey, ID: newID(), RoomID: room, ThreadRootID: in.ThreadRootID, OriginMessageID: m.ID, AgentID: agent.ID, AgentSnapshot: agent, ResourceID: r.ResourceID, Environment: json.RawMessage(resource.Environment), Prompt: in.Content, Status: "queued", CreatedAt: stamp, UpdatedAt: stamp, Files: []runfiles.File{}, Checks: json.RawMessage(`[]`), MaxTokens: b.MaxTokens, MaxSteps: b.MaxSteps, TimeoutSeconds: b.TimeoutSeconds, References: references}
 			run.RunnerID, run.RunnerName = targets[agent.ID].ID, targets[agent.ID].Name
 			if e = createRun(ctx, q, run); e != nil {
 				return e

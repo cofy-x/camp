@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
 var projectPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -125,11 +125,11 @@ func (manager *Manager) Prepare(ctx context.Context, projectID, commit, runDir s
 }
 
 // Capture returns readable differences; unsafe or oversized results do not produce an acceptable revision.
-func (manager *Manager) Capture(ctx context.Context, projectID, baseCommit, runDir string) (string, []storage.RunFile, error) {
+func (manager *Manager) Capture(ctx context.Context, projectID, baseCommit, runDir string) (string, []runfiles.File, error) {
 	return manager.CaptureWithPolicy(ctx, projectID, baseCommit, runDir, Policy{})
 }
 
-func (manager *Manager) CaptureWithPolicy(ctx context.Context, projectID, baseCommit, runDir string, policy Policy) (string, []storage.RunFile, error) {
+func (manager *Manager) CaptureWithPolicy(ctx context.Context, projectID, baseCommit, runDir string, policy Policy) (string, []runfiles.File, error) {
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

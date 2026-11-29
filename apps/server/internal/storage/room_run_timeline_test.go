@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
 func TestRoomRunTimelineProjectsBoundedMetadataAndPagesCompleteHistory(t *testing.T) {
@@ -26,7 +28,7 @@ func TestRoomRunTimelineProjectsBoundedMetadataAndPagesCompleteHistory(t *testin
 	run.Environment = json.RawMessage(`{"kind":"command","checks":[{"name":"unit","arguments":["PRIVATE_COMMAND"]}]}`)
 	run.TestExitCode = new(int)
 	for index := 0; index < 25; index++ {
-		run.Files = append(run.Files, RunFile{Path: fmt.Sprintf("src/file-%d.txt", index), Status: "added", Before: "PRIVATE_BEFORE", After: "PRIVATE_AFTER"})
+		run.Files = append(run.Files, runfiles.File{Path: fmt.Sprintf("src/file-%d.txt", index), Status: "added", Before: "PRIVATE_BEFORE", After: "PRIVATE_AFTER"})
 	}
 	if err = saveRun(ctx, s.queries(), run); err != nil {
 		t.Fatal(err)
@@ -106,7 +108,7 @@ func TestRunSummaryKeepsHeavyOriginalsLazyAndEventsUseOnlyIdentity(t *testing.T)
 	}
 	run.Output = strings.Repeat("PRIVATE_OUTPUT", 18000)
 	run.AgentSnapshot.Instructions = strings.Repeat("PRIVATE_INSTRUCTIONS", 4000)
-	run.Files = []RunFile{{Path: "app.txt", Status: "added", After: strings.Repeat("PRIVATE_FILE", 50000)}}
+	run.Files = []runfiles.File{{Path: "app.txt", Status: "added", After: strings.Repeat("PRIVATE_FILE", 50000)}}
 	if err = saveRun(ctx, s.queries(), run); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +174,7 @@ func TestRoomRunTimelineMalformedChecksAndOversizedPreviewStaySafe(t *testing.T)
 	}
 	run.Checks = json.RawMessage(`["opaque",{"name":3,"status":"passed","exitCode":0}]`)
 	run.Environment = json.RawMessage(`{"checks":["opaque",{"name":3}]}`)
-	run.Files = []RunFile{{Path: strings.Repeat("p", RoomRunTimelineBytes+1), Status: "added", After: "retained"}}
+	run.Files = []runfiles.File{{Path: strings.Repeat("p", RoomRunTimelineBytes+1), Status: "added", After: "retained"}}
 	if err = saveRun(ctx, s.queries(), run); err != nil {
 		t.Fatal(err)
 	}

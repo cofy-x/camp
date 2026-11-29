@@ -49,6 +49,7 @@ The [lifecycle map](lifecycles.md) locates state that depends on multiple record
 | [dsh](../apps/server/internal/dsh) / [execution](../apps/server/internal/execution) | Public DSH protocol/overlays, Bubblewrap boundary and process ownership |
 | [layerfs](../apps/server/internal/layerfs) / [sandboxexec](../apps/server/internal/sandboxexec/README.md) | SDK bridge, Docker operations and trusted nonroot container helper |
 | [runnertools](../apps/server/internal/runnertools) / [workspace](../apps/server/internal/workspace) | Run-scoped file/command capabilities and replaceable workspace lifecycle/capture contracts |
+| [runfiles](../apps/server/internal/runfiles) | Changed-file previews, encoded byte budget and persisted result validation shared by Git capture and team storage |
 | [serverstorage](../apps/server/internal/serverstorage) | Stopped Server inventory, portable identity-bound orphan maintenance and recoverable receipts; no model/service authority |
 | [resources](../apps/server/internal/resources) / [library](../apps/server/internal/library) | Safe ingestion, immutable Git bytes and human publication using writer leases |
 | [storage](../apps/server/internal/storage) | Persistent business invariants and atomic state changes, including authority/version checks at commit |
