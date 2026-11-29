@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Button, PixelIcon } from '@cofy-x/camp-platinum';
 import type { Reference, Resource, RunStatus } from './api';
 import { statusLabel } from './api';
-import { FilePreview } from './FilePreview';
+import { FilePreview } from '../../shared/content/FilePreview';
 import { attachmentSize } from './uploadState';
 import { referenceKey } from './conversationState';
 
@@ -25,6 +25,7 @@ function ReferenceCard({
       ?.scrollIntoView({ block: 'nearest' });
   }, []);
   const file = reference.kind === 'file';
+  const { resourceId, path, commit } = reference;
   const status = reference.sourceStatus
     ? (statusLabel[reference.sourceStatus as RunStatus] ??
       reference.sourceStatus)
@@ -65,11 +66,22 @@ function ReferenceCard({
                     <strong>Shared files use a different version</strong>
                   </p>
                 )}
-                <FilePreview reference={reference} onReady={reveal} />
-                <details>
-                  <summary>Version details</summary>
-                  <code>{reference.commit}</code>
-                </details>
+                {resourceId && path && commit ? (
+                  <FilePreview
+                    file={{ resourceId, path, commit }}
+                    onReady={reveal}
+                  />
+                ) : (
+                  <p role="alert" className="app-error">
+                    The exact file version is unavailable.
+                  </p>
+                )}
+                {commit && (
+                  <details>
+                    <summary>Version details</summary>
+                    <code>{commit}</code>
+                  </details>
+                )}
               </>
             ) : (
               <>

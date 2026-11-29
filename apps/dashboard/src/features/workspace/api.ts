@@ -392,7 +392,5 @@ export const workspaceApi = {
       method: 'PATCH',
       json: value,
     }),
-  fileURL: (resourceId: string, path: string, commit: string) =>
-    `/api/resources/${id(resourceId)}/file?path=${id(path)}&commit=${id(commit)}`,
   patchURL: (runId: string) => `/api/runs/${id(runId)}/patch`,
 };

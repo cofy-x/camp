@@ -3,7 +3,7 @@ import { Button, type DesktopAPI } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
-import { FilePreview } from '../workspace/FilePreview';
+import { FilePreview } from '../../shared/content/FilePreview';
 import { ReviewActions } from './ReviewActions';
 import { reviewLabels, reviewPath, type ReviewResult } from './api';
 import { ReviewHistory } from './ReviewHistory';
@@ -309,12 +309,10 @@ export function ReviewPanel({
                       : 'Submitted document'}
                   </summary>
                   <FilePreview
-                    reference={{
-                      kind: 'file',
+                    file={{
                       resourceId: review.resourceId,
                       path: review.path,
                       commit: review.deliveredCommit || review.submittedCommit,
-                      title: review.path,
                     }}
                   />
                 </details>

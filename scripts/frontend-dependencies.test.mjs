@@ -35,6 +35,8 @@ test('shared Dashboard modules, the desktop package and feature startup dependen
       const edge = `${file} -> ${target}`;
       if (file.startsWith('packages/platinum/'))
         assert.ok(!target.startsWith(dashboard), edge);
+      if (file.startsWith(dashboard + 'features/reviews/'))
+        assert.ok(!target.startsWith(dashboard + 'features/workspace/'), edge);
       if (file === dashboard + 'team/AuthGate.tsx')
         assert.ok(!target.startsWith(dashboard + 'features/'), edge);
       if (file.startsWith(dashboard + 'features/')) {

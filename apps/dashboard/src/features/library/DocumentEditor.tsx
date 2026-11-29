@@ -6,7 +6,7 @@ import { documentDigest, useLibraryPublication } from './useLibraryPublication';
 import { readTextFile } from './textFile';
 import { registerDraftWriter } from '../../team/draftRegistry';
 import { workspaceApi } from '../workspace/api';
-import { filePreviewByteLimit } from '../workspace/readFilePreview';
+import { filePreviewByteLimit } from '../../shared/content/readFilePreview';
 
 interface Draft {
   resourceId: string;

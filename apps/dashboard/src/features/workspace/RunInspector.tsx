@@ -5,6 +5,7 @@ import { isActiveRun, statusLabel, workspaceApi } from './api';
 import type { Message, Reference, RunTimeline } from './api';
 import { useRunInspector } from './useRunInspector';
 import { summarizeActivity } from './activity';
+import { fileURL } from '../../shared/content/fileVersion';
 import { MarkdownContent } from '../../shared/content/MarkdownContent';
 import { References } from './References';
 import { ResultFiles } from './ResultFiles';
@@ -468,11 +469,11 @@ export function RunInspector({
                             Use as reference
                           </Button>
                           <a
-                            href={workspaceApi.fileURL(
-                              run.resourceId,
-                              file.path,
-                              run.resultCommit,
-                            )}
+                            href={fileURL({
+                              resourceId: run.resourceId,
+                              path: file.path,
+                              commit: run.resultCommit,
+                            })}
                             download={file.path.split('/').at(-1)}
                           >
                             Download File

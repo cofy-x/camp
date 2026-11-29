@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { Button, PixelIcon } from '@cofy-x/camp-platinum';
 import type { Reference, RunTimeline } from './api';
-import { FilePreview } from './FilePreview';
+import { FilePreview } from '../../shared/content/FilePreview';
 import { useTeam } from '../../team/TeamContext';
 import { isTaskDraftResult } from './runPresentation';
 
@@ -24,7 +24,7 @@ export function ResultFiles({
   return (
     <section className="workspace-result-files" aria-label="Result files">
       {(all ? files : files.slice(0, 3)).map((file) => {
-        const reference: Reference = {
+        const reference = {
           kind: 'file',
           resourceId: run.resourceId,
           commit: run.resultCommit,
@@ -33,7 +33,7 @@ export function ResultFiles({
           sourceRunId: run.id,
           sourceStatus: run.status,
           published: run.published,
-        };
+        } satisfies Reference;
         return (
           <div
             className="workspace-result-document"
@@ -82,8 +82,8 @@ export function ResultFiles({
                   </div>
                 )}
                 <FilePreview
-                  reference={reference}
-                  onReference={onReference}
+                  file={reference}
+                  onReference={() => onReference(reference)}
                   onReady={reveal}
                 />
               </>

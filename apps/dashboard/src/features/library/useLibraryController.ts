@@ -192,9 +192,9 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
                   if (saved)
                     setRequestReview({
                       roomId: room.id,
-                      resourceId: selected.resourceId!,
-                      path: selected.path!,
-                      commit: selected.commit!,
+                      resourceId: selected.resourceId,
+                      path: selected.path,
+                      commit: selected.commit,
                     });
                 });
               },
@@ -204,7 +204,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
               action: () =>
                 setReviewScope({
                   resourceId: resource.id,
-                  path: selected.path!,
+                  path: selected.path,
                 }),
             },
           ],
@@ -380,16 +380,16 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     rooms.find(
       (item) => item.resourceId === resourceId && item.id === targetRoom,
     ) ?? rooms.find((item) => item.resourceId === resourceId);
-  const reference: Reference | null =
-    resource && path
-      ? {
+  const reference =
+    resource && path && commit
+      ? ({
           ...(resource.source ?? {}),
           kind: 'file',
           resourceId: resource.id,
           path,
           commit,
           title: path.split('/').at(-1) ?? path,
-        }
+        } satisfies Reference)
       : null;
 
   async function selectResource(id: string) {

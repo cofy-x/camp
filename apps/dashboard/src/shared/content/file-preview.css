@@ -1,0 +1,40 @@
+.workspace-file-preview {
+  padding: 10px 12px;
+  min-width: 0;
+  border-top: 1px solid #ccc;
+}
+.workspace-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  margin-bottom: 10px;
+}
+.workspace-preview-actions > a.p9-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  font-family: var(--p9-font);
+}
+.workspace-preview-content {
+  max-height: 360px;
+  overflow: auto;
+  padding: 14px 18px;
+  border: 1px solid #ddd;
+  background: white;
+  overflow-wrap: anywhere;
+}
+.workspace-preview-content pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 11px/1.6 monospace;
+  margin: 0;
+}
+@container (max-width:680px) {
+  .workspace-preview-content {
+    padding: 10px;
+  }
+}

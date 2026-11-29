@@ -195,6 +195,10 @@ Both the standalone and Room Agent editors retained their initial instruction te
 
 The inbox uses the same URL builder and scoped read store for its first and requested pages. The old imperative loader tracked separate cancellation, generation and error state and kept the first issue visible when the next read was denied. Appended rows now belong to the exact accepted first response. All three viewport sizes retained the first page through a transient error, hid the rows on denial and retried the original frozen cursor. All nine Chromium GitHub observation cases passed.
 
+### Immutable file previews and original references
+
+Library, Workspace and Reviews now share the resource, path and commit contract, URL construction, bounded reader and preview. Each caller still owns the original reference it sends. A saved reference missing its commit previously displayed the current file and offered those bytes as the original download. The card now preserves its historical metadata and reports the exact version unavailable. The old behavior reproduced against a real Server at three sizes. Original Run provenance, downloadable bytes and incomplete reference recovery passed at the same sizes. A source rule prevents the former Reviews dependency on Workspace. The reader and its low-level tests moved unchanged.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |
@@ -209,7 +213,6 @@ The inbox uses the same URL builder and scoped read store for its first and requ
 ## Remaining work
 
 - Complete the foreground read audit for retained editor baselines and one-time enrollment display. Keep actor-owned unsaved input and request IDs across access changes; qualify the affected viewports and the complete browser matrix.
-- Review the immutable file reader shared by Library, Reviews and Workspace. A separate owner must preserve exact resource, path and commit, bounded decoding and the full original reference when replying.
 - Preserve the current reconnect and foreground triggers until request-count and ordering evidence covers missed SSE events, back/forward cache restoration and a foreground notification while already active. Each individual GET already deduplicates concurrent transfers by scope.
 - Revisit the external-answer lookup in [automation tasks](../../apps/server/internal/storage/automation_tasks.go) when measured waiting-task volume warrants an indexed projection. The only supported question constructor assigns a fresh ID. Matching still requires the exact current question, sent delivery, source/thread and current authorization.
 - Leave shared resource-manager concurrency unchanged pending cross-resource contention and peak-memory measurements. Any alternative must also preserve lease durations and the stopped storage maintenance contract.
