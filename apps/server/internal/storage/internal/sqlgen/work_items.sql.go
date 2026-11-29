@@ -493,30 +493,6 @@ func (q *Queries) SaveWorkWatch(ctx context.Context, arg SaveWorkWatchParams) er
 	return err
 }
 
-const setWorkTaskWatch = `-- name: SetWorkTaskWatch :exec
-INSERT INTO automation_subscriptions(id,task_id,source_id,thread_key,enabled,revision) VALUES(?,?,?,?,?,1)
-ON CONFLICT(task_id,source_id,thread_key) DO UPDATE SET enabled=excluded.enabled,revision=automation_subscriptions.revision+1
-`
-
-type SetWorkTaskWatchParams struct {
-	ID        string
-	TaskID    string
-	SourceID  string
-	ThreadKey string
-	Enabled   int64
-}
-
-func (q *Queries) SetWorkTaskWatch(ctx context.Context, arg SetWorkTaskWatchParams) error {
-	_, err := q.db.ExecContext(ctx, setWorkTaskWatch,
-		arg.ID,
-		arg.TaskID,
-		arg.SourceID,
-		arg.ThreadKey,
-		arg.Enabled,
-	)
-	return err
-}
-
 const watchingWorkItems = `-- name: WatchingWorkItems :many
 SELECT w.seq, w.id, w.room_id, w.owner_user_id, w.policy_id, w.status, w.revision, w.value, w.created_at, w.updated_at FROM work_items w JOIN work_item_watches s ON s.work_item_id=w.id WHERE s.source_id=? AND s.thread_key=? AND s.enabled=1 AND w.status NOT IN ('completed','cancelled') ORDER BY w.seq
 `

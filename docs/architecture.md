@@ -102,6 +102,8 @@ Each Room/source has one versioned administrator policy: disabled by default, wi
 
 A saved policy is team configuration. Changing its author's administrator role does not implicitly disable it; every new action still requires that enabled member's current Agent, Resource and Runner execution permissions. Disabling the member or revoking those permissions prevents new authorization. Policy management continues to require a current administrator.
 
+The [automation queries](../apps/server/internal/storage/queries/automation.sql) own subscription initialization, revision changes and fan-out selection. Work watches use the same subscription update as explicit task commands.
+
 Storage ingests each normalized event once and independently fans it out to followed active tasks as context. Subscription never expands authority, consumes ownership of a new request, wakes a completed task or answers a human question implicitly. Several tasks can follow the same Thread. Late inputs belong to the next frozen round; the existing input coverage/publication checks remain authoritative. A finished task needs a new request and new authorization. External input attribution retains source/actor identity and never impersonates a Camp member.
 
 Disabling an originating policy pauses that source's automatic input to its tasks. An explicitly added subscription to another enabled source remains governed by its own source and the existing task grant, rather than an unrelated policy's enabled flag.

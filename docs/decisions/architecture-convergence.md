@@ -43,10 +43,13 @@ Room policies and collaboration summaries now use the same endpoint builders at 
 
 Ten typed positions share the raw URL-base64 JSON writer. Each reader still owns its filters, frontier and error. Five require canonical decoded JSON, and two of those also require the original base64 spelling. A uniform strict decoder would have invalidated previously accepted tokens. Historical fixtures passed against the old and new readers, including embedded line breaks in the base64 spelling and extra JSON fields. Room, task and Work history readers retain their own compatibility rules.
 
+### Automation subscriptions
+
+Task subscription commands and Work watches share one SQL upsert. It returns the stored identity, revision and closure boundary. Admission retains its insert-if-absent semantics. Delivery and display queries have separate sort orders. Generated queries now run on the existing transaction. The historical receipt and cutoff fixture passed on both implementations, the affected automation/watch tests passed and sqlc regeneration matched. The separate streaming answer selector still depends on examining waiting task snapshots incrementally.
+
 ## Remaining work
 
 - Check the deployed Runner import closure on both supported build targets. A successful Go build also checks Go package cycles, but permits dependencies contrary to the architectural contract.
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
-- Compare handwritten business queries in automation task subscriptions against their named query owners. Keep query ordering and transaction boundaries when migrating.
 - Inspect browser module cycles, feature-to-startup edges and links between the design package and Dashboard. Resolve actual violations before adding architecture checks.
 - Review toolchain pins in independently installed runtime packages against their consumers. Distinguish release pins and generated lockfiles from source-build defaults.

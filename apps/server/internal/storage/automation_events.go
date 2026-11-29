@@ -76,7 +76,7 @@ func recordAutomationSourceEvent(ctx context.Context, tx *sql.Tx, e orchestratio
 		}
 		return updateAutomationEvent(ctx, q, e)
 	}
-	if err = deliverAutomationEvent(ctx, tx, e); err != nil {
+	if err = deliverAutomationEvent(ctx, q, e); err != nil {
 		return err
 	}
 	if policyErr != nil || !p.Enabled || e.Seq <= p.StartAfter {
