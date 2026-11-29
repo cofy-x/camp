@@ -47,6 +47,10 @@ Ten typed positions share the raw URL-base64 JSON writer. Each reader still owns
 
 Task subscription commands and Work watches share one SQL upsert. It returns the stored identity, revision and closure boundary. Admission retains its insert-if-absent semantics. Delivery and display queries have separate sort orders. Generated queries now run on the existing transaction. The historical receipt and cutoff fixture passed on both implementations, the affected automation/watch tests passed and sqlc regeneration matched. The separate streaming answer selector still depends on examining waiting task snapshots incrementally.
 
+### Environment limits
+
+The administrator settings response reads its file count, per-file byte limit and aggregate byte limit from the ingestion constants. Its HTTP contract test compares all three keys and units with the resource package. The endpoint test passed before migration and under the race detector after migration.
+
 ## Remaining work
 
 - Check the deployed Runner import closure on both supported build targets. A successful Go build also checks Go package cycles, but permits dependencies contrary to the architectural contract.

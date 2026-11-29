@@ -204,7 +204,13 @@ func (m *Manager) UpdateModelSettings(ctx context.Context, input configuration.U
 	return value, err
 }
 func (m *Manager) EnvironmentSettings() configuration.EnvironmentSettings {
-	return configuration.EnvironmentSettings{Platform: "Remote Runners", NodeVersion: "Runner capability", PackageManager: "Runner capability", CommandNetwork: false, Concurrency: m.config.Concurrency, Checks: "Resource-specific checks on the assigned runner.", Limits: map[string]int{"maxFiles": 10000, "maxFileBytes": 8 << 20, "maxProjectBytes": 128 << 20}}
+	return configuration.EnvironmentSettings{
+		Platform: "Remote Runners", NodeVersion: "Runner capability", PackageManager: "Runner capability",
+		CommandNetwork: false, Concurrency: m.config.Concurrency, Checks: "Resource-specific checks on the assigned runner.",
+		Limits: map[string]int{
+			"maxFiles": resources.MaxFiles, "maxFileBytes": resources.MaxFileBytes, "maxProjectBytes": resources.MaxProjectBytes,
+		},
+	}
 }
 func (m *Manager) MaxConcurrent() int { return m.config.Concurrency }
 func (m *Manager) StorageSettings() configuration.StorageSettings {

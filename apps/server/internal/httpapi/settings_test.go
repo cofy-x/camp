@@ -3,12 +3,14 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/remoteruns"
+	"github.com/cofy-x/camp/apps/server/internal/resources"
 )
 
 func TestSettingsAreAdminOnlyWriteOnlyAndAudited(t *testing.T) {
@@ -22,6 +24,15 @@ func TestSettingsAreAdminOnlyWriteOnlyAndAudited(t *testing.T) {
 	for _, route := range []string{"models", "environments", "storage", "readiness"} {
 		requireHTTP(t, teamRequest(t, f, nil, "GET", "/api/settings/"+route, nil), http.StatusUnauthorized)
 		requireHTTP(t, teamRequest(t, f, f.memberCookie, "GET", "/api/settings/"+route, nil), http.StatusForbidden)
+	}
+	environment := teamRequest(t, f, f.adminCookie, "GET", "/api/settings/environments", nil)
+	requireHTTP(t, environment, http.StatusOK)
+	var settings configuration.EnvironmentSettings
+	wantLimits := map[string]int{
+		"maxFiles": resources.MaxFiles, "maxFileBytes": resources.MaxFileBytes, "maxProjectBytes": resources.MaxProjectBytes,
+	}
+	if err := json.Unmarshal(environment.Body.Bytes(), &settings); err != nil || !maps.Equal(settings.Limits, wantLimits) {
+		t.Fatalf("reported environment limits differ from resource ingestion: %v, %v", settings.Limits, err)
 	}
 	requireHTTP(t, teamRequest(t, f, f.memberCookie, "PATCH", "/api/settings/models", map[string]any{"apiKey": "denied-private-key"}), http.StatusForbidden)
 	response := teamRequest(t, f, f.adminCookie, "PATCH", "/api/settings/models", map[string]any{"apiKey": "managed-private-key", "maxTokens": 2048})
