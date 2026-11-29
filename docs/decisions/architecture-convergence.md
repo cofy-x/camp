@@ -231,6 +231,10 @@ The full checkout test command uses repository metadata and the Go toolchain. Th
 
 The same emitted graph reporter on the starting and current source found 22 owners in both. Inter-owner edges fell from 98 to 93. The only mutually reachable group shrank from 13 owners to seven. Workspace composes Automation, collaboration and memory views. Work renders Run inspection and collaboration. GitHub opens the collaboration form for a selected event. Automation reads task, memory and Work evidence. Runners consumes Room and Run APIs while Workspace reads Runner readiness. The regression prints a concrete return path if an owner outside that group enters any emitted cycle. It allows edges to disappear, the group to split and unrelated one-way dependencies to be added. Temporary test graphs independently verified all three failure patterns and both allowed changes.
 
+### Reusing Markdown after a desktop update
+
+Moving the account-change imports to App caused the pinned bundler to fold an already eager Markdown chunk into the entry. The same 311 modules still loaded on first access. An isolated shell-copy change on a warm Chromium origin served 150,634 Brotli JavaScript bytes through Camp’s asset handler, up from 110,758 at the audit baseline. An explicit group rooted at MarkdownContent now needs 111,249 bytes for that update. The corrected cold page served 192,985 JavaScript and CSS bytes, 1,499 more than the combined entry and 379 fewer than the starting version. An unchanged repeat visit transferred zero script or stylesheet bytes. Reordering imports would tie cache reuse to file order. Lazy rendering would change the first Room read. The compiled-output check builds two in-memory releases, checks their entry changes and verifies the same independent, synchronous renderer and dependency hashes.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |
