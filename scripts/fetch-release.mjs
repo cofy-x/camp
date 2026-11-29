@@ -8,7 +8,7 @@ import { command, root } from './lib.mjs';
 import {
   repository,
   serverPlatforms,
-  runnerPlatforms,
+  publicReleaseArchives,
   validVersion,
   verifyRelease,
 } from './release.mjs';
@@ -44,34 +44,7 @@ assert.equal(
 assert.match(catalog.image, /^ghcr\.io\/cofy-x\/camp@sha256:[a-f0-9]{64}$/);
 const runner = await metadata('runner-release.json');
 const server = await metadata('server-release.json');
-const entries = [
-  ...runnerPlatforms.flatMap((platform) =>
-    ['installer', 'runtime', 'offline'].map((key) => {
-      const artifact = runner.runners[platform][key];
-      assert.deepEqual(artifact, catalog.runners[platform][key]);
-      const expected =
-        key === 'runtime'
-          ? `camp-runtime-${platform}-${artifact.sha256}.tar.gz`
-          : key === 'offline'
-            ? `camp-runner-offline-${platform}.tar.gz`
-            : `camp-runner-${platform}.tar.gz`;
-      return [artifact, expected];
-    }),
-  ),
-  ...serverPlatforms.map((platform) => {
-    const artifact = server.servers[platform];
-    assert.deepEqual(artifact, catalog.servers[platform]);
-    return [artifact, `camp-server-${platform}.tar.gz`];
-  }),
-];
-for (const [artifact, expected] of entries) {
-  assert.equal(artifact.filename, expected);
-  assert.match(artifact.sha256, /^[a-f0-9]{64}$/);
-  assert.ok(
-    Number.isSafeInteger(artifact.bytes) &&
-      artifact.bytes > 0 &&
-      artifact.bytes < 2 ** 31,
-  );
+for (const artifact of publicReleaseArchives(catalog, runner, server)) {
   const response = await fetch(url(artifact.filename), {
     signal: AbortSignal.timeout(30 * 60000),
   });
@@ -101,14 +74,9 @@ for (const [artifact, expected] of entries) {
     signal: AbortSignal.timeout(60000),
   });
   assert.equal(checksum.status, 200);
-  assert.equal(
-    await checksum.text(),
-    `${artifact.sha256}  ${artifact.filename}\n`,
-  );
-  await writeFile(
-    join(directory, `${artifact.filename}.sha256`),
-    `${artifact.sha256}  ${artifact.filename}\n`,
-  );
+  const sidecar = await checksum.text();
+  assert.equal(sidecar, `${artifact.sha256}  ${artifact.filename}\n`);
+  await writeFile(join(directory, `${artifact.filename}.sha256`), sidecar);
 }
 await verifyRelease(directory, version, catalog.sourceCommit);
 const host = `${process.platform}-${process.arch === 'x64' ? 'amd64' : process.arch}`;

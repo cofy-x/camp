@@ -75,6 +75,10 @@ The Workspace catalog, members, readiness and errors now come from the account-s
 
 Grouping files by feature still yields mutual imports. Team composes Workspace state cleanup and Workspace consumes Team identity. Work composes delivery views that operate on the current Work. Directory-level dependencies and file initialization are tracked separately.
 
+### Release catalog verification
+
+Public downloads and staged verification enumerate the same nine Server, installer, runtime and offline archives. Public download compares the supported component records with the aggregate catalog before transfer. Staged verification rehashes disk bytes, checks exact sidecars and validates provenance and unpacked sizes. Treating the entire aggregate catalog as an exact component record would reject ancillary metadata. Six offline scenarios compared old and new downloader traces, including mismatches and truncated or oversized data. All 15 release tests passed.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

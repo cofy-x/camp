@@ -23,6 +23,7 @@ import {
   archiveTree,
   hashFile,
   mergeRunnerReleases,
+  publicReleaseArchives,
   serverPlatforms,
   runnerPlatforms,
   validVersion,
@@ -311,6 +312,40 @@ test('release transfer rejects changed archives, checksums, identities and unsaf
             : await make(`camp-server-${platform}`),
         ]),
       ),
+    );
+    const catalog = structuredClone({
+      runners: runner.runners,
+      servers: server.servers,
+    });
+    // Other published metadata is outside the nine archive lookups.
+    catalog.runners.legacy = { note: 'additional publication metadata' };
+    catalog.runners['linux-amd64'].extra = 'additional platform metadata';
+    const archives = publicReleaseArchives(catalog, runner, server);
+    assert.deepEqual(archives, [
+      ...Object.values(runner.runners['linux-amd64']),
+      ...Object.values(runner.runners['darwin-arm64']),
+      ...Object.values(server.servers),
+    ]);
+    const reversed = Object.fromEntries(
+      Object.entries(runner.runners).reverse(),
+    );
+    assert.deepEqual(
+      publicReleaseArchives(catalog, { ...runner, runners: reversed }, server),
+      archives,
+    );
+    const changed = structuredClone(catalog);
+    changed.runners['linux-amd64'].runtime.manifestSHA256 = 'b'.repeat(64);
+    assert.throws(() => publicReleaseArchives(changed, runner, server));
+    const badArchive = structuredClone(runner);
+    badArchive.runners['darwin-arm64'].offline.bytes = 2 ** 31;
+    assert.throws(
+      () =>
+        publicReleaseArchives(
+          { ...catalog, runners: badArchive.runners },
+          badArchive,
+          server,
+        ),
+      /Invalid release artifact/,
     );
     const descriptors = async () => {
       await writeFile(
