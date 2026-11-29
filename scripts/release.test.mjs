@@ -20,6 +20,7 @@ import { root } from './lib.mjs';
 import { homebrewFormula, verifyPublishedFormula } from './homebrew.mjs';
 import { setupPhases } from './setup-progress.mjs';
 import {
+  archiveTree,
   hashFile,
   mergeRunnerReleases,
   serverPlatforms,
@@ -78,6 +79,31 @@ test('Runner packaging checks its staged DSH, providers and Node against their p
     `#!/bin/sh\nprintf "v${node}\\n"\n`,
   );
   assert.equal(await verifyRunnerDSHRuntime(directory), version);
+});
+
+test('a digest-named runtime retains the same archive and unpacked byte count', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'camp-runtime-package-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const tree = join(directory, 'camp-runtime-linux-amd64');
+  await mkdir(join(tree, 'bin'), { recursive: true });
+  await writeFile(join(tree, 'bin', 'tool'), 'tool', { mode: 0o755 });
+  await symlink('bin/tool', join(tree, 'link'));
+  await writeFile(join(tree, 'manifest.json'), '{}');
+  const plain = await archiveTree(tree);
+  const bytes = await readFile(join(directory, plain.filename));
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const runtime = await archiveTree(tree, { contentAddressed: true });
+  assert.equal(plain.filename, 'camp-runtime-linux-amd64.tar.gz');
+  assert.deepEqual(runtime, {
+    filename: `camp-runtime-linux-amd64-${sha256}.tar.gz`,
+    sha256,
+    bytes: bytes.length,
+    unpackedBytes: 6,
+  });
+  assert.deepEqual(await readFile(join(directory, runtime.filename)), bytes);
+  await assert.rejects(readFile(join(directory, plain.filename)), {
+    code: 'ENOENT',
+  });
 });
 
 test('setup phase evidence retains durations without private diagnostics', () => {

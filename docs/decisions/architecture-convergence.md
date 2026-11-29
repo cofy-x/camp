@@ -57,6 +57,10 @@ The administrator settings response reads its file count, per-file byte limit an
 
 The former projection re-encoded the accepted prefix for every change. `BenchmarkPreviewProjection` measures 2,000 added files with 14-byte contents. Three Linux amd64 samples with three iterations each took 413–419 ms and allocated 166–168 MB per operation on the original tree, compared with 1.08–1.34 ms and 0.87 MB after incremental accounting. This measures preview construction in memory. The exact encoded ceiling, omitted sides and retained prefix are covered separately.
 
+### Runner archive identity
+
+The Runner packager consumes the archive builder's filename, SHA-256, compressed size and unpacked byte count for the installer pin and offline catalog. The staging manifest supplies its digest once. The previous packager repeated the hash and tree walk. Verification still reads transferred bytes and validates the descriptor. The archive test checks identical tar bytes, content-addressed naming, byte counts and link handling. The release/worker tests and Go archive tool tests passed. Host-native package qualification requires its separately installed runtimes.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

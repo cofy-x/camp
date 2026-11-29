@@ -44,7 +44,7 @@ Linux release builders and public-installation hosts share the [CI dependency in
 | --- | --- |
 | `camp-server-{linux-amd64,darwin-arm64,darwin-amd64}.tar.gz` | Complete Server, embedded Dashboard and licenses |
 | `camp-runner-{linux-amd64,darwin-arm64}.tar.gz` | Small installer with fixed runtime identity |
-| `camp-runtime-<platform>-<sha256>.tar.gz` | Digest-addressed runtime |
+| `camp-runtime-<platform>-<sha256>.tar.gz` | Digest-addressed runtime. Its archive receipt supplies the hash and byte counts used by the online installer pin and offline catalog. |
 | `camp-runner-offline-<platform>.tar.gz` | Installer plus the identical runtime |
 | `camp-layerfs-worker-linux-arm64-<sha256>.tar.gz` | Separate optional checkpoint image |
 | `checkpoint-worker-release.json` | Worker/source descriptor |

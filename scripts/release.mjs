@@ -216,7 +216,7 @@ export async function hashFile(filename) {
   return digest.digest('hex');
 }
 
-export async function treeBytes(directory) {
+async function treeBytes(directory) {
   let bytes = 0;
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const filename = join(directory, entry.name);
@@ -226,7 +226,10 @@ export async function treeBytes(directory) {
   return bytes;
 }
 
-export async function archiveTree(directory, { cacheDirectory } = {}) {
+export async function archiveTree(
+  directory,
+  { cacheDirectory, contentAddressed = false } = {},
+) {
   const filename = `${directory}.tar.gz`;
   await rm(filename, { force: true });
   await command(go, [
@@ -236,12 +239,18 @@ export async function archiveTree(directory, { cacheDirectory } = {}) {
     directory,
     filename,
   ]);
-  return {
-    filename: basename(filename),
-    sha256: await hashFile(filename),
+  const sha256 = await hashFile(filename);
+  const destination = contentAddressed
+    ? `${directory}-${sha256}.tar.gz`
+    : filename;
+  const artifact = {
+    filename: basename(destination),
+    sha256,
     bytes: (await lstat(filename)).size,
     unpackedBytes: await treeBytes(directory),
   };
+  if (contentAddressed) await rename(filename, destination);
+  return artifact;
 }
 
 // Validate the closed set of distributable files again after CI transfer.
