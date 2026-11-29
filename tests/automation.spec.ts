@@ -2040,3 +2040,50 @@ test('credential edits retain their policy baseline until the newer policy is re
   expect(submittedRevision).toBe(2);
   expect(errors.errors).toEqual([]);
 });
+
+test('refreshing Room Activity hides a frozen page when access to the latest events is denied', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const room = await createRoom(
+    page,
+    `Denied events ${randomUUID().slice(0, 8)}`,
+  );
+  const message = 'The accepted discussion event.';
+  await post(page, room.name, message);
+  await openActivity(page);
+  const events = panel(page).getByRole('region', { name: 'Automation events' });
+  const row = events.getByText(message, { exact: true });
+  await expect(row).toBeVisible();
+  const path = `**/api/rooms/${room.id}/automation-events?*`;
+  const latest = (url: URL) => !url.searchParams.has('through');
+  const seen: string[] = [];
+  let denied = true;
+  await page.route(path, (route) => {
+    const url = new URL(route.request().url());
+    seen.push(url.search);
+    if (denied && latest(url))
+      return route.fulfill({
+        status: 403,
+        json: { error: 'Activity is unavailable to this account.' },
+      });
+    return route.continue();
+  });
+  await events
+    .getByRole('button', { name: 'Refresh Events', exact: true })
+    .click();
+  const alert = events.getByRole('alert');
+  await expect(alert).toContainText('Activity is unavailable to this account.');
+  await events.screenshot({
+    path: info.outputPath('denied-activity-head.png'),
+  });
+  await expect(row).toHaveCount(0);
+  denied = false;
+  seen.length = 0;
+  await alert
+    .getByRole('button', { name: 'Retry Events', exact: true })
+    .click();
+  await expect(row).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  expect(latest(new URL(seen[0], page.url()))).toBe(true);
+});
