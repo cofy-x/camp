@@ -163,6 +163,10 @@ A tab-storage failure previously displayed receipt recovery for a request that h
 
 The LayerFS installer supplies the Node and pnpm versions from its runtime pin to the generated image build. The build still checks the installed Node version, checks pnpm as the runtime UID and runs Node's exporter syntax check as that UID. The root source toolchain and DSH remain separate authorities. Old and new Dockerfiles built with the same 190 MiB staged context, including the real binaries, and independently mismatched Node and pnpm arguments each failed the build. Direct rebuilds of an already staged context now require the two version arguments supplied by the installer.
 
+### Conversation Run and task lookups
+
+The conversation query now starts from the visible message identities, uses indexed seeks for direct, originating and thread Runs, and fetches metadata in groups of 16. One query retrieves the linked tasks. The existing single-summary bound runs before the whole response bound. The 20-pair legacy fixture dropped from 43 SQL reads to five with identical ordered projections, malformed checks and missing-link handling. On a local fixture with 10,000 messages and 1,000 Runs, 50 warm reads of a 50-message window returned the same six Runs and 4,450 bytes. Median latency fell from 15.168 ms to 0.782 ms and p95 from 15.579 ms to 1.245 ms. The regression checks indexed seeks and query count. Storage, collaboration and remote execution race tests, sqlc regeneration and storage vet passed.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

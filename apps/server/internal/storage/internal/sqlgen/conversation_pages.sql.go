@@ -9,63 +9,30 @@ import (
 	"context"
 )
 
-const conversationMessageTaskIDs = `-- name: ConversationMessageTaskIDs :many
-SELECT DISTINCT task_id FROM messages WHERE room_id=?1
- AND id IN (SELECT value FROM json_each(?2)) AND task_id<>''
-`
-
-type ConversationMessageTaskIDsParams struct {
-	RoomID     string
-	MessageIds interface{}
-}
-
-func (q *Queries) ConversationMessageTaskIDs(ctx context.Context, arg ConversationMessageTaskIDsParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, conversationMessageTaskIDs, arg.RoomID, arg.MessageIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var task_id string
-		if err := rows.Scan(&task_id); err != nil {
-			return nil, err
-		}
-		items = append(items, task_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const conversationRunIDs = `-- name: ConversationRunIDs :many
-SELECT r.id FROM messages m JOIN runs r ON r.id=m.run_id
- WHERE m.room_id=?1 AND r.room_id=?1 AND m.id IN (SELECT value FROM json_each(?2))
+WITH visible AS (
+ SELECT DISTINCT m.id,m.room_id,m.run_id FROM json_each(?1) ids
+ CROSS JOIN messages m ON m.id=ids.value WHERE m.room_id=?2
+)
+SELECT r.id FROM visible m CROSS JOIN runs r ON r.id=m.run_id AND r.room_id=m.room_id
 UNION
-SELECT r.id FROM messages m JOIN runs r ON r.origin_message_id=m.id
- WHERE m.room_id=?1 AND r.room_id=?1 AND m.id IN (SELECT value FROM json_each(?2))
+SELECT r.id FROM visible m CROSS JOIN runs r ON r.origin_message_id=m.id AND r.room_id=m.room_id
 UNION
 SELECT coalesce((SELECT r.id FROM runs r WHERE r.room_id=m.room_id AND r.thread_root_id=m.id
- ORDER BY r.created_at DESC,r.id DESC LIMIT 1),'') FROM messages m
- WHERE m.room_id=?1 AND m.id IN (SELECT value FROM json_each(?2))
+ ORDER BY r.created_at DESC,r.id DESC LIMIT 1),'') FROM visible m
 UNION
 SELECT coalesce((SELECT r.id FROM runs r WHERE r.room_id=m.room_id AND r.thread_root_id=m.id
  AND r.status IN ('queued','preparing','running','checking','cancelling')
- ORDER BY r.created_at DESC,r.id DESC LIMIT 1),'') FROM messages m
- WHERE m.room_id=?1 AND m.id IN (SELECT value FROM json_each(?2))
+ ORDER BY r.created_at DESC,r.id DESC LIMIT 1),'') FROM visible m
 `
 
 type ConversationRunIDsParams struct {
-	RoomID     string
 	MessageIds interface{}
+	RoomID     string
 }
 
 func (q *Queries) ConversationRunIDs(ctx context.Context, arg ConversationRunIDsParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, conversationRunIDs, arg.RoomID, arg.MessageIds)
+	rows, err := q.db.QueryContext(ctx, conversationRunIDs, arg.MessageIds, arg.RoomID)
 	if err != nil {
 		return nil, err
 	}
@@ -87,18 +54,75 @@ func (q *Queries) ConversationRunIDs(ctx context.Context, arg ConversationRunIDs
 	return items, nil
 }
 
-const conversationTaskLink = `-- name: ConversationTaskLink :one
-SELECT CAST(json_object('id',id,'roomId',room_id,'status',status,
- 'workItemId',coalesce(json_extract(snapshot,'$.workItemId'),''),
- 'originMessageId',coalesce(json_extract(snapshot,'$.originMessageId'),'')) AS TEXT)
-FROM collaboration_tasks WHERE id=?
+const conversationRunSummaries = `-- name: ConversationRunSummaries :many
+SELECT CAST(coalesce((SELECT metadata FROM run_summary_metadata r WHERE r.id=ids.value),'') AS TEXT) AS metadata
+FROM json_each(?1) ids
 `
 
-func (q *Queries) ConversationTaskLink(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRowContext(ctx, conversationTaskLink, id)
-	var column_1 string
-	err := row.Scan(&column_1)
-	return column_1, err
+func (q *Queries) ConversationRunSummaries(ctx context.Context, runIds interface{}) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, conversationRunSummaries, runIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var metadata string
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		items = append(items, metadata)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const conversationTaskLinks = `-- name: ConversationTaskLinks :many
+WITH linked(id) AS (
+ SELECT m.task_id FROM json_each(?1) visible
+ CROSS JOIN messages m ON m.id=visible.value
+ WHERE m.room_id=?2 AND m.task_id<>''
+ UNION SELECT value FROM json_each(?3)
+)
+SELECT CAST(coalesce((SELECT json_object('id',t.id,'roomId',t.room_id,'status',t.status,
+ 'workItemId',coalesce(json_extract(t.snapshot,'$.workItemId'),''),
+ 'originMessageId',coalesce(json_extract(t.snapshot,'$.originMessageId'),''))
+ FROM collaboration_tasks t WHERE t.id=linked.id),'') AS TEXT) AS metadata
+FROM linked ORDER BY linked.id
+`
+
+type ConversationTaskLinksParams struct {
+	MessageIds interface{}
+	RoomID     string
+	RunTaskIds interface{}
+}
+
+func (q *Queries) ConversationTaskLinks(ctx context.Context, arg ConversationTaskLinksParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, conversationTaskLinks, arg.MessageIds, arg.RoomID, arg.RunTaskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var metadata string
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		items = append(items, metadata)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const messageWindowEdges = `-- name: MessageWindowEdges :one

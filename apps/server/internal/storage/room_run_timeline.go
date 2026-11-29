@@ -201,8 +201,12 @@ func (s *Store) GetRunSummary(ctx context.Context, id string) (RunTimeline, erro
 	if err != nil {
 		return RunTimeline{}, missing(err, "The run")
 	}
+	return decodeRunSummary(raw)
+}
+
+func decodeRunSummary(raw string) (RunTimeline, error) {
 	var item RunTimeline
-	if err = json.Unmarshal([]byte(raw), &item); err != nil {
+	if err := json.Unmarshal([]byte(raw), &item); err != nil {
 		return item, err
 	}
 	return BoundRunSummary(item)

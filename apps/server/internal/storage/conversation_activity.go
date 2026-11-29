@@ -2,7 +2,9 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"slices"
 	"sort"
 
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
@@ -40,25 +42,31 @@ func (s *Store) ConversationRuns(ctx context.Context, room string, messageIDs []
 	if err != nil {
 		return out, err
 	}
-	taskIDs, err := s.queries().ConversationMessageTaskIDs(ctx, sqlgen.ConversationMessageTaskIDsParams{RoomID: room, MessageIds: string(raw)})
-	if err != nil {
-		return out, err
-	}
-	linked := map[string]bool{}
-	for _, id := range taskIDs {
-		linked[id] = true
-	}
-	for _, id := range ids {
-		if id == "" {
-			continue
-		}
-		item, err := s.GetRunSummary(ctx, id)
+	// One message can fan out to multiple Runs. Bound the number of unprocessed
+	// metadata rows in memory while enforcing the single-summary byte limit.
+	ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
+	runTasks := []string{}
+	for batch := range slices.Chunk(ids, 16) {
+		encoded, err := json.Marshal(batch)
 		if err != nil {
 			return out, err
 		}
-		out.Items = append(out.Items, item)
-		if item.TaskID != "" {
-			linked[item.TaskID] = true
+		rows, err := s.queries().ConversationRunSummaries(ctx, string(encoded))
+		if err != nil {
+			return out, err
+		}
+		for _, row := range rows {
+			if row == "" {
+				return out, missing(sql.ErrNoRows, "The run")
+			}
+			item, err := decodeRunSummary(row)
+			if err != nil {
+				return out, err
+			}
+			out.Items = append(out.Items, item)
+			if item.TaskID != "" {
+				runTasks = append(runTasks, item.TaskID)
+			}
 		}
 	}
 	sort.Slice(out.Items, func(i, j int) bool {
@@ -68,20 +76,26 @@ func (s *Store) ConversationRuns(ctx context.Context, room string, messageIDs []
 		}
 		return a.CreatedAt < b.CreatedAt
 	})
-	for id := range linked {
-		raw, err := s.queries().ConversationTaskLink(ctx, id)
-		if err != nil {
-			return out, err
+	encoded, err := json.Marshal(runTasks)
+	if err != nil {
+		return out, err
+	}
+	tasks, err := s.queries().ConversationTaskLinks(ctx, sqlgen.ConversationTaskLinksParams{RoomID: room, MessageIds: string(raw), RunTaskIds: string(encoded)})
+	if err != nil {
+		return out, err
+	}
+	for _, row := range tasks {
+		if row == "" {
+			return out, sql.ErrNoRows
 		}
 		var task ConversationTask
-		if err = json.Unmarshal([]byte(raw), &task); err != nil {
+		if err = json.Unmarshal([]byte(row), &task); err != nil {
 			return out, err
 		}
 		if task.RoomID == room {
 			out.Tasks = append(out.Tasks, task)
 		}
 	}
-	sort.Slice(out.Tasks, func(i, j int) bool { return out.Tasks[i].ID < out.Tasks[j].ID })
 	err = out.Bound()
 	return out, err
 }
