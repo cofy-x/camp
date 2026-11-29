@@ -17,7 +17,7 @@ import {
   type LibraryResource,
   type Publication,
 } from './api';
-import type { Reference, Room } from '../workspace/api';
+import type { Reference } from '../workspace/api';
 import { useTeam } from '../../team/TeamContext';
 import { useRead } from '../../shared/reads/useRead';
 import { useAccount } from '../../team/AuthContext';
@@ -26,6 +26,8 @@ import type { PrivateDraftSummary } from '../../team/api';
 import { readTextFile } from './textFile';
 import { useLibraryPublication } from './useLibraryPublication';
 import { useLibraryView } from './useLibraryView';
+
+const emptyListing: LibraryListing = { rooms: [], resources: [] };
 
 // Owns reads, mutations and recovery for this mounted view.
 export function useLibraryController({ desktop, window }: AppWindowProps) {
@@ -70,8 +72,6 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   const appliedNavigation = useRef(0);
   const selectedResource = useRef(window.params.resourceId ?? '');
   const { user } = useAccount();
-  const [resources, setResources] = useState<LibraryResource[]>([]);
-  const [rooms, setRooms] = useState<Room[]>([]);
   const [resourceId, setResourceId] = useState(window.params.resourceId ?? '');
   const [requestedPath, setPath] = useState('');
   const historyRead = useRead<{ publications: Publication[] }>(
@@ -92,12 +92,12 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   } | null>(null);
   const [error, setError] = useState('');
   const libraryRead = useRead<LibraryListing>('/library');
+  const { resources, rooms } = libraryRead.data ?? emptyListing;
   const draftsRead = useRead<{ drafts: PrivateDraftSummary[] }>(
     '/me/drafts?kind=document',
     { enabled: Boolean(libraryRead.data) && !importOpen && !editor },
   );
   const drafts = draftsRead.data?.drafts ?? [];
-  const libraryError = libraryRead.error;
   const loading = libraryRead.loading;
   const filesRead = useRead<{ files: string[]; commit: string }>(
     resourceId
@@ -259,18 +259,20 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     () => desktop.beforeClose(window.id, flushPrivateDrafts),
     [desktop, window.id],
   );
+  const editingResource = Boolean(editor || requestReview || environmentOpen);
   useEffect(() => {
     const result = libraryRead.data;
     if (!result) return;
-    setResources(result.resources);
-    setRooms(result.rooms);
-    setResourceId((current) =>
-      result.resources.some((item) => item.id === current)
-        ? current
-        : (result.resources.find((item) => !item.immutable)?.id ??
-          result.resources[0]?.id ??
-          ''),
-    );
+    // A filtered catalog can omit the selected resource. Keep its mounted
+    // form until the user navigates or its current resource returns.
+    if (!editingResource)
+      setResourceId((current) =>
+        result.resources.some((item) => item.id === current)
+          ? current
+          : (result.resources.find((item) => !item.immutable)?.id ??
+            result.resources[0]?.id ??
+            ''),
+      );
     setTargetRoom((current) =>
       result.rooms.some((item) => item.id === current)
         ? current
@@ -283,7 +285,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
           result.rooms[0]?.id ??
           ''),
     );
-  }, [libraryRead.data]);
+  }, [libraryRead.data, editingResource]);
   useEffect(() => {
     const intent = team.navigation;
     if (
@@ -338,6 +340,11 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     setRequestReview,
   ]);
   const resource = resources.find((item) => item.id === resourceId);
+  const libraryError =
+    libraryRead.error ||
+    (editingResource && libraryRead.data && !resource
+      ? 'This resource is no longer listed in Library.'
+      : '');
   const location =
     (resource &&
       !resource.immutable &&

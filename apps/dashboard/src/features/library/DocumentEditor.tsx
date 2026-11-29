@@ -5,7 +5,7 @@ import { useAccount } from '../../team/AuthContext';
 import { documentDigest, useLibraryPublication } from './useLibraryPublication';
 import { readTextFile } from './textFile';
 import { registerDraftWriter } from '../../team/draftRegistry';
-import { workspaceApi, type Resource } from '../workspace/api';
+import { workspaceApi } from '../workspace/api';
 import { filePreviewByteLimit } from '../workspace/readFilePreview';
 
 interface Draft {
@@ -31,14 +31,16 @@ function canSaveDraft(value: Draft | null) {
 }
 
 export function DocumentEditor({
-  resource,
+  resourceId,
+  visible,
   path,
   content,
   baseCommit,
   onPublished,
   onClose,
 }: {
-  resource: Resource;
+  resourceId: string;
+  visible: boolean;
   path: string;
   content: string;
   baseCommit: string;
@@ -48,14 +50,14 @@ export function DocumentEditor({
   const { user } = useAccount();
   const draft = usePrivateDraft<Draft | null>(
     'document',
-    `${resource.id}:${path}`,
+    `${resourceId}:${path}`,
     null,
     canSaveDraft,
   );
   const publication = useLibraryPublication(
     user.id,
     undefined,
-    `${resource.id}:${path}`,
+    `${resourceId}:${path}`,
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -70,7 +72,7 @@ export function DocumentEditor({
   const sharedConflict =
     publication.errorCode === 'revision_conflict' && !publication.pending;
   const baseline: Draft = {
-    resourceId: resource.id,
+    resourceId,
     path,
     baseCommit: published?.commit ?? baseCommit,
     content: published?.content ?? content,
@@ -81,19 +83,19 @@ export function DocumentEditor({
 
   useEffect(
     () =>
-      registerDraftWriter(`publication:${resource.id}:${path}`, () =>
+      registerDraftWriter(`publication:${resourceId}:${path}`, () =>
         Promise.resolve(!pending),
       ),
-    [resource.id, path, pending],
+    [resourceId, path, pending],
   );
 
   async function compareShared() {
     setPending(true);
     setError('');
     try {
-      const { resource: current } = await workspaceApi.resource(resource.id);
+      const { resource: current } = await workspaceApi.resource(resourceId);
       const text = await readTextFile(
-        resource.id,
+        resourceId,
         path,
         current.currentCommit,
         true,
@@ -122,7 +124,7 @@ export function DocumentEditor({
     const savedContent =
       submittedContent ??
       (matching ? current?.content : undefined) ??
-      (await readTextFile(resource.id, path, commit));
+      (await readTextFile(resourceId, path, commit));
     const latestDraft = draft.getValue();
     if (latestDraft?.baseCommit === input.expectedCommit) {
       if (latestDraft.content === savedContent)
@@ -167,7 +169,7 @@ export function DocumentEditor({
       const result = await publication.submit(
         {
           kind: 'edit',
-          resourceId: resource.id,
+          resourceId,
           input: {
             expectedCommit: submitted.baseCommit,
             path,
@@ -208,6 +210,8 @@ export function DocumentEditor({
     }
   }
 
+  // Keep the draft writer and its unsaved text mounted while access is rechecked.
+  if (!visible) return null;
   return (
     <section className="camp-document-editor" aria-label={`Edit ${path}`}>
       <div className="camp-section-heading">

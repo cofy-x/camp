@@ -16,7 +16,7 @@ When replacing an ordinary-view read path, remove its superseded callers and ref
 
 The compatibility Room Run list reads full snapshots in one batch and adds live queue explanations only for queued Runs. Dashboard conversation and history use their bounded projections.
 
-Library lists Resources and their display provenance in one query. Private draft metadata starts after the Library list and resumes from its shared read scope when leaving the editor. Shared-version comparison reads the selected Resource directly.
+Library lists Resources and their display provenance in one query. Its current scoped catalog controls the selected content and actions. When access changes, mounted forms retain their unsaved input and frozen revisions while the user retries the catalog. Private draft metadata starts after the Library list and resumes from its shared read scope when leaving the editor. Shared-version comparison reads the selected Resource directly.
 
 Personal project settings extend the existing one-Room Work defaults read; never add a fetch per Room to the desktop or Work list. Project changes invalidate only matching scoped proposals, while submitted drafts retain their frozen revision. Accepted source ledgers and repair diagnostics are not loaded into list projections.
 

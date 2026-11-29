@@ -48,7 +48,7 @@ export function EnvironmentEditor({
   onChange,
   onClose,
 }: {
-  resource: Resource;
+  resource: Resource | undefined;
   onChange: () => void;
   onClose: () => void;
 }) {
@@ -56,7 +56,7 @@ export function EnvironmentEditor({
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => back.current?.focus({ preventScroll: true }), []);
   const [draft, setDraft] = useState(() =>
-    editEnvironment(resource.environment),
+    editEnvironment(resource?.environment ?? null),
   );
   const { kind, manager } = draft;
   const [pending, setPending] = useState(false);
@@ -68,13 +68,11 @@ export function EnvironmentEditor({
   >();
   const editVersion = useRef(0);
   const [snapshot, setSnapshot] = useState(() =>
-    initialEnvironment(resource.environment, resource.revision),
+    initialEnvironment(resource?.environment ?? null, resource?.revision ?? 0),
   );
-  const observed = observeEnvironment(
-    snapshot,
-    resource.environment,
-    resource.revision,
-  );
+  const observed = resource
+    ? observeEnvironment(snapshot, resource.environment, resource.revision)
+    : snapshot;
   if (observed !== snapshot) setSnapshot(observed);
   const updatedElsewhere = environmentChanged(observed);
   const currentEnvironment = observed.current;
@@ -101,6 +99,9 @@ export function EnvironmentEditor({
       ? 'Environment saved.'
       : '';
 
+  if (!resource) return null;
+  const resourceId = resource.id;
+
   function changeDraft(change: Partial<EnvironmentDraft>) {
     setDraft((current) => ({ ...current, ...change }));
     editVersion.current++;
@@ -126,7 +127,7 @@ export function EnvironmentEditor({
     desired?: Environment | null,
     editing = editVersion.current,
   ) {
-    const { resource: latest } = await workspaceApi.resource(resource.id);
+    const { resource: latest } = await workspaceApi.resource(resourceId);
     const matched =
       desired !== undefined && sameEnvironment(latest.environment, desired);
     setSnapshot((current) => {
@@ -174,7 +175,7 @@ export function EnvironmentEditor({
     try {
       const environment = draftEnvironment;
       desired = environment;
-      const result = await workspaceApi.saveResource(resource.id, {
+      const result = await workspaceApi.saveResource(resourceId, {
         expectedRevision: observed.baselineRevision,
         environment,
       });

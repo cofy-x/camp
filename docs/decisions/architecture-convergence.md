@@ -107,6 +107,10 @@ The Work detail binds the current Work ID, expected revision, scoped read and re
 
 A human save and an authorized task draft capture can use different managers for the same Git directory. In an isolated race run the original implementation failed 12 of 24 concurrent pairs. A lock on the existing resource marker now serializes lazy initialization and rechecks the canonical revision after acquisition. Both writes then retain independent Git objects and publication checks. A process-wide manager would also serialize unrelated resources. The regression covers cancellation, incomplete initialization, marker identity and the initialized fast path. Repeated paired writes, four package race suites, remote publication and recovery cases, vet and Darwin arm64 compilation passed.
 
+### Library access and mounted drafts
+
+The resource catalog and Room list now come directly from the account-scoped read. A denied or filtered resource hides the selected document, environment and review controls. Current draft state and frozen revisions survive while access is rechecked. The previous editor remained visible in all three denied viewport snapshots. The new cases verify recovery even when private draft persistence is unavailable. Thirty Chromium Library and environment cases and all 257 Dashboard unit tests passed. The before/after screenshots are retained in the local review evidence.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

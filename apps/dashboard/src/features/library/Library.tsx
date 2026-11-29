@@ -337,7 +337,7 @@ export function Library({ desktop, window }: AppWindowProps) {
                   </Button>
                 </div>
               )}
-              {version && !history && !environmentOpen && (
+              {resource && version && !history && !environmentOpen && (
                 <div className="camp-version-banner" role="status">
                   <span>
                     <strong>
@@ -386,7 +386,10 @@ export function Library({ desktop, window }: AppWindowProps) {
               }}
             />
           ) : requestReview ? (
-            <div className="camp-library-review-request">
+            <div
+              className="camp-library-review-request"
+              hidden={resource?.id !== requestReview.resourceId}
+            >
               <RequestReview
                 key={`${requestReview.roomId}:${requestReview.resourceId}:${requestReview.path}:${requestReview.commit}`}
                 {...requestReview}
@@ -406,31 +409,32 @@ export function Library({ desktop, window }: AppWindowProps) {
                 }}
               />
             </div>
+          ) : editor && editor.resourceId === resourceId ? (
+            <DocumentEditor
+              key={`${editor.resourceId}:${editor.path}`}
+              resourceId={editor.resourceId}
+              visible={Boolean(resource)}
+              path={editor.path}
+              content={editor.content}
+              baseCommit={editor.baseCommit}
+              onPublished={refresh}
+              onClose={() => void closeEditor()}
+            />
+          ) : environmentOpen ? (
+            <EnvironmentEditor
+              key={resourceId}
+              resource={resource}
+              onChange={refresh}
+              onClose={() => {
+                setEnvironmentOpen(false);
+                requestAnimationFrame(() =>
+                  libraryActions.current?.focus({ preventScroll: true }),
+                );
+              }}
+            />
           ) : (
             resource &&
-            (environmentOpen ? (
-              <EnvironmentEditor
-                key={resource.id}
-                resource={resource}
-                onChange={refresh}
-                onClose={() => {
-                  setEnvironmentOpen(false);
-                  requestAnimationFrame(() =>
-                    libraryActions.current?.focus({ preventScroll: true }),
-                  );
-                }}
-              />
-            ) : editor?.resourceId === resource.id ? (
-              <DocumentEditor
-                key={`${resource.id}:${editor.path}`}
-                resource={resource}
-                path={editor.path}
-                content={editor.content}
-                baseCommit={editor.baseCommit}
-                onPublished={refresh}
-                onClose={() => void closeEditor()}
-              />
-            ) : comparison ? (
+            (comparison ? (
               <VersionComparison
                 key={comparison.id}
                 resourceId={resource.id}
@@ -526,20 +530,22 @@ export function Library({ desktop, window }: AppWindowProps) {
       {!importOpen && !configuring && (
         <StatusBar>
           <span>Team Library</span>
-          <span>
-            {filesLoading
-              ? 'Loading files…'
-              : filesError
-                ? 'Files unavailable'
-                : `${files.length} ${files.length === 1 ? 'file' : 'files'}`}
-            {resource?.immutable
-              ? ' · Read only'
-              : version
-                ? version.commit === resource?.currentCommit
-                  ? ' · Saved version'
-                  : ' · Historical version'
-                : ''}
-          </span>
+          {resource && (
+            <span>
+              {filesLoading
+                ? 'Loading files…'
+                : filesError
+                  ? 'Files unavailable'
+                  : `${files.length} ${files.length === 1 ? 'file' : 'files'}`}
+              {resource?.immutable
+                ? ' · Read only'
+                : version
+                  ? version.commit === resource?.currentCommit
+                    ? ' · Saved version'
+                    : ' · Historical version'
+                  : ''}
+            </span>
+          )}
         </StatusBar>
       )}
     </div>

@@ -259,3 +259,114 @@ test('a delayed editor read cannot replace a different resource or History', asy
     releaseSecond();
   }
 });
+
+test('a revoked Library catalog hides shared files and keeps the mounted private edit through retry', async ({
+  page,
+}, info) => {
+  const room = await createRoom(page, `revoked-library-${info.project.name}`);
+  await publish(page, room.resourceId, 'The shared version.');
+  await workspace(page)
+    .getByRole('button', { name: 'Files', exact: true })
+    .click();
+  const win = library(page);
+  await win.getByRole('button', { name: 'Edit Text', exact: true }).click();
+  const input = win.getByRole('textbox', { name: 'Document content' });
+  const publishChanges = win.getByRole('button', {
+    name: 'Publish Changes',
+    exact: true,
+  });
+  await expect(publishChanges).toBeVisible();
+  await expect(input).toHaveValue('The shared version.');
+  // Exercise a mounted edit that cannot be restored from either backup.
+  await page.route('**/api/me/drafts/document', (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: 'Private save unavailable.' },
+    }),
+  );
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('camp:private:') && key.includes(':document:'))
+        throw new DOMException('Tab storage is full.', 'QuotaExceededError');
+      original.call(this, key, value);
+    };
+  });
+  const draft = 'Unpublished edits retained in this window.';
+  await input.fill(draft);
+  await expect(
+    win.getByText('Private save unavailable.', { exact: true }),
+  ).toBeVisible();
+
+  const denied = 'Access to the Library catalog was withdrawn.';
+  await page.route('**/api/library', (route) =>
+    route.fulfill({ status: 403, json: { error: denied } }),
+  );
+  await win.getByRole('button', { name: 'More Library actions' }).click();
+  await page.getByRole('menuitem', { name: 'Refresh', exact: true }).click();
+  const retry = win.getByRole('button', { name: 'Retry Library', exact: true });
+  await expect(retry).toBeVisible();
+  await win.screenshot({ path: info.outputPath('library-denied.png') });
+  await expect(input).toHaveCount(0);
+  await expect(win.locator('.p9-window-title')).toHaveText('Library');
+  await expect(publishChanges).toHaveCount(0);
+
+  await page.unroute('**/api/library');
+  await retry.click();
+  await expect(input).toHaveValue(draft);
+  await expect(win.locator('.p9-window-title')).toHaveText(
+    `${room.name} — Library`,
+  );
+});
+
+test('a filtered Library catalog preserves an unsaved environment for its original resource', async ({
+  page,
+}, info) => {
+  const room = await createRoom(page, `filtered-library-${info.project.name}`);
+  await workspace(page)
+    .getByRole('button', { name: 'Files', exact: true })
+    .click();
+  const win = library(page);
+  const more = win.getByRole('button', { name: 'More Library actions' });
+  await expect(win.getByText('No files yet', { exact: true })).toBeVisible();
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Environment…' }).click();
+  const editor = win.getByRole('region', { name: 'Environment', exact: true });
+  const runtime = editor.getByRole('combobox', { name: 'Runtime' });
+  await runtime.selectOption('command');
+  await editor.getByRole('button', { name: 'Add check' }).click();
+  const checkName = editor.getByRole('textbox', { name: 'Name', exact: true });
+  await checkName.fill('Unsubmitted command check');
+
+  await page.route('**/api/library', async (route) => {
+    const response = await route.fetch();
+    const listing = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        resources: listing.resources.filter(
+          (resource: { id: string }) => resource.id !== room.resourceId,
+        ),
+        rooms: listing.rooms.filter(
+          (listed: { resourceId: string }) =>
+            listed.resourceId !== room.resourceId,
+        ),
+      },
+    });
+  });
+  // A real resource event revalidates the catalog while the form is open.
+  await publish(page, room.resourceId, 'Another participant updated the file.');
+  await expect(editor).toHaveCount(0);
+  await expect(win.locator('.p9-window-title')).toHaveText('Library');
+  await expect(win.getByRole('alert')).toContainText(
+    'This resource is no longer listed in Library.',
+  );
+  await page.unroute('**/api/library');
+  await win.getByRole('button', { name: 'Retry Library' }).click();
+  await editor.getByRole('button', { name: 'Edit check 1' }).click();
+  await expect(checkName).toHaveValue('Unsubmitted command check');
+  await expect(runtime).toHaveValue('command');
+  await expect(win.locator('.p9-window-title')).toHaveText(
+    `${room.name} — Environment`,
+  );
+});
