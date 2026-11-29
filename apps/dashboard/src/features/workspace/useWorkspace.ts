@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTeam } from '../../team/TeamContext';
-import { useRead, useReadPage, useReadStore } from '../../shared/reads/useRead';
+import { useRead, useReadPage } from '../../shared/reads/useRead';
 import type {
   Agent,
   Message,
@@ -30,18 +30,7 @@ export function useWorkspace() {
   const [roomId, setRoomId] = useState(() => readStored('room'));
   const [threadId, setThreadId] = useState(() => readStored('thread'));
   const { connection, refresh } = useTeam();
-  const store = useReadStore();
   const pendingCatalog = useRef('');
-  const [readGeneration, setReadGeneration] = useState(0);
-  useEffect(() => {
-    const show = (event: PageTransitionEvent) => {
-      if (event.persisted) setReadGeneration((value) => value + 1);
-    };
-    window.addEventListener('pageshow', show);
-    return () => {
-      window.removeEventListener('pageshow', show);
-    };
-  }, []);
   const roomsRead = useRead<{ rooms: Room[] }>('/rooms');
   const agentsRead = useRead<{ agents: Agent[] }>('/agents');
   const resourcesRead = useRead<{ resources: Resource[] }>('/resources');
@@ -96,9 +85,6 @@ export function useWorkspace() {
       );
   }
 
-  useEffect(() => {
-    if (readGeneration) store.invalidateAll();
-  }, [readGeneration, store]);
   useEffect(() => {
     const page = roomsRead.data;
     if (!page) return;

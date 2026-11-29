@@ -32,22 +32,27 @@ function AccountReads({ children }: { children: ReactNode }) {
   const [store] = useState(() => new ReadStore());
   useEffect(() => {
     let pageActive = true;
-    const sync = () =>
-      store.setActive(pageActive && document.visibilityState !== 'hidden');
+    const sync = (revalidate = false) => {
+      const active = pageActive && document.visibilityState !== 'hidden';
+      // Reactivation already revalidates subscribed reads.
+      if (active && store.isActive() && revalidate) store.invalidateAll();
+      else store.setActive(active);
+    };
+    const visibilityChanged = () => sync(true);
     const hide = () => {
       pageActive = false;
       sync();
     };
-    const show = () => {
+    const show = (event: PageTransitionEvent) => {
       pageActive = true;
-      sync();
+      sync(event.persisted);
     };
-    document.addEventListener('visibilitychange', sync);
+    document.addEventListener('visibilitychange', visibilityChanged);
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', show);
     sync();
     return () => {
-      document.removeEventListener('visibilitychange', sync);
+      document.removeEventListener('visibilitychange', visibilityChanged);
       window.removeEventListener('pagehide', hide);
       window.removeEventListener('pageshow', show);
       store.dispose();

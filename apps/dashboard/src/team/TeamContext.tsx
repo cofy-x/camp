@@ -181,15 +181,10 @@ export function TeamProvider({
           batch = [];
         }, 180);
     });
-    const visible = () => {
-      if (document.visibilityState !== 'hidden') store.invalidateAll();
-    };
-    document.addEventListener('visibilitychange', visible);
     return () => {
       source.close();
       clearTimeout(timer);
       clearTimeout(fallback);
-      document.removeEventListener('visibilitychange', visible);
     };
   }, [initialCursor, store, user.id]);
   const readRoom = useCallback((roomId: string, seq: number) => {

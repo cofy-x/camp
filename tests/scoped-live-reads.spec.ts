@@ -95,6 +95,91 @@ test('a fresh desktop starts notifications at its bootstrap frontier and receive
     .toBeGreaterThan(0);
 });
 
+test('foreground and restored pages recover scoped reads once without notifications', async ({
+  page,
+}) => {
+  const room = await createRoom(page, `Foreground ${randomUUID().slice(0, 6)}`);
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventSource {
+      constructor(url: string | URL) {
+        super(url);
+        this.close();
+      }
+    };
+  });
+  await errors.get(page)!.reload();
+  const composer = (name: string) =>
+    workspace(page).getByLabel(`Message ${name}`, { exact: true });
+  await expect(composer(room.name)).toBeVisible();
+  await page.waitForLoadState('networkidle');
+
+  const members = `/api/rooms/${room.id}/members`;
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() === 'GET' &&
+      (path === '/api/rooms' || path === members)
+    )
+      reads.push(path);
+  });
+  const visibility = (state: DocumentVisibilityState) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        value,
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  const transition = (type: 'pagehide' | 'pageshow', persisted = true) =>
+    page.evaluate(
+      ({ type, persisted }) => {
+        window.dispatchEvent(new PageTransitionEvent(type, { persisted }));
+      },
+      { type, persisted },
+    );
+  const rename = async (name: string) => {
+    expect(
+      (await mutate(page, `/rooms/${room.id}`, { name }, 'PATCH')).ok(),
+    ).toBe(true);
+  };
+  const expectFresh = async (name: string) => {
+    await expect(composer(name)).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(reads.sort()).toEqual(['/api/rooms', members]);
+    reads.length = 0;
+  };
+
+  const background = `${room.name} background`;
+  const visible = `${room.name} visible`;
+  const restored = `${room.name} restored`;
+  await visibility('hidden');
+  await rename(background);
+  expect(reads).toEqual([]);
+  await visibility('visible');
+  await expectFresh(background);
+
+  await rename(visible);
+  await visibility('visible');
+  await expectFresh(visible);
+
+  await transition('pagehide');
+  await rename(restored);
+  await visibility('visible');
+  await expect(composer(visible)).toBeVisible();
+  expect(reads).toEqual([]);
+  await transition('pageshow');
+  await expectFresh(restored);
+
+  const current = `${room.name} current`;
+  await rename(current);
+  await transition('pageshow', false);
+  await expect(composer(restored)).toBeVisible();
+  expect(reads).toEqual([]);
+  await transition('pageshow');
+  await expectFresh(current);
+});
+
 test('notifications during a slow conversation read finish once, preserve the draft and then catch up', async ({
   page,
 }) => {

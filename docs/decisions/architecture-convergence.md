@@ -207,6 +207,10 @@ One case in the first full Firefox run loaded the real unavailable workspace sta
 
 The source profile accepts structured command arguments. Its Library browser check assumed the Save button always stayed in view after focus returned to the first check. The existing short-window layout scrolls the entire Environment pane. The test now checks the fixed footer at standard sizes and the reachable footer in that scrolling pane. The normal, narrow and 900 × 480 runs all recovered the eight exact argument values after save.
 
+### Page restoration and foreground reads
+
+The account read provider owns document visibility and page restoration. Team owns SSE events, reconnect and its disconnection fallback. Workspace previously invalidated the whole account a second time after a persisted page restore. On a real Server with the notification stream closed, restoring a hidden page now makes one Room catalog GET and one members GET, down from two of each. Hidden pages stayed quiet. Visible signals, including an already-active persisted restore, recovered the latest Room name. Twenty targeted cases passed across Chromium, touch Chromium, Firefox and WebKit, together with the 43 read-store tests.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |
@@ -221,6 +225,5 @@ The source profile accepts structured command arguments. Its Library browser che
 ## Remaining work
 
 - Complete the foreground read audit for retained editor baselines and one-time enrollment display. Keep actor-owned unsaved input and request IDs across access changes; qualify the affected viewports and the complete browser matrix.
-- Preserve the current reconnect and foreground triggers until request-count and ordering evidence covers missed SSE events, back/forward cache restoration and a foreground notification while already active. Each individual GET already deduplicates concurrent transfers by scope.
 - Revisit the external-answer lookup in [automation tasks](../../apps/server/internal/storage/automation_tasks.go) when measured waiting-task volume warrants an indexed projection. The only supported question constructor assigns a fresh ID. Matching still requires the exact current question, sent delivery, source/thread and current authorization.
 - Leave shared resource-manager concurrency unchanged pending cross-resource contention and peak-memory measurements. Any alternative must also preserve lease durations and the stopped storage maintenance contract.
