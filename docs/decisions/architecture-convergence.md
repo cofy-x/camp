@@ -27,6 +27,10 @@ The Dashboard entry point composes the app registry, team/session and feature mo
 
 The shared HTTP request now accepts a JSON object, a multipart form or no payload. All production JSON writers use it. A standalone encoding helper would still allow pre-serialized strings and split keepalive sizing from the actual encoding. Tests exercise DELETE with and without a payload, empty objects, original file uploads, cancellation signals and multibyte layout bytes at the keepalive boundary. All 256 Vitest tests, TypeScript and changed-file lint and formatting passed.
 
+### Private configuration files
+
+Configuration owns private directory preparation, atomic JSON replacement and immutable credential references. Each provider owns the persisted record fields, validation and outward representation. Keeping these operations inside configuration preserves its fsync, rename and directory-sync sequence without coupling the Runner journal to model settings. Handwritten historical records for all three credential formats passed against the old and new readers. Configuration, GitHub comment and delivery, and event processing race tests passed.
+
 ## Remaining work
 
 - Check the deployed Runner import closure on both supported build targets. A successful Go build also checks Go package cycles, but permits dependencies contrary to the architectural contract.

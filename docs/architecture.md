@@ -33,7 +33,7 @@ The [lifecycle map](lifecycles.md) locates state that depends on multiple record
 | [Dashboard app](../apps/dashboard/src/app/App.tsx) | Providers, startup, shared desktop data and application registry |
 | [Features](../apps/dashboard/src/features) | Application definitions, views, scoped styles and focused tests |
 | [Shared](../apps/dashboard/src/shared) | Generic HTTP/session and interaction helpers |
-| [team](../apps/server/internal/team) / [configuration](../apps/server/internal/configuration) | Authentication and private versioned administrator settings |
+| [team](../apps/server/internal/team) / [configuration](../apps/server/internal/configuration) | Authentication and private versioned administrator settings. [Private file handling](../apps/server/internal/configuration/private_files.go) owns directory permissions, atomic JSON writes and credential references. |
 | [collaboration](../apps/server/internal/collaboration) | Membership, explicit message admission and immutable evidence references |
 | [orchestration](../apps/server/internal/orchestration) | Source-event vocabulary, pure Room admission planning and task decision classification; no storage or executor dependency |
 | [eventflow](../apps/server/internal/eventflow) | Follow-up and expiry scanning, bounded tool-free assessment and external delivery. Storage owns every admission and effect transition. |
