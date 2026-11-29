@@ -1,6 +1,6 @@
 # Camp LayerFS runtime
 
-This directory builds and hosts Camp's private LayerFS SDK bridge. The package, native addon, daemon, and container image use the exact source commit in `pin.json`. Shared checkouts are read through `git archive` and are never built or modified in place. The installer accepts only Linux x64 and the repository's Node version. It uses a private Rust toolchain and Cargo cache.
+This directory builds and hosts Camp's private LayerFS SDK bridge. The package, native addon, daemon, and container image use the exact source commit in `pin.json`. Shared checkouts are read through `git archive` and are never built or modified in place. The installer accepts only Linux x64 and the repository's Node version. It uses a private Rust toolchain and Cargo cache. The installer passes the pinned Node and pnpm versions to the image build, which verifies the staged executables.
 
 ## Source pin
 

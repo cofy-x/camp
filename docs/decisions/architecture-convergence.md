@@ -159,6 +159,10 @@ Inbox, Work history, the Review list and Review history now use the same typed s
 
 A tab-storage failure previously displayed receipt recovery for a request that had never been sent. A synchronous submission guard now preserves the distinction between storage failure, an in-flight write and an uncertain response. The same retained ID is available to check after a lost response. Source creation shows recovery above the source list and disabled fields, making it reachable immediately on short windows. The former code failed the storage case at each of three viewport sizes and the post-reload viewport check at 900 × 480. All six corrected cases passed, including two submissions in one event turn producing a single POST.
 
+### LayerFS image tool versions
+
+The LayerFS installer supplies the Node and pnpm versions from its runtime pin to the generated image build. The build still checks the installed Node version, checks pnpm as the runtime UID and runs Node's exporter syntax check as that UID. The root source toolchain and DSH remain separate authorities. Old and new Dockerfiles built with the same 190 MiB staged context, including the real binaries, and independently mismatched Node and pnpm arguments each failed the build. Direct rebuilds of an already staged context now require the two version arguments supplied by the installer.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
