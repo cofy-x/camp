@@ -203,6 +203,10 @@ Library, Workspace and Reviews now share the resource, path and commit contract,
 
 One case in the first full Firefox run loaded the real unavailable workspace status before its ready fixture was installed. The retained trace showed this disabled the Start action. Installing the fixture before sign-in preserves the scenario's explicit precondition. Firefox passed the full 288-case rerun. Chromium, touch Chromium and WebKit each passed all 288 cases on the same application snapshot.
 
+### Project command editor height
+
+The source profile accepts structured command arguments. Its Library browser check assumed the Save button always stayed in view after focus returned to the first check. The existing short-window layout scrolls the entire Environment pane. The test now checks the fixed footer at standard sizes and the reachable footer in that scrolling pane. The normal, narrow and 900 × 480 runs all recovered the eight exact argument values after save.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |
