@@ -123,6 +123,10 @@ The installer pin and runtime sidecar each validate the same manifest bytes befo
 
 Migration 47 creates a read-only SQLite view used by both the Room timeline and the single-Run summary. It changes no stored row. Handwritten older and malformed values, Unicode, nulls, integer and boolean fields produced identical JSON bytes before and after migration. Both generated queries kept their index lookups without a temporary sort. The new plan regression observes actual generated SQL. sqlc regeneration, migration, storage, collaboration, HTTP and remote Run cases passed under the race detector.
 
+### Run inspector scopes
+
+The summary, full details and paged Activity each gate their retained data on the corresponding read scope. A stale Stop response cannot restore a cleared Run. Three browser regressions on the original view displayed an agent identity, a file outside the summary, or a prior Activity entry after its read was denied. Each passed at desktop, touch and short sizes after migration. The full nine-case Chromium inspector suite passed, including Stop, frozen Activity and diagnostics.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

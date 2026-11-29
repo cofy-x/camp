@@ -3,7 +3,7 @@ import { Button, Tabs } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
 import { isActiveRun, statusLabel, workspaceApi } from './api';
 import type { Message, Reference, RunTimeline } from './api';
-import { newerRun, useRunInspector } from './useRunInspector';
+import { useRunInspector } from './useRunInspector';
 import { summarizeActivity } from './activity';
 import { MarkdownContent } from '../../shared/content/MarkdownContent';
 import { References } from './References';
@@ -38,7 +38,7 @@ export function RunInspector({
   const root = useRef<HTMLElement>(null);
   const {
     run,
-    setRun,
+    stopped,
     tab,
     setTab,
     details,
@@ -116,7 +116,7 @@ export function RunInspector({
     setStopError('');
     try {
       const result = await workspaceApi.cancel(id);
-      setRun((current) => newerRun(current, result.run));
+      stopped(result.run);
     } catch (error) {
       setStopError(
         error instanceof Error ? error.message : 'Could not stop this work.',
@@ -153,7 +153,8 @@ export function RunInspector({
         </div>
         {error && (
           <p className="app-error" role="alert">
-            {error} Existing output is preserved.{' '}
+            {error}
+            {run && ' Existing output is preserved.'}{' '}
             <Button onClick={() => void inspector.retry()}>Retry</Button>
           </p>
         )}
@@ -530,7 +531,7 @@ export function RunInspector({
             <RunDiagnostics id={run.id} />
           </>
         ) : (
-          <p role="status">Loading work details…</p>
+          !error && <p role="status">Loading work details…</p>
         )}
       </div>
     </section>

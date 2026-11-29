@@ -603,3 +603,63 @@ test('live Activity pins a reading gesture and resumes current observations only
   expect(reads.events).toEqual([]);
   expect(reads.writes).toBe(0);
 });
+
+for (const scope of ['summary', 'details', 'activity'] as const) {
+  test(`revoking an accepted inspector ${scope} hides its output until retry`, async ({
+    page,
+  }, info) => {
+    const value = await fixture(page);
+    const { inspector, run } = value;
+    let path = `**/api/runs/${run.id}?view=summary`;
+    let content = inspector.getByRole('heading', { name: 'Notes Writer' });
+    let retry = 'Retry';
+    if (scope === 'details') {
+      path = `**/api/runs/${run.id}`;
+      retry = 'Retry details';
+      await inspector.getByRole('tab', { name: /^Files/ }).click();
+      content = inspector.getByText('note-24.md · added', { exact: true });
+    } else if (scope === 'activity') {
+      path = `**/api/runs/${run.id}/activity?*`;
+      retry = 'Retry activity';
+      value.handlers.activity = (route) =>
+        route.fulfill({
+          json: {
+            items: [
+              {
+                seq: 1,
+                type: 'tool_call',
+                name: 'read_file',
+                detail: 'private-notes.md',
+                createdAt: run.createdAt,
+              },
+            ],
+            through: 1,
+            hasOlder: false,
+            hasNewer: false,
+          } satisfies RunActivityWindow,
+        });
+      await inspector.getByRole('tab', { name: 'Activity' }).click();
+      content = inspector.getByText('private-notes.md', { exact: true });
+    }
+    await expect(content).toBeVisible();
+    const denied = `Access to this ${scope} was withdrawn.`;
+    const deny = (route: Route) =>
+      route.fulfill({ status: 403, json: { error: denied } });
+    await page.route(path, deny);
+    if (scope === 'activity') await value.notifyActivity();
+    else await value.setRun({});
+    await expect(inspector.getByRole('alert')).toContainText(denied);
+    await inspector.screenshot({
+      path: info.outputPath(`denied-${scope}.png`),
+    });
+    await expect(content).toHaveCount(0);
+    if (scope !== 'summary')
+      await expect(
+        inspector.getByRole('heading', { name: 'Notes Writer' }),
+      ).toBeVisible();
+    await page.unroute(path, deny);
+    await inspector.getByRole('button', { name: retry, exact: true }).click();
+    await expect(content).toBeVisible();
+    expect(value.reads.writes).toBe(0);
+  });
+}
