@@ -87,7 +87,7 @@ Preserve text selection, copy/paste, editing shortcuts and IME composition. Shad
 
 ### Narrow windows
 
-Adapt to application-window width through wrapping, stacking and scrolling. Narrow Settings/Agents/Runners replace sidebars with the shared pop-up. Narrow Workspace uses one Room identity/switcher with unread indicators and a separate action row. Long paths/titles wrap without widening the window. Narrow desktop mode keeps active-app identity and access to inactive windows.
+Adapt to application-window width through wrapping, stacking and scrolling. Narrow Settings/Agents/Runners replace sidebars with the shared pop-up. A denied Agent catalog hides both standalone and Room editing forms until retry succeeds, while keeping unsaved responsibilities available to their author. Narrow Workspace uses one Room identity/switcher with unread indicators and a separate action row. Long paths/titles wrap without widening the window. Narrow desktop mode keeps active-app identity and access to inactive windows.
 
 Mouse and touch use the same compact visual control dimensions. Control Strip transparent hit regions can extend into the reserved bottom area. On narrow screens the Inbox button shows its action and count, giving both bottom controls room. Keep safe-area handling, close/return/save actions and keyboard focus reachable. Radio arrow keys move and select within the same native group, wrapping at both ends and skipping unavailable choices; Tab leaves the group. Avoid page-wide horizontal overflow. Wide document tables may have their own labelled, keyboard-accessible horizontal scroll region.
 

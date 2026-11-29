@@ -965,6 +965,7 @@ export function Workspace({ window, desktop }: AppWindowProps) {
                 desktop={desktop}
                 room={room}
                 agents={agents}
+                agentsDenied={workspace.agentsDenied}
                 members={members}
                 onChange={workspace.refresh}
                 onClose={back}

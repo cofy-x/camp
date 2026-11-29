@@ -29,6 +29,7 @@ export function AgentEditor({
   agent,
   room,
   agents,
+  catalogDenied,
   showHeading = true,
   navigationError,
   onSave,
@@ -39,6 +40,7 @@ export function AgentEditor({
   agent?: Agent;
   room?: Room;
   agents: Agent[];
+  catalogDenied: boolean;
   showHeading?: boolean;
   navigationError?: string;
   onSave: (agent: Agent) => void;
@@ -163,6 +165,7 @@ export function AgentEditor({
     }
   }
 
+  if (catalogDenied) return null;
   return (
     <form
       className="workspace-editor workspace-agent-editor"
@@ -383,6 +386,7 @@ export function AgentsPanel({
   desktop,
   room,
   agents,
+  agentsDenied,
   members,
   onChange,
   onClose,
@@ -390,6 +394,7 @@ export function AgentsPanel({
   desktop: DesktopAPI;
   room: Room;
   agents: Agent[];
+  agentsDenied: boolean;
   members: Agent[];
   onChange: () => void;
   onClose: () => void;
@@ -453,7 +458,7 @@ export function AgentsPanel({
         <div className="app-actions">
           {!editing && (
             <Button
-              disabled={Boolean(pending)}
+              disabled={Boolean(pending) || agentsDenied}
               onClick={() => {
                 setNotice('');
                 setError('');
@@ -474,6 +479,7 @@ export function AgentsPanel({
           agent={editing === 'new' ? undefined : editing}
           room={room}
           agents={agents}
+          catalogDenied={agentsDenied}
           onSave={(saved) => {
             onChange();
             setNotice(

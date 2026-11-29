@@ -142,6 +142,7 @@ export function useWorkspace() {
   return {
     rooms,
     agents: agentsRead.data?.agents ?? [],
+    agentsDenied: Boolean(agentsRead.accessDenied),
     resources,
     status: statusRead.data ?? null,
     roomId,

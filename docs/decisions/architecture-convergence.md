@@ -187,6 +187,10 @@ The application now supplies the single synchronous owner-change callback to the
 
 The connection view drops the issued plaintext when it observes consumption or revocation. A denied history read hides the code and registration details. A later allowed read can restore the known terminal status even when the bounded history has dropped that row. The former fallback showed the consumed credential again after denial. Nine connection cases across three viewport sizes covered issuance, consumption, denial and history eviction.
 
+### Agent instructions and catalog authority
+
+Both the standalone and Room Agent editors retained their initial instruction text on a denied Agent catalog read. They now hide the form and catalog-derived identity while keeping the editor mounted. The same authorized retry restores the unfinished responsibilities. All 12 Agent editor browser cases passed across desktop, touch and short windows.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |

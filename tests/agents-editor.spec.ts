@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import type { Agent } from '../apps/dashboard/src/features/workspace/api';
-import { createRoom, mutate, openApp, signIn, workspace } from './team-helpers';
+import {
+  createRoom,
+  mutate,
+  openApp,
+  openRoomMore,
+  signIn,
+  workspace,
+} from './team-helpers';
 
 async function createAgent(page: Page, name: string) {
   const stamp = randomUUID().slice(0, 8);
@@ -189,3 +196,57 @@ test('a short Agent editor scrolls its fields above the save footer', async ({
   await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(editor).toHaveCount(0);
 });
+
+for (const view of ['application', 'room'] as const)
+  test(`the ${view} Agent editor retains unsaved instructions while its catalog is revoked`, async ({
+    page,
+  }, info) => {
+    await signIn(page);
+    await createRoom(page, `Denied agents ${randomUUID().slice(0, 8)}`);
+    const agent = await createAgent(page, 'Selected Agent');
+    let win = workspace(page);
+    if (view === 'room') {
+      await openRoomMore(page, 'Agents…');
+      const row = win.getByRole('listitem').filter({ hasText: agent.name });
+      await row.getByRole('button', { name: 'Edit', exact: true }).click();
+    } else {
+      await openApp(page, 'Agents');
+      win = page.locator('[data-window-id="agents:main"]');
+      await expect(win.locator('.panel-heading')).toBeVisible();
+      const chooser = win.getByLabel('Agent', { exact: true });
+      if (await chooser.isVisible()) await chooser.selectOption(agent.id);
+      else
+        await win
+          .getByRole('navigation', { name: 'Agents', exact: true })
+          .getByRole('button', { name: new RegExp(agent.name) })
+          .click();
+      await win
+        .getByRole('button', { name: 'Edit Agent…', exact: true })
+        .click();
+    }
+    const instructions = win.getByRole('textbox', {
+      name: 'Responsibilities',
+      exact: true,
+    });
+    await expect(instructions).toHaveValue('Review the requested file.');
+    const draft = 'An unsubmitted change to the Agent responsibilities.';
+    await instructions.fill(draft);
+    await page.route('**/api/agents', (route) =>
+      route.fulfill({
+        status: 403,
+        json: { error: 'The Agent catalog is unavailable.' },
+      }),
+    );
+    await createAgent(page, 'Independent Agent');
+    const alert = win
+      .getByRole('alert')
+      .filter({ hasText: 'The Agent catalog is unavailable.' });
+    await expect(alert).toBeVisible();
+    await win.screenshot({ path: info.outputPath('denied-agent-editor.png') });
+    await expect(instructions).toHaveCount(0);
+    if (view === 'application')
+      await expect(win.locator('.p9-window-title')).toHaveText('Agents');
+    await page.unroute('**/api/agents');
+    await alert.getByRole('button', { name: /Retry/ }).click();
+    await expect(instructions).toHaveValue(draft);
+  });
