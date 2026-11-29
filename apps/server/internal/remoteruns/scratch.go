@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
 
 // Terminal receipts live in SQLite and published bytes live in Git. Transfer
@@ -43,7 +45,7 @@ func (m *Manager) collectTerminalScratch(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			if !terminal(item.Status) {
+			if !runnerprotocol.ValidResultStatus(item.Status) {
 				continue
 			}
 			stamp = item.UpdatedAt

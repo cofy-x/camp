@@ -79,6 +79,10 @@ Grouping files by feature still yields mutual imports. Team composes Workspace s
 
 Public downloads and staged verification enumerate the same nine Server, installer, runtime and offline archives. Public download compares the supported component records with the aggregate catalog before transfer. Staged verification rehashes disk bytes, checks exact sidecars and validates provenance and unpacked sizes. Treating the entire aggregate catalog as an exact component record would reject ancillary metadata. Six offline scenarios compared old and new downloader traces, including mismatches and truncated or oversized data. All 15 release tests passed.
 
+### Terminal Runner results and transfer retention
+
+The Runner protocol owns the four allowed result outcomes shared by remote results and stored Runs and source captures. Transfer inspection additionally recognizes the Attempt phase `finished`. Storage returns one cleanup decision per transfer ID, protecting an ID while any retained owner remains active. Historical stopped database copies cover distinct phases and shared IDs. Focused race tests in protocol, storage, remote execution and offline maintenance passed, as did affected Go vet.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

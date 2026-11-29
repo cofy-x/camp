@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
+	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -65,17 +66,16 @@ func (s *Store) ListRoomRuns(ctx context.Context, room string) ([]Run, error) {
 	}
 	return runsFromSnapshots(rows)
 }
-func runTerminal(status string) bool {
-	return status == "succeeded" || status == "failed" || status == "cancelled" || status == "interrupted"
-}
 func validateRun(r Run) error {
 	if !validText(r.Output, MaxRunOutputSize, true) || !validText(r.Error, MaxRunErrorSize, true) {
 		return problem("invalid_run", "Run output exceeds the storage limit.")
 	}
 	switch r.Status {
-	case "queued", "preparing", "running", "checking", "cancelling", "succeeded", "failed", "cancelled", "interrupted":
+	case "queued", "preparing", "running", "checking", "cancelling":
 	default:
-		return problem("invalid_run", "The run status is invalid.")
+		if !runnerprotocol.ValidResultStatus(r.Status) {
+			return problem("invalid_run", "The run status is invalid.")
+		}
 	}
 	if err := runfiles.Validate(r.Files); err != nil {
 		return problem("invalid_run", err.Error())
@@ -224,7 +224,7 @@ func (s *Store) UpdateRun(ctx context.Context, r Run) (Run, error) {
 	return s.UpdateRunWithEvent(ctx, r, "", "")
 }
 func (s *Store) UpdateRunWithEvent(ctx context.Context, r Run, kind, text string) (Run, error) {
-	if runTerminal(r.Status) {
+	if runnerprotocol.ValidResultStatus(r.Status) {
 		return Run{}, problem("invalid_run", "Use finalization to save a completed run.")
 	}
 	e := s.transaction(ctx, func(tx *sql.Tx) error {
@@ -233,7 +233,7 @@ func (s *Store) UpdateRunWithEvent(ctx context.Context, r Run, kind, text string
 		if e != nil {
 			return e
 		}
-		if runTerminal(old.Status) {
+		if runnerprotocol.ValidResultStatus(old.Status) {
 			return problem("run_finished", "This run has already finished.")
 		}
 		ranks := map[string]int{"queued": 0, "preparing": 1, "running": 2, "checking": 3, "cancelling": 4}
@@ -306,7 +306,7 @@ func (s *Store) FinishRun(ctx context.Context, r Run, summary string, resumable 
 }
 
 func finishRun(ctx context.Context, q *sqlgen.Queries, r Run, summary string, resumable bool) (Run, error) {
-	if !runTerminal(r.Status) {
+	if !runnerprotocol.ValidResultStatus(r.Status) {
 		return Run{}, problem("invalid_run", "A terminal status is required.")
 	}
 	e := func() error {
@@ -314,7 +314,7 @@ func finishRun(ctx context.Context, q *sqlgen.Queries, r Run, summary string, re
 		if e != nil {
 			return e
 		}
-		if runTerminal(old.Status) {
+		if runnerprotocol.ValidResultStatus(old.Status) {
 			r = old
 			return nil
 		}

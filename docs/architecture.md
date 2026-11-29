@@ -40,7 +40,7 @@ The [lifecycle map](lifecycles.md) locates state that depends on multiple record
 | [orchestration](../apps/server/internal/orchestration) | Source-event vocabulary, pure Room admission planning and task decision classification; no storage or executor dependency |
 | [eventflow](../apps/server/internal/eventflow) | Follow-up and expiry scanning, bounded tool-free assessment and external delivery. Storage owns every admission and effect transition. |
 | [remoteruns](../apps/server/internal/remoteruns) | Admission, scheduling, model proxy, transport and publication |
-| [runnerprotocol](../apps/server/internal/runnerprotocol) | Versioned, storage-independent machine wire types |
+| [runnerprotocol](../apps/server/internal/runnerprotocol) | Versioned, storage-independent machine wire types and terminal Runner result status values |
 | [daemon](../apps/server/internal/daemon) | Outbound connection, durable inbox/outbox, authorization watchdog and retained uploads |
 | [nativeexecutor](../apps/server/internal/nativeexecutor) | Pinned native execution, checks, export and cleanup; no storage/Room dependency |
 | [Fixture executor](../apps/server/internal/daemon/fixture_tasks.go) | Deterministic scenarios using the same daemon protocol, journal and recovery lifecycle |

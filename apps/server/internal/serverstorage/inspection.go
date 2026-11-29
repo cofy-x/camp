@@ -195,11 +195,11 @@ func (s *session) retention(path string) string {
 		}
 		return "orphan"
 	case "remote":
-		status, known := s.catalog.Transfers[parts[1]]
+		terminal, known := s.catalog.TerminalTransfers[parts[1]]
 		if !known {
 			return "orphan"
 		}
-		if slices.Contains([]string{"finished", "succeeded", "failed", "cancelled", "interrupted"}, status) {
+		if terminal {
 			return "terminal-transfer"
 		}
 	}

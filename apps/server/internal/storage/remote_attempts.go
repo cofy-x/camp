@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -358,7 +359,7 @@ func validateAttempt(ctx context.Context, q *sqlgen.Queries, a Attempt, runnerID
 	if err != nil {
 		return missing(err, "The run")
 	}
-	if r.AttemptID != a.ID || r.RunnerID != runnerID || runTerminal(r.Status) {
+	if r.AttemptID != a.ID || r.RunnerID != runnerID || runnerprotocol.ValidResultStatus(r.Status) {
 		return problem("stale_attempt", "This execution attempt is no longer current.")
 	}
 	// A changed runtime cannot use a retained execution grant for more model
@@ -651,7 +652,7 @@ func (s *Store) CancelRemoteRun(ctx context.Context, id, reason string) (out Run
 			return e
 		}
 		out = r
-		if runTerminal(r.Status) {
+		if runnerprotocol.ValidResultStatus(r.Status) {
 			return nil
 		}
 		if user, ok := UserFromContext(ctx); ok {
@@ -674,7 +675,7 @@ func (s *Store) CancelRemoteRun(ctx context.Context, id, reason string) (out Run
 
 func cancelRemoteRun(ctx context.Context, q *sqlgen.Queries, r Run, reason string) (out Run, err error) {
 	out = r
-	if runTerminal(r.Status) {
+	if runnerprotocol.ValidResultStatus(r.Status) {
 		return out, nil
 	}
 	err = func() error {

@@ -377,9 +377,6 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 func (m *Manager) redact(value string) string {
 	return m.models.Redact(value)
 }
-func terminal(status string) bool {
-	return status == "succeeded" || status == "failed" || status == "cancelled" || status == "interrupted"
-}
 func expired(value string) bool {
 	t, err := time.Parse(time.RFC3339Nano, value)
 	return err != nil || !time.Now().Before(t)

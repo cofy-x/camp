@@ -67,7 +67,7 @@ func (m *Manager) grantSource(ctx context.Context, peer *peer, id, requestID str
 	if item.CompletionID != "" {
 		return nil
 	}
-	if terminal(item.Status) || expired(item.ExpiresAt) {
+	if p.ValidResultStatus(item.Status) || expired(item.ExpiresAt) {
 		return problem("import_expired", "Source capture is no longer authorized.")
 	}
 	if item.Status == "cancelling" {
@@ -80,7 +80,7 @@ func (m *Manager) grantSource(ctx context.Context, peer *peer, id, requestID str
 	return m.grant(peer, id, end.UTC().Format(time.RFC3339Nano), requestID)
 }
 func sourceReceipt(item storage.SourceImport) *p.Receipt {
-	if !terminal(item.Status) {
+	if !p.ValidResultStatus(item.Status) {
 		return nil
 	}
 	disposition := "committed"
@@ -164,7 +164,7 @@ func (m *Manager) completeSource(w http.ResponseWriter, r *http.Request, runner 
 		m.disposition(w, problem("import_expired", "Source capture expired."))
 		return
 	}
-	if !validResultText(result.CompletionID, 128, false) || !terminal(result.Status) || !validResultText(result.Error, storage.MaxRunErrorSize, true) {
+	if !validResultText(result.CompletionID, 128, false) || !p.ValidResultStatus(result.Status) || !validResultText(result.Error, storage.MaxRunErrorSize, true) {
 		m.rejectSourceResult(w, r, item, problem("invalid_result", "Invalid source result."))
 		return
 	}

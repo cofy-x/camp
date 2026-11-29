@@ -161,7 +161,7 @@ func validateResult(run storage.Run, result p.Result) error {
 	if run.TaskID == "" && result.Intent != nil {
 		return problem("invalid_result", "Ordinary work cannot create a collaboration intent.")
 	}
-	if !validResultText(result.CompletionID, 128, false) || !terminal(result.Status) || !validResultText(result.Error, storage.MaxRunErrorSize, true) || !validResultText(result.Summary, 32<<10, true) {
+	if !validResultText(result.CompletionID, 128, false) || !p.ValidResultStatus(result.Status) || !validResultText(result.Error, storage.MaxRunErrorSize, true) || !validResultText(result.Summary, 32<<10, true) {
 		return problem("invalid_result", "The terminal result is invalid.")
 	}
 	checks, err := json.Marshal(result.Checks)

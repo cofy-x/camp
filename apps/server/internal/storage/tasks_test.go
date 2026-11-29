@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
 
 func taskFixture(t *testing.T) (*Store, context.Context, context.Context, Room, Agent, Agent) {
@@ -331,7 +333,7 @@ func TestTaskHandoffDatabaseFailureRollsBackCompletionAndRetriesSameReceipt(t *t
 	savedRun, _ := s.GetRun(ctx, run.ID)
 	savedAttempt, _ := s.GetAttempt(ctx, attempt.ID)
 	currentRoom, _ := s.GetRoom(ctx, room.ID)
-	if current.ActiveRunID != run.ID || runTerminal(savedRun.Status) || savedAttempt.CompletionID != "" || currentRoom.LastMessageSeq != beforeRoom.LastMessageSeq {
+	if current.ActiveRunID != run.ID || runnerprotocol.ValidResultStatus(savedRun.Status) || savedAttempt.CompletionID != "" || currentRoom.LastMessageSeq != beforeRoom.LastMessageSeq {
 		t.Fatal("partial completion survived transaction rollback", current, savedRun, savedAttempt)
 	}
 	if _, err = s.db.Exec(`DROP TRIGGER reject_next_round`); err != nil {

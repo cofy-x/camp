@@ -36,7 +36,7 @@ func TestRejectedSourceCompletionImmediatelyReleasesRunnerSlot(t *testing.T) {
 		t.Fatal(receipt)
 	}
 	item, err = h.store.GetSourceImport(h.ctx, item.ID)
-	if err != nil || !terminal(item.Status) {
+	if err != nil || !p.ValidResultStatus(item.Status) {
 		t.Fatalf("rejected source still owns its execution slot: %+v %v", item, err)
 	}
 	input.RequestID = "second"
@@ -137,7 +137,7 @@ func TestRejectedArchiveUploadImmediatelySealsOperations(t *testing.T) {
 			}
 			if kind == "source" {
 				item, err := h.store.GetSourceImport(h.ctx, operationID)
-				if err != nil || !terminal(item.Status) {
+				if err != nil || !p.ValidResultStatus(item.Status) {
 					t.Fatalf("source retained a slot after terminal upload rejection: %+v %v", item, err)
 				}
 			} else {

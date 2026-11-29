@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,8 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/nativeexecutor"
 	"github.com/cofy-x/camp/apps/server/internal/projectenv"
+	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -142,7 +143,10 @@ printf 'native remote delivery
 	}
 	finish := func(id string) storage.Run {
 		var result storage.Run
-		remoteEventually(t, 100*time.Second, "native remote execution did not finish", func() bool { result, _ = h.store.GetRun(h.ctx, id); return terminal(result.Status) })
+		remoteEventually(t, 100*time.Second, "native remote execution did not finish", func() bool {
+			result, _ = h.store.GetRun(h.ctx, id)
+			return runnerprotocol.ValidResultStatus(result.Status)
+		})
 		return result
 	}
 	first := finish(sent.Runs[0].ID)

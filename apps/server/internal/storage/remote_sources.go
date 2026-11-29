@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -272,7 +273,7 @@ func (s *Store) CancelSourceImport(ctx context.Context, id string) (out SourceIm
 }
 
 func cancelSourceImport(ctx context.Context, q *sqlgen.Queries, r sqlgen.SourceImport, reason string) (SourceImport, error) {
-	if runTerminal(r.Status) || r.Status == "cancelling" {
+	if runnerprotocol.ValidResultStatus(r.Status) || r.Status == "cancelling" {
 		return sourceImportRow(r), nil
 	}
 	_, commandErr := q.GetRunnerCommand(ctx, sqlgen.GetRunnerCommandParams{OperationID: r.ID, Kind: "source.capture"})
@@ -443,7 +444,7 @@ func (s *Store) finishSourceFailure(ctx context.Context, id, runnerID, completio
 			out = sourceImportRow(r)
 			return nil
 		}
-		if runTerminal(r.Status) {
+		if runnerprotocol.ValidResultStatus(r.Status) {
 			out = sourceImportRow(r)
 			return nil
 		}
