@@ -131,6 +131,10 @@ The summary, full details and paged Activity each gate their retained data on th
 
 Workspace selection, tool grants and source aliases use one private update path. It holds the stopped-owner lock, reloads disk state, checks Runner, storage and registration identities and saves a single selected change. Each caller retains its validation order and field-specific error. Installation metadata uses a different identity contract. The stale-snapshot fixture exercises independent edits without losing unrelated fields. The six targeted cases, full daemon race suite and vet passed.
 
+### Pinned review and private decision
+
+A denied review detail hid neither its previously inspected document nor its decision controls at the three tested viewport sizes. The view now requires a current scoped read, resets the accepted baseline on denial and guards asynchronous decision and navigation completions. The original decision writer stays mounted and the next allowed read re-establishes the baseline. The review regression preserves the unfinished comment with both private persistence paths unavailable, retains the authorized content during a transient error, then hides it after denial until retry succeeds. All three sizes and the adjacent Chromium review flows passed.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
