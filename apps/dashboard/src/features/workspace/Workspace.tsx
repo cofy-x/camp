@@ -2,6 +2,7 @@ import { useWorkspaceView } from './useWorkspaceView';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -47,6 +48,32 @@ import {
   type RoomNameEdit,
 } from './useRoomNameOperation';
 
+const unavailableOverlay = AbortSignal.abort();
+
+// The toolbar and mounted pane share the same selected Room lifetime. A
+// catalog refresh for the same Room preserves its open menus and dialogs.
+function useRoomOverlays(desktop: DesktopAPI, scope: string | null) {
+  const [owner, setOwner] = useState<{ scope: string; signal: AbortSignal }>();
+  useLayoutEffect(() => {
+    if (scope === null) return;
+    const controller = new AbortController();
+    setOwner({ scope, signal: controller.signal });
+    return () => controller.abort();
+  }, [scope]);
+  const signal = owner?.scope === scope ? owner.signal : unavailableOverlay;
+  const scopedDesktop = useMemo<DesktopAPI>(() => {
+    const lifetime = (other?: AbortSignal) =>
+      other ? AbortSignal.any([signal, other]) : signal;
+    return {
+      ...desktop,
+      contextMenu: (items, point, other) =>
+        desktop.contextMenu(items, point, lifetime(other)),
+      dialog: (options, other) => desktop.dialog(options, lifetime(other)),
+    };
+  }, [desktop, signal]);
+  return { desktop: scopedDesktop, signal };
+}
+
 // Preserve the same Room's private writers and in-flight receipts during a
 // catalog denial. Only the current catalog can attach its controls to the DOM.
 function RoomPane({
@@ -68,27 +95,11 @@ function RoomPane({
     element.style.display = 'contents';
     return element;
   });
-  const [overlaySignal, setOverlaySignal] = useState(() => AbortSignal.abort());
-  const scopedDesktop = useMemo<DesktopAPI>(() => {
-    const owner = (signal?: AbortSignal) =>
-      signal ? AbortSignal.any([overlaySignal, signal]) : overlaySignal;
-    return {
-      ...desktop,
-      contextMenu: (items, point, signal) =>
-        desktop.contextMenu(items, point, owner(signal)),
-      dialog: (options, signal) => desktop.dialog(options, owner(signal)),
-    };
-  }, [desktop, overlaySignal]);
   const attach = useCallback(
     (marker: HTMLSpanElement | null) => {
       if (!marker) return;
-      const overlays = new AbortController();
       marker.after(host);
-      setOverlaySignal(overlays.signal);
-      return () => {
-        overlays.abort();
-        host.remove();
-      };
+      return () => host.remove();
     },
     [host],
   );
@@ -98,7 +109,7 @@ function RoomPane({
       {retained &&
         createPortal(
           <WindowVisibilityScope visible={Boolean(room)}>
-            {children(retained, scopedDesktop)}
+            {children(retained, desktop)}
           </WindowVisibilityScope>,
           host,
         )}
@@ -156,6 +167,10 @@ export function Workspace({ window, desktop }: AppWindowProps) {
   const roomName = useRoomNameOperation(user.id, workspace.refresh);
   const canCloseRoomName = !roomName.busy && !roomName.edit;
   const { room, rooms, roomId, threadId, members, agents, runs } = workspace;
+  const roomOverlays = useRoomOverlays(
+    desktop,
+    workspace.roomsDenied ? null : (room?.id ?? ''),
+  );
   const collaborations = useTasks(
     roomId,
     !workspace.roomsDenied && panel === 'tasks' && !taskId && !inspect,
@@ -353,24 +368,50 @@ export function Workspace({ window, desktop }: AppWindowProps) {
     target?: RoomNameEdit['target'],
     initial = target?.name ?? '',
   ) {
-    if (roomNameBusy.current) return;
+    const signal = target ? roomOverlays.signal : undefined;
+    if (
+      roomNameBusy.current ||
+      signal?.aborted ||
+      (target && target.id !== room?.id)
+    )
+      return;
+    const original = target && {
+      id: target.id,
+      name: target.name,
+      updatedAt: target.updatedAt,
+    };
+    let typed = initial;
     roomNameBusy.current = true;
     try {
-      const result = await desktop.dialog({
-        title: target ? 'Rename Room' : 'New Room',
-        message: target
-          ? `Rename ${target.name}.`
-          : `Visible to everyone in ${team.name}.`,
-        input: { label: 'Room name', value: initial },
-        buttons: [
-          { label: 'Cancel', value: 'cancel', cancel: true, default: true },
-          {
-            label: target ? 'Save' : 'Create Room',
-            value: 'save',
-            default: true,
+      const result = await desktop.dialog(
+        {
+          title: target ? 'Rename Room' : 'New Room',
+          message: target
+            ? `Rename ${target.name}.`
+            : `Visible to everyone in ${team.name}.`,
+          input: {
+            label: 'Room name',
+            value: initial,
+            onChange: (value) => {
+              typed = value;
+            },
           },
-        ],
-      });
+          buttons: [
+            { label: 'Cancel', value: 'cancel', cancel: true, default: true },
+            {
+              label: target ? 'Save' : 'Create Room',
+              value: 'save',
+              default: true,
+            },
+          ],
+        },
+        signal,
+      );
+      if (signal?.aborted) {
+        if (original && typed !== initial)
+          roomName.retainRename(original, typed);
+        return;
+      }
       const name = result?.value.trim();
       if (result?.button !== 'save' || !name) return;
       const navigation = navigationRequest.current;
@@ -378,11 +419,7 @@ export function Workspace({ window, desktop }: AppWindowProps) {
       const activation = desktop.getActivationRevision();
       const saved = await roomName.submit({
         name,
-        target: target && {
-          id: target.id,
-          name: target.name,
-          updatedAt: target.updatedAt,
-        },
+        target: original,
       });
       if (
         saved &&
@@ -400,9 +437,12 @@ export function Workspace({ window, desktop }: AppWindowProps) {
   }
 
   const roomNameBlocked =
-    workspace.roomsDenied ||
-    roomName.busy ||
-    Boolean(roomName.pending || roomName.edit);
+    roomName.busy || Boolean(roomName.pending || roomName.edit);
+
+  const canEditRoomName =
+    !roomName.edit?.target || room?.id === roomName.edit.target.id;
+  const canRetryRoomName =
+    !roomName.pending?.target || room?.id === roomName.pending.target.id;
 
   function newRoom() {
     if (!roomNameBlocked) void editRoomName();
@@ -415,7 +455,7 @@ export function Workspace({ window, desktop }: AppWindowProps) {
   function openRoomActions(button: HTMLButtonElement) {
     navigationRequest.current++;
     const rect = button.getBoundingClientRect();
-    desktop.contextMenu(
+    roomOverlays.desktop.contextMenu(
       [
         {
           label: 'Sources & rules…',
@@ -736,6 +776,7 @@ export function Workspace({ window, desktop }: AppWindowProps) {
               </Button>
               <Button
                 className="workspace-room-actions"
+                disabled={workspace.roomsDenied}
                 aria-label="Room actions"
                 title="More"
                 aria-haspopup="menu"
@@ -848,22 +889,28 @@ export function Workspace({ window, desktop }: AppWindowProps) {
                 Check Saved Room
               </Button>
               {roomName.missing && (
-                <Button onClick={() => void roomName.retry()}>
+                <Button
+                  disabled={!canRetryRoomName}
+                  onClick={() => void roomName.retry()}
+                >
                   Retry Original Request
                 </Button>
               )}
             </div>
           ) : roomName.edit ? (
             <div role="alert" className="app-error workspace-feedback">
-              {roomName.error}
+              {canEditRoomName
+                ? roomName.error
+                : 'Return to the original Room to edit its name.'}
               <Button
+                disabled={!canEditRoomName}
                 onClick={() => {
                   const edit = roomName.edit;
-                  if (!edit) return;
+                  if (!edit || !canEditRoomName) return;
+                  // A paused draft still targets the Room revision at dialog open.
+                  // An explicitly reopened conflict can use the current revision.
                   const target =
-                    rooms.find(
-                      (candidate) => candidate.id === edit.target?.id,
-                    ) ?? edit.target;
+                    edit.target && (edit.interrupted ? edit.target : room);
                   void editRoomName(target, edit.name);
                 }}
               >
@@ -874,7 +921,12 @@ export function Workspace({ window, desktop }: AppWindowProps) {
           ) : roomName.confirmed ? (
             <div role="status" className="workspace-feedback">
               <span>Saved “{roomName.confirmed.name}”.</span>
-              <Button onClick={() => void showRoom(roomName.confirmed!.id)}>
+              <Button
+                disabled={
+                  !rooms.some((item) => item.id === roomName.confirmed?.id)
+                }
+                onClick={() => void showRoom(roomName.confirmed!.id)}
+              >
                 Open Saved Room
               </Button>
               <Button onClick={roomName.dismissConfirmation}>Dismiss</Button>
@@ -904,7 +956,7 @@ export function Workspace({ window, desktop }: AppWindowProps) {
             key={roomId}
             room={room}
             denied={workspace.roomsDenied}
-            desktop={desktop}
+            desktop={roomOverlays.desktop}
           >
             {(room, desktop) =>
               panel === 'reviews' ? (

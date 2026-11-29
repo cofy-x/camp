@@ -33,7 +33,7 @@ export function useRoomNameOperation(userId: string, refresh: () => void) {
   const [pending, setPending] = useState(() =>
     readSessionReceipt(key, isRoomNameRequest),
   );
-  const [edit, setEdit] = useState<RoomNameEdit>();
+  const [edit, setEdit] = useState<RoomNameEdit & { interrupted?: true }>();
   const [confirmed, setConfirmed] = useState<Room>();
   const [busy, setBusy] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -145,6 +145,10 @@ export function useRoomNameOperation(userId: string, refresh: () => void) {
     submit,
     check: () => pending && resolve(pending, 'check'),
     retry: () => pending && missing && resolve(pending, 'retry'),
+    retainRename(target: NonNullable<RoomNameEdit['target']>, name: string) {
+      setEdit({ target, name, interrupted: true });
+      setError('Your Room name edit was interrupted.');
+    },
     discardEdit() {
       setEdit(undefined);
       setError('');
