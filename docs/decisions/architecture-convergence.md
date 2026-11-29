@@ -199,6 +199,10 @@ The inbox uses the same URL builder and scoped read store for its first and requ
 
 Library, Workspace and Reviews now share the resource, path and commit contract, URL construction, bounded reader and preview. Each caller still owns the original reference it sends. A saved reference missing its commit previously displayed the current file and offered those bytes as the original download. The card now preserves its historical metadata and reports the exact version unavailable. The old behavior reproduced against a real Server at three sizes. Original Run provenance, downloadable bytes and incomplete reference recovery passed at the same sizes. A source rule prevents the former Reviews dependency on Workspace. The reader and its low-level tests moved unchanged.
 
+### Work start fixture ordering
+
+One case in the first full Firefox run loaded the real unavailable workspace status before its ready fixture was installed. The retained trace showed this disabled the Start action. Installing the fixture before sign-in preserves the scenario's explicit precondition. Firefox passed the full 288-case rerun. Chromium, touch Chromium and WebKit each passed all 288 cases on the same application snapshot.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |
