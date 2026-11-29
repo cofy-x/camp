@@ -103,6 +103,10 @@ The editor reads the project manifest for both displayed and submitted versions.
 
 The Work detail binds the current Work ID, expected revision, scoped read and recorded operation. The delivery view presents recovery for the current delivery and supplies its revision to the selected action. This removes the view's reverse imports of Work API and operation internals. A direct dependency check protects the boundary. All 257 Dashboard unit tests and 18 targeted browser cases across three viewport sizes passed.
 
+### Concurrent first use of an empty resource
+
+A human save and an authorized task draft capture can use different managers for the same Git directory. In an isolated race run the original implementation failed 12 of 24 concurrent pairs. A lock on the existing resource marker now serializes lazy initialization and rechecks the canonical revision after acquisition. Both writes then retain independent Git objects and publication checks. A process-wide manager would also serialize unrelated resources. The regression covers cancellation, incomplete initialization, marker identity and the initialized fast path. Repeated paired writes, four package race suites, remote publication and recovery cases, vet and Darwin arm64 compilation passed.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
