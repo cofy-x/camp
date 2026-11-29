@@ -914,3 +914,63 @@ test('ten thousand retained messages open one window and historical references s
   expect(value.reads.fullRuns).toBe(0);
   expect(value.reads.executionWrites).toBe(0);
 });
+
+for (const scope of ['members', 'messages'] as const)
+  test(`a revoked ${scope} read clears its accepted Workspace data and preserves the draft`, async ({
+    page,
+  }, info) => {
+    const value = await fixture(page, `revoked-${scope}`);
+    await errors.get(page)!.reload();
+    const win = workspace(page);
+    const input = win.getByRole('textbox', {
+      name: `Message ${value.room.name}`,
+      exact: true,
+    });
+    const member = win.getByLabel('Room members', { exact: true });
+    const message = win.getByText(value.messages[0].content, { exact: true });
+    await expect(member).toContainText(value.agent.name);
+    await expect(message).toBeVisible();
+    const draft = 'Keep my private discussion draft through recovery.';
+    await input.fill(draft);
+    const path = (url: URL) =>
+      url.pathname === `/api/rooms/${value.room.id}/${scope}`;
+    const unavailable = 'This read is temporarily unavailable.';
+    const denied = 'Access to this test read was withdrawn.';
+    let status = 503;
+    const respond = (route: Route) =>
+      route.fulfill({
+        status,
+        json: { error: status === 403 ? denied : unavailable },
+      });
+    await page.route(path, respond);
+    await refresh(page);
+    await expect(win.getByRole('alert')).toContainText(unavailable);
+    await expect(input).toHaveValue(draft);
+    await expect(member).toContainText(value.agent.name);
+    await expect(message).toBeVisible();
+    status = 403;
+    await refresh(page);
+    await expect(win.getByRole('alert')).toContainText(denied);
+    await win.screenshot({ path: info.outputPath(`revoked-${scope}.png`) });
+    if (scope === 'members') {
+      await expect(member).toHaveText('Room members unavailable');
+      await expect(input).toHaveValue(draft);
+      await expect(
+        win.getByRole('button', { name: 'Post', exact: true }),
+      ).toBeDisabled();
+      await expect(message).toBeVisible();
+    } else {
+      await expect(message).toHaveCount(0);
+      await expect(
+        win.getByText(
+          'This conversation could not be loaded. Use Retry above.',
+        ),
+      ).toBeVisible();
+    }
+    await page.unroute(path, respond);
+    await win.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(input).toHaveValue(draft);
+    await expect(member).toContainText(value.agent.name);
+    await expect(message).toBeVisible();
+    expect(value.reads.executionWrites).toBe(0);
+  });

@@ -27,19 +27,10 @@ export interface ConversationTask {
 }
 
 export function useWorkspace() {
-  const [rooms, setRooms] = useState<Room[]>([]);
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [resources, setResources] = useState<Resource[]>([]);
-  const [status, setStatus] = useState<WorkspaceStatus | null>(null);
   const [roomId, setRoomId] = useState(() => readStored('room'));
   const [threadId, setThreadId] = useState(() => readStored('thread'));
-  const [members, setMembers] = useState<Agent[]>([]);
-  const [workspaceError, setWorkspaceError] = useState('');
-  const [membersError, setMembersError] = useState('');
-  const [loadedMembers, setLoadedMembers] = useState('');
   const { connection, refresh } = useTeam();
   const store = useReadStore();
-  const [loading, setLoading] = useState(true);
   const [accepted, setAccepted] = useState<{
     key: string;
     path: string;
@@ -63,6 +54,8 @@ export function useWorkspace() {
   const membersRead = useRead<{ members: Agent[] }>(
     roomId ? `/rooms/${encodeURIComponent(roomId)}/members` : null,
   );
+  const rooms = roomsRead.data?.rooms ?? [];
+  const resources = resourcesRead.data?.resources ?? [];
   const historyKey = `${roomId}:${threadId}`;
   const [positions, setPositions] = useState<Record<string, string>>({});
   const position = positions[historyKey] ?? readStored(`window:${historyKey}`);
@@ -70,7 +63,11 @@ export function useWorkspace() {
     ? `/rooms/${encodeURIComponent(roomId)}/messages?${new URLSearchParams({ view: 'window', threadRootId: threadId })}${position ? `&${position}` : ''}`
     : null;
   const messagesRead = useRead<MessageWindow>(path);
-  const page = accepted?.key === historyKey ? accepted.page : undefined;
+  const displayed =
+    !messagesRead.accessDenied && accepted?.key === historyKey
+      ? accepted
+      : undefined;
+  const page = displayed?.page;
   const messages = page?.messages ?? [];
   const messageIds = messages.map((message) => message.id).join(',');
   const activityRead = useRead<{
@@ -113,7 +110,6 @@ export function useWorkspace() {
   useEffect(() => {
     const page = roomsRead.data;
     if (!page) return;
-    setRooms(page.rooms);
     if (page.rooms.some((room) => room.id === roomId)) {
       pendingCatalog.current = '';
       return;
@@ -126,41 +122,11 @@ export function useWorkspace() {
     writeStored('thread', '');
   }, [roomsRead.data, roomId]);
   useEffect(() => {
-    if (agentsRead.data) setAgents(agentsRead.data.agents);
-  }, [agentsRead.data]);
-  useEffect(() => {
-    if (resourcesRead.data) setResources(resourcesRead.data.resources);
-  }, [resourcesRead.data]);
-  useEffect(() => {
-    if (statusRead.data) setStatus(statusRead.data);
-  }, [statusRead.data]);
-  useEffect(() => {
-    setWorkspaceError(
-      roomsRead.error ||
-        agentsRead.error ||
-        resourcesRead.error ||
-        statusRead.error,
-    );
-    setLoading(roomsRead.loading);
-  }, [
-    roomsRead.error,
-    agentsRead.error,
-    resourcesRead.error,
-    statusRead.error,
-    roomsRead.loading,
-  ]);
-  useEffect(() => {
-    const page = membersRead.data;
-    if (page && roomId) {
-      setMembers(page.members);
-      setLoadedMembers(roomId);
-    }
-    setMembersError(membersRead.error);
-  }, [membersRead.data, membersRead.error, roomId]);
-  useEffect(() => {
-    if (path && messagesRead.data)
+    // Keep the displayed window during navigation, but discard it on revocation.
+    if (messagesRead.accessDenied) setAccepted(undefined);
+    else if (path && messagesRead.data)
       setAccepted({ key: historyKey, path, page: messagesRead.data });
-  }, [messagesRead.data, historyKey, path]);
+  }, [messagesRead.data, messagesRead.accessDenied, historyKey, path]);
 
   function selectConversation(nextRoom: string, nextThread = '', around = '') {
     if (around)
@@ -174,11 +140,6 @@ export function useWorkspace() {
       : nextRoom;
     setRoomId(nextRoom);
     setThreadId(nextThread);
-    if (nextRoom !== roomId) {
-      setMembers([]);
-      setLoadedMembers('');
-      setMembersError('');
-    }
     writeStored('room', nextRoom);
     writeStored('thread', nextThread);
   }
@@ -194,27 +155,30 @@ export function useWorkspace() {
   const room = rooms.find((item) => item.id === roomId);
   return {
     rooms,
-    agents,
+    agents: agentsRead.data?.agents ?? [],
     resources,
-    status,
+    status: statusRead.data ?? null,
     roomId,
     threadId,
-    members,
+    members: membersRead.data?.members ?? [],
     messages,
     runs,
     room,
     resource: resources.find((item) => item.id === room?.resourceId),
     error:
       messagesRead.error ||
-      membersError ||
+      membersRead.error ||
       activityRead.error ||
-      workspaceError,
+      roomsRead.error ||
+      agentsRead.error ||
+      resourcesRead.error ||
+      statusRead.error,
     connection,
-    loading,
-    membersReady: loadedMembers === roomId,
-    membersFailed: Boolean(membersError),
+    loading: roomsRead.loading,
+    membersReady: Boolean(membersRead.data),
+    membersFailed: Boolean(membersRead.error),
     conversationComplete: Boolean(
-      page && accepted?.path === path && !page.hasNewer && !messagesRead.error,
+      page && displayed?.path === path && !page.hasNewer && !messagesRead.error,
     ),
     conversationReadSeq: page?.through ?? 0,
     conversationReady: Boolean(page),
@@ -225,7 +189,7 @@ export function useWorkspace() {
       hasNewer: page?.hasNewer ?? false,
       loading: messagesRead.loading || messagesRead.refreshing,
       anchored: Boolean(position),
-      position: accepted?.path ?? '',
+      position: displayed?.path ?? '',
       earlier: () => historyPage('earlier'),
       later: () => historyPage('later'),
       latest,

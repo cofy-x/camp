@@ -65,6 +65,10 @@ The Runner packager consumes the archive builder's filename, SHA-256, compressed
 
 A full source run under umask 077 exposed two checkpoint tests that requested exact modes only during file creation. Their synthetic source now explicitly sets the modes whose restoration is under test. The managed runtime install check now compares the extracted executable with a file created with its archive mode under the same umask, and also requires owner execute permission. This retains the installer’s private runtime semantics. The previous tests failed under 077. The checkpoint suite passed under 077 and 022, and the CLI install test passed under 077, 027 and 022.
 
+### Workspace read ownership
+
+The Workspace catalog, members, readiness and errors now come from the account-scoped read store. Removing nine mirrored state values lets a denied read clear its rows immediately. Conversation navigation still retains its displayed page during a transient failure and clears it on denial. The private draft survives both. On the old implementation a former member and an accepted message remained visible after a 403. Two browser regressions reproduced the fault at 1440×900, 390×844 touch and 1024×480. All six viewport cases passed after migration, along with 17 Chromium read/lifecycle cases. Screenshots used synthetic data.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
