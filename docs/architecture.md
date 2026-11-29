@@ -191,6 +191,8 @@ Successful writing requires configured checks to pass. No checks is `not_configu
 
 ## Collaboration tasks
 
+[Stored task states](../apps/server/internal/storage/task_types.go) distinguish cancelling from finished. Admission, subscription delivery and reconciliation apply the predicate for their transition.
+
 [Task storage](../apps/server/internal/storage/tasks.go) and [remote orchestration](../apps/server/internal/remoteruns/tasks.go) own a persistent goal, approved Agent/Runner snapshots, finite allowance, inputs/questions and an immutable draft chain. One task has at most one active round. Waiting consumes no Runner slot, model capability or shared Resource lease.
 
 Storage owns the durable collaboration decision type and its [pure decision rules](../apps/server/internal/storage/task_policy.go). The remote result adapter explicitly copies Runner wire decisions into that model. Runner boundary validation remains separate from Server completion checks; current authority, budget, draft fencing and publication are rechecked within storage transactions. Wire and historical snapshot representations stay compatible.

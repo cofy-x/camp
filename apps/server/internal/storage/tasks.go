@@ -398,7 +398,7 @@ func (s *Store) operateTask(ctx context.Context, id, action string, in TaskOpera
 		if !in.PagedResponse && (out.InputRevision > 128 || out.InputBytes > 64<<10) {
 			return problem("task_pagination_required", "Refresh Camp before changing this collaboration.")
 		}
-		if out.Status == "completed" || out.Status == "cancelled" || out.Status == "interrupted" {
+		if out.finished() {
 			return problem("task_finished", "This collaboration is already finished. Start a new collaboration to continue.")
 		}
 		if action != "inputs" && in.Revision != out.Revision {

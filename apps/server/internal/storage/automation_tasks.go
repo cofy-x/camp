@@ -74,15 +74,6 @@ func createAutomationTask(ctx context.Context, q *sqlgen.Queries, c orchestratio
 	return t, recordAutomationTaskAdmission(ctx, q, t, c)
 }
 
-func taskReceivesEvents(t CollaborationTask) bool {
-	switch t.Status {
-	case "completed", "cancelled", "interrupted", "cancelling":
-		return false
-	default:
-		return true
-	}
-}
-
 // deliverAutomationEvent is called in the source event's transaction. An input
 // delivered to several tasks has independent IDs and task-local sequence numbers.
 func deliverAutomationEvent(ctx context.Context, q *sqlgen.Queries, event orchestration.SourceEvent) error {
@@ -95,7 +86,7 @@ func deliverAutomationEvent(ctx context.Context, q *sqlgen.Queries, event orches
 		if err != nil {
 			return err
 		}
-		if !taskReceivesEvents(t) {
+		if t.stoppingOrFinished() {
 			continue
 		}
 		if t.AutomationPolicyID != "" {
@@ -303,7 +294,7 @@ func (s *Store) SetTaskSubscription(ctx context.Context, id string, in orchestra
 		if e = taskManage(ctx, q, t); e != nil {
 			return e
 		}
-		if in.Enabled && !taskReceivesEvents(t) {
+		if in.Enabled && t.stoppingOrFinished() {
 			return problem("task_finished", "A finished collaboration cannot receive new subscribed inputs.")
 		}
 		if e = validateTaskSubscription(ctx, q, t, in); e != nil {

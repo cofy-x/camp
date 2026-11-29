@@ -101,6 +101,22 @@ type CollaborationTask struct {
 	CreatedAt                    string              `json:"createdAt"`
 	UpdatedAt                    string              `json:"updatedAt"`
 }
+
+func (t *CollaborationTask) finished() bool {
+	switch t.Status {
+	case "completed", "cancelled", "interrupted":
+		return true
+	default:
+		return false
+	}
+}
+
+// Cancelling fences background inputs and reconciliation while the active Run
+// settles. Final task accounting waits for finished().
+func (t *CollaborationTask) stoppingOrFinished() bool {
+	return t.Status == "cancelling" || t.finished()
+}
+
 type CreateTaskInput struct {
 	InputProtocol       int              `json:"inputProtocol,omitempty"`
 	PagedResponse       bool             `json:"-"`

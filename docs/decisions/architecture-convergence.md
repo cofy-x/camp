@@ -83,6 +83,10 @@ Public downloads and staged verification enumerate the same nine Server, install
 
 The Runner protocol owns the four allowed result outcomes shared by remote results and stored Runs and source captures. Transfer inspection additionally recognizes the Attempt phase `finished`. Storage returns one cleanup decision per transfer ID, protecting an ID while any retained owner remains active. Historical stopped database copies cover distinct phases and shared IDs. Focused race tests in protocol, storage, remote execution and offline maintenance passed, as did affected Go vet.
 
+### Collaboration task state
+
+The stored task owns its finished predicate and its stopping-or-finished predicate. Command admission and parent accounting use the former. Subscription fan-out and reconciliation exclude cancelling tasks as well. Keeping these two predicates separate preserves in-flight cancellation. A nine-status fixture compares the Go classification with the open-task, reconciliation and event-routing SQL queries. The baseline and migrated focused race tests passed.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
