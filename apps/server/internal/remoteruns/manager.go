@@ -190,18 +190,6 @@ func (m *Manager) AgentStates(ctx context.Context) (map[string]string, error) {
 	}
 	return states, nil
 }
-func (m *Manager) WithResourceWriter(ctx context.Context, id string, apply func() error) error {
-	return m.WithResourceLeaseWriter(ctx, id, func(context.Context) error { return apply() })
-}
-func (m *Manager) WithResourceLeaseWriter(ctx context.Context, id string, apply func(context.Context) error) error {
-	lease, err := m.store.AcquireResourceLease(ctx, id, "human:"+newID(), time.Now().Add(time.Minute))
-	if err != nil {
-		return err
-	}
-	defer m.store.ReleaseResourceLease(context.WithoutCancel(ctx), lease)
-	return apply(storage.WithResourceLease(ctx, lease))
-}
-
 func (m *Manager) ModelSettings() configuration.View { return m.models.View() }
 
 // ModelConfiguration shares the single private configuration owner with trusted

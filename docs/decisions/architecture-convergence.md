@@ -31,12 +31,15 @@ The shared HTTP request now accepts a JSON object, a multipart form or no payloa
 
 Configuration owns private directory preparation, atomic JSON replacement and immutable credential references. Each provider owns the persisted record fields, validation and outward representation. Keeping these operations inside configuration preserves its fsync, rename and directory-sync sequence without coupling the Runner journal to model settings. Handwritten historical records for all three credential formats passed against the old and new readers. Configuration, GitHub comment and delivery, and event processing race tests passed.
 
+### Human publication leases
+
+Library acquires the durable human writer lease from storage and passes it explicitly when committing publication. The former scheduler callbacks had one production implementation and one lease-free test implementation. Removing the optional interface exposed contention to the tests. They now exercise exact receipt replay during contention, new writes returning `resource_busy`, retry after release and rejection of stale fences. The Go build, affected vet and focused race tests passed.
+
 ## Remaining work
 
 - Check the deployed Runner import closure on both supported build targets. A successful Go build also checks Go package cycles, but permits dependencies contrary to the architectural contract.
 - Trace direct fetch adapters used only for return types. Verify scoped reads, caller identity and invalidation before removing any adapter.
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
-- Inspect Library publication's writer callback, production lease acquisition and compatibility paths used by fixtures. Keep duplicate request replay, fencing and resource contention observable.
 - Compare handwritten business queries in automation task subscriptions against their named query owners. Keep query ordering and transaction boundaries when migrating.
 - Inspect browser module cycles, feature-to-startup edges and links between the design package and Dashboard. Resolve actual violations before adding architecture checks.
 - Review toolchain pins in independently installed runtime packages against their consumers. Distinguish release pins and generated lockfiles from source-build defaults.

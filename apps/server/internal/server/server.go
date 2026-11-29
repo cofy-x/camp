@@ -136,7 +136,7 @@ func Run(ctx context.Context, config Config) error {
 	api.EnableTeam(auth, config.TrustedOrigins, config.PublicOrigin)
 	api.EnableRemote(runManager)
 	api.EnableSettings(runManager, importPolicy)
-	api.EnableLibrary(library.New(store, resources.New(filepath.Join(config.DataDir, "resources")), runManager))
+	api.EnableLibrary(library.New(store, resources.New(filepath.Join(config.DataDir, "resources"))))
 	defer api.StopStreams()
 	mux.Handle("/api/daemon/", runManager.Handler())
 	mux.Handle("/api/", api)
