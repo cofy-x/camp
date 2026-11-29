@@ -175,6 +175,10 @@ Explicit refresh previously read the latest and frozen cursors imperatively whil
 
 The selected note provides a frozen editing baseline, but a denied list read can no longer expose its content or edit controls. The local draft writer stays mounted and the user can retry the Room memory read. The browser case denied both private persistence mechanisms and verified the unsaved edit survived. It failed on the original view and passed at desktop, touch and short sizes.
 
+### Import status and request identity
+
+Selecting a Runner import from history previously left its status and Cancel control visible when the selected import read was denied. The exact selected status now remains subscribed while visible, including after completion. Denial hides the shared result and controls while retaining the request identity for retry. There is no polling. The original denial reproduced and the corrected case passed at desktop, touch and short sizes. The combined Chromium Automation, Workspace navigation and remote Runner suites passed all 52 cases.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
