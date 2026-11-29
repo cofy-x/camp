@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isActiveRun } from './api';
-import { useRead } from '../../shared/reads/useRead';
+import { useRead, useReadPage } from '../../shared/reads/useRead';
 import type { Run, RunActivityWindow, RunTimeline } from './api';
 
 function newerRun<T extends Pick<Run, 'status' | 'updatedAt'>>(
@@ -25,10 +25,6 @@ export function useRunInspector(id: string) {
   const [requestOpen, setRequestOpen] = useState(false);
   const [details, setDetails] = useState<Run | null>(null);
   const [position, setPosition] = useState('');
-  const [acceptedActivity, setAcceptedActivity] = useState<{
-    id: string;
-    page: RunActivityWindow;
-  }>();
   const summary = useRead<{ run: RunTimeline }>(
     `/runs/${encodeURIComponent(id)}?view=summary`,
   );
@@ -42,8 +38,9 @@ export function useRunInspector(id: string) {
   const full = useRead<{ run: Run }>(`/runs/${encodeURIComponent(id)}`, {
     enabled: wantsDetails,
   });
-  const activity = useRead<RunActivityWindow>(
+  const activity = useReadPage<RunActivityWindow>(
     `/runs/${encodeURIComponent(id)}/activity?limit=50${position ? `&${position}` : ''}`,
+    id,
     { enabled: Boolean(run) && tab === 'activity' },
   );
   useEffect(() => {
@@ -62,14 +59,7 @@ export function useRunInspector(id: string) {
     if (incoming) setDetails((current) => newerRun(current, incoming));
     else if (full.accessDenied) setDetails(null);
   }, [full.data, full.accessDenied]);
-  useEffect(() => {
-    if (activity.accessDenied) setAcceptedActivity(undefined);
-    else if (activity.data) setAcceptedActivity({ id, page: activity.data });
-  }, [activity.data, activity.accessDenied, id]);
-  const page =
-    !activity.accessDenied && acceptedActivity?.id === id
-      ? acceptedActivity.page
-      : undefined;
+  const page = activity.displayed?.data;
 
   function activityPage(direction: 'earlier' | 'later') {
     const edge = direction === 'earlier' ? page?.items[0] : page?.items.at(-1);
@@ -107,7 +97,7 @@ export function useRunInspector(id: string) {
     detailsPending: wantsDetails && (full.loading || full.refreshing),
     events: page?.items ?? [],
     activityWindow: page,
-    activityAnchored: Boolean(position),
+    activityAnchored: Boolean(page && position),
     activityPage,
     pinActivity() {
       const last = page?.items.at(-1);

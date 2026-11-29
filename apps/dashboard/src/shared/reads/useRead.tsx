@@ -97,3 +97,32 @@ export function useRead<T>(
   );
   return { ...state, refresh };
 }
+
+// Paging keeps the previous cursor on screen until the next cursor is ready.
+// A different collection or an access denial must never inherit that fallback.
+export function useReadPage<T>(
+  path: string | null,
+  collection: string,
+  options?: { enabled?: boolean },
+) {
+  const read = useRead<T>(path, options);
+  const [previous, setPrevious] = useState<{
+    path: string;
+    collection: string;
+    data: T;
+  }>();
+  useEffect(() => {
+    if (read.accessDenied) setPrevious(undefined);
+    else if (path && read.data !== undefined)
+      setPrevious({ path, collection, data: read.data });
+  }, [collection, path, read.data, read.accessDenied]);
+  const displayed =
+    !path || read.accessDenied
+      ? undefined
+      : read.data !== undefined
+        ? { path, data: read.data }
+        : previous?.collection === collection
+          ? previous
+          : undefined;
+  return { ...read, displayed };
+}

@@ -143,6 +143,10 @@ Both pagers used their accepted rows while an earlier-page read was pending. A 4
 
 The Work history page now applies the current and destination read authority before displaying retained records or navigation. The original view showed a prior record after a denied Earlier request. The updated transient and denied navigation cases passed at desktop, touch and short sizes while retaining the independent Work answer draft.
 
+### Retained pages and collaboration reads
+
+Conversation, Run Activity and collaboration lists use one hook to show the last accepted page while another cursor in the same collection is pending. A denied read clears that fallback. Room, thread and attention filters define different collections. Collaboration details match recovery to the observed task revision and read member choices directly from the current member scope. Separate tests on the original UI exposed retained goals, task details, members and paging controls. Eighteen denial cases passed across three viewport sizes and the 37-case Chromium Workspace, Inspector and collaboration run passed.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

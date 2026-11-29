@@ -634,7 +634,7 @@ for (const scope of ['summary', 'details', 'activity'] as const) {
               },
             ],
             through: 1,
-            hasOlder: false,
+            hasOlder: true,
             hasNewer: false,
           } satisfies RunActivityWindow,
         });
@@ -646,13 +646,20 @@ for (const scope of ['summary', 'details', 'activity'] as const) {
     const deny = (route: Route) =>
       route.fulfill({ status: 403, json: { error: denied } });
     await page.route(path, deny);
-    if (scope === 'activity') await value.notifyActivity();
+    if (scope === 'activity')
+      await inspector
+        .getByRole('button', { name: 'Earlier activity', exact: true })
+        .click();
     else await value.setRun({});
     await expect(inspector.getByRole('alert')).toContainText(denied);
     await inspector.screenshot({
       path: info.outputPath(`denied-${scope}.png`),
     });
     await expect(content).toHaveCount(0);
+    if (scope === 'activity')
+      await expect(
+        inspector.getByRole('button', { name: 'Latest activity', exact: true }),
+      ).toHaveCount(0);
     if (scope !== 'summary')
       await expect(
         inspector.getByRole('heading', { name: 'Notes Writer' }),

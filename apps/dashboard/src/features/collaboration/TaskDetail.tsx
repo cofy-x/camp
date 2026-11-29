@@ -59,7 +59,6 @@ export function TaskDetail({
     retryAvailable,
     setParticipantIds,
     roomAgents,
-    setRoomAgents,
     membersError,
     retryMembers,
     selectedParticipantIds,
@@ -350,10 +349,7 @@ export function TaskDetail({
                 label="Change participants or Runners"
                 checked={refreshRoutes}
                 disabled={mutationLocked || Boolean(task.activeRunId)}
-                onChange={(event) => {
-                  setRefreshRoutes(event.target.checked);
-                  setRoomAgents(null);
-                }}
+                onChange={(event) => setRefreshRoutes(event.target.checked)}
               />
               {task.activeRunId && (
                 <p>

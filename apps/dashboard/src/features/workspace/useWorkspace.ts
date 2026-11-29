@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTeam } from '../../team/TeamContext';
-import { useRead, useReadStore } from '../../shared/reads/useRead';
+import { useRead, useReadPage, useReadStore } from '../../shared/reads/useRead';
 import type {
   Agent,
   Message,
@@ -31,11 +31,6 @@ export function useWorkspace() {
   const [threadId, setThreadId] = useState(() => readStored('thread'));
   const { connection, refresh } = useTeam();
   const store = useReadStore();
-  const [accepted, setAccepted] = useState<{
-    key: string;
-    path: string;
-    page: MessageWindow;
-  }>();
   const pendingCatalog = useRef('');
   const [readGeneration, setReadGeneration] = useState(0);
   useEffect(() => {
@@ -62,12 +57,9 @@ export function useWorkspace() {
   const path = roomId
     ? `/rooms/${encodeURIComponent(roomId)}/messages?${new URLSearchParams({ view: 'window', threadRootId: threadId })}${position ? `&${position}` : ''}`
     : null;
-  const messagesRead = useRead<MessageWindow>(path);
-  const displayed =
-    !messagesRead.accessDenied && accepted?.key === historyKey
-      ? accepted
-      : undefined;
-  const page = displayed?.page;
+  const messagesRead = useReadPage<MessageWindow>(path, historyKey);
+  const displayed = messagesRead.displayed;
+  const page = displayed?.data;
   const messages = page?.messages ?? [];
   const messageIds = messages.map((message) => message.id).join(',');
   const activityRead = useRead<{
@@ -121,12 +113,6 @@ export function useWorkspace() {
     writeStored('room', selected);
     writeStored('thread', '');
   }, [roomsRead.data, roomId]);
-  useEffect(() => {
-    // Keep the displayed window during navigation, but discard it on revocation.
-    if (messagesRead.accessDenied) setAccepted(undefined);
-    else if (path && messagesRead.data)
-      setAccepted({ key: historyKey, path, page: messagesRead.data });
-  }, [messagesRead.data, messagesRead.accessDenied, historyKey, path]);
 
   function selectConversation(nextRoom: string, nextThread = '', around = '') {
     if (around)
