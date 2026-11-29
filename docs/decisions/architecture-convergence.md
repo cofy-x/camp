@@ -69,8 +69,13 @@ A full source run under umask 077 exposed two checkpoint tests that requested ex
 
 The Workspace catalog, members, readiness and errors now come from the account-scoped read store. Removing nine mirrored state values lets a denied read clear its rows immediately. Conversation navigation still retains its displayed page during a transient failure and clears it on denial. The private draft survives both. On the old implementation a former member and an accepted message remained visible after a 403. Two browser regressions reproduced the fault at 1440×900, 390×844 touch and 1024×480. All six viewport cases passed after migration, along with 17 Chromium read/lifecycle cases. Screenshots used synthetic data.
 
+### Browser import graph and live event ownership
+
+`node scripts/frontend-dependencies.mjs` prints the production TypeScript file graph for Dashboard and Platinum with workspace packages resolved, including type-only edges and literal lazy imports. The ordinary script suite checks cycles and selected ownership boundaries. The initial graph had no file-level cycle, but both the read store and invalidation rule depended on the Workspace feature for a team-wide event. The guard failed on that edge before migration. Moving the event contract to the invalidation owner removed it without introducing a parallel wire model. TypeScript, the graph check and all 35 focused read-store tests passed.
+
+Grouping files by feature still yields mutual imports. Team composes Workspace state cleanup and Workspace consumes Team identity. Work composes delivery views that operate on the current Work. Directory-level dependencies and file initialization are tracked separately.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
-- Inspect browser module cycles, feature-to-startup edges and links between the design package and Dashboard. Resolve actual violations before adding architecture checks.
 - Review toolchain pins in independently installed runtime packages against their consumers. Distinguish release pins and generated lockfiles from source-build defaults.

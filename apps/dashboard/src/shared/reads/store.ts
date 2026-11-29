@@ -1,6 +1,5 @@
 import { APIError, request } from '../api/http';
-import type { WorkspaceEvent } from '../../features/workspace/api';
-import { affectedRead } from './invalidation';
+import { affectedRead, type WorkspaceEvent } from './invalidation';
 
 export interface ReadSnapshot<T> {
   data: T | undefined;

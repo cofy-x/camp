@@ -12,12 +12,8 @@ import { teamApi, type User } from './api';
 import { useAccount } from './AuthContext';
 import { flushPrivateDrafts } from './draftRegistry';
 import { useRead, useReadStore } from '../shared/reads/useRead';
-import type {
-  Message,
-  Reference,
-  Run,
-  WorkspaceEvent,
-} from '../features/workspace/api';
+import type { Message, Reference, Run } from '../features/workspace/api';
+import type { WorkspaceEvent } from '../shared/reads/invalidation';
 import type { SourceEvent } from '../features/automation/api';
 import type { AttentionPage } from '../features/attention/api';
 

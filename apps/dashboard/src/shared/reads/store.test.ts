@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { APIError } from '../api/http';
 import { ReadStore } from './store';
-import { affectedRead } from './invalidation';
+import { affectedRead, type WorkspaceEvent } from './invalidation';
 import { roomPoliciesPath } from '../../features/automation/api';
 import { taskSummaryPath } from '../../features/collaboration/api';
-import type { WorkspaceEvent } from '../../features/workspace/api';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const event = (

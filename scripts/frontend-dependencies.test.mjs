@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { frontendDependencies } from './frontend-dependencies.mjs';
+
+const graph = frontendDependencies();
+const dashboard = 'apps/dashboard/src/';
+
+test('the production browser source graph has no import cycles', () => {
+  const visited = new Set();
+  const active = new Set();
+  const chain = [];
+
+  function visit(file) {
+    if (active.has(file))
+      assert.fail([...chain.slice(chain.indexOf(file)), file].join(' -> '));
+    if (visited.has(file)) return;
+    active.add(file);
+    chain.push(file);
+    for (const target of graph.get(file)) visit(target);
+    chain.pop();
+    active.delete(file);
+    visited.add(file);
+  }
+
+  for (const file of graph.keys()) visit(file);
+});
+
+test('shared read contracts, the desktop package and feature startup dependencies follow their owners', () => {
+  // Check both the host registry (including its lazy imports) and workspace package resolution.
+  const registry = graph.get(dashboard + 'app/registry.ts');
+  assert.ok(registry.some((path) => path.startsWith(dashboard + 'features/')));
+  assert.ok(registry.includes('packages/platinum/src/index.ts'));
+  for (const [file, imports] of graph) {
+    for (const target of imports) {
+      const edge = `${file} -> ${target}`;
+      if (file.startsWith('packages/platinum/'))
+        assert.ok(!target.startsWith(dashboard), edge);
+      if (file.startsWith(dashboard + 'features/')) {
+        assert.ok(
+          !/apps\/dashboard\/src\/(main\.tsx|app\/(registry|App|useBootstrap)\.tsx?)$/.test(
+            target,
+          ),
+          edge,
+        );
+      }
+      if (file.startsWith(dashboard + 'shared/reads/'))
+        assert.ok(!target.startsWith(dashboard + 'features/'), edge);
+    }
+  }
+});

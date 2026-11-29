@@ -226,15 +226,6 @@ export interface RunActivityWindow {
   hasNewer: boolean;
 }
 
-export interface WorkspaceEvent {
-  id: number;
-  type: string;
-  roomId: string;
-  entityId: string;
-  workItemId?: string;
-  createdAt: string;
-}
-
 export interface WorkspaceStatus {
   agentStates?: Record<string, RunStatus>;
   available: boolean;
