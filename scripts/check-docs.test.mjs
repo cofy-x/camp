@@ -15,6 +15,8 @@ function checkout(t, extra = {}) {
     '.gitignore': '.data/\n',
     'go.mod': 'module example.test/docs\n\ngo 1.27.3\n',
     '.node-version': '24.16.0\n',
+    '.nvmrc': '24.16.0\n',
+    '.go-version': '1.27.3\n',
     'package.json': JSON.stringify({
       packageManager: 'pnpm@12.11.2',
       engines: { node: '24.16.0', pnpm: '12.11.2' },
@@ -189,4 +191,35 @@ test('rejects a compiled runtime pin that differs from the public dependency', (
   assert.ok(
     checkDocs(root).errors.some((error) => error.includes('DSH 9.0.0 differs')),
   );
+});
+
+test('checks source tool selectors and bootstrap commands against their owners', (t) => {
+  const root = checkout(t, {
+    '.go-version': '1.26.0\n',
+    '.nvmrc': '24.22.3\n',
+    Dockerfile: [
+      'FROM node:24.22.3-bookworm AS dashboard',
+      'RUN npx --yes pnpm install',
+      'FROM --platform=linux/amd64 golang:latest AS build',
+      'FROM node:24.16.0-bookworm-slim AS fixture',
+    ].join('\n'),
+    Makefile: 'PNPM ?= npx --yes pnpm@11.0.0\n',
+    '.github/workflows/native-mac.yml':
+      '  run: npx --yes pnpm@12.11.2 check && npx -y pnpm@latest install\n',
+  });
+  const { errors } = checkDocs(root);
+  for (const location of [
+    '.go-version:1:',
+    '.nvmrc:1:',
+    'Dockerfile:1:',
+    'Dockerfile:2:',
+    'Dockerfile:3:',
+    'Makefile:1:',
+    '.github/workflows/native-mac.yml:1:',
+  ])
+    assert.ok(
+      errors.some((error) => error.startsWith(location)),
+      location,
+    );
+  assert.equal(errors.length, 7);
 });

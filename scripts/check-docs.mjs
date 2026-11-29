@@ -153,6 +153,38 @@ export function checkDocs(directory) {
       );
     }
   };
+  compare('.go-version', 1, 'Go', read('.go-version').trim(), pins.go);
+  compare('.nvmrc', 1, 'Node', read('.nvmrc').trim(), pins.node);
+  for (const file of files) {
+    if (
+      file !== 'Dockerfile' &&
+      file !== 'Makefile' &&
+      !/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)
+    )
+      continue;
+    const lines = read(file).split('\n');
+    for (const [index, line] of lines.entries()) {
+      for (const command of line.matchAll(
+        /\bnpx\s+(?:(?:--yes|-y)\s+)?pnpm(?:@([^\s;&|]+))?(?=\s|[;&|]|$)/g,
+      ))
+        compare(file, index + 1, 'pnpm', command[1] ?? 'unpinned', pins.pnpm);
+      if (file !== 'Dockerfile') continue;
+      const base =
+        /^\s*FROM\s+(?:--platform=\S+\s+)?(node|golang)(?::([^\s@]+))?(?:@[^\s]+)?(?:\s|$)/i.exec(
+          line,
+        );
+      if (base) {
+        const label = base[1].toLowerCase() === 'golang' ? 'go' : 'node';
+        compare(
+          file,
+          index + 1,
+          label,
+          base[2]?.split('-')[0] ?? 'unpinned',
+          pins[label],
+        );
+      }
+    }
+  }
   const dshVersionFile = 'apps/server/internal/dsh/version.go';
   const dshVersions = read(dshVersionFile);
   compare(

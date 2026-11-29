@@ -571,9 +571,11 @@ test('browser jobs use an immutable official image matching the locked Playwrigh
     ),
   );
   assert.ok(browser.includes('chown "$(id -u):$(id -g)" "$HOME"'));
-  assert.match(browser, /pnpm@12\.11\.2 install --frozen-lockfile/);
+  assert.ok(
+    browser.includes(`${manifest.packageManager} install --frozen-lockfile`),
+  );
   assert.match(browser, /go mod download/);
-  assert.match(browser, /pnpm@12\.11\.2 run test:e2e/);
+  assert.ok(browser.includes(`${manifest.packageManager} run test:e2e`));
   assert.doesNotMatch(
     browser,
     /playwright install|\bmake\b|--privileged|retries:/,

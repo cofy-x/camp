@@ -6,7 +6,7 @@ Follow the [cofy-x contribution guidelines](https://github.com/cofy-x/.github/bl
 
 Create a branch for the change and follow any enclosing workspace rules. Read [AGENTS.md](AGENTS.md) and the task's owning contract from the [documentation map](docs/README.md). A source Server needs no native Runner runtime or model credentials.
 
-Use Go **1.27.3**, Node **24.16.0** and pnpm **12.11.2**, as pinned in [go.mod](go.mod), [.node-version](.node-version) and [package.json](package.json). Run commands from the Camp repository root. The Makefile invokes fixed pnpm via `npx`.
+Use Go **1.27.3**, Node **24.16.0** and pnpm **12.11.2**, as pinned in [go.mod](go.mod), [.node-version](.node-version) and [package.json](package.json). Run commands from the Camp repository root. The Makefile invokes fixed pnpm via `npx`. The pin check compares tool-manager files, direct build image tags and pnpm bootstrap commands with those three sources.
 
 ```sh
 git clone https://github.com/cofy-x/camp.git

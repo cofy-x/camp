@@ -111,6 +111,10 @@ A human save and an authorized task draft capture can use different managers for
 
 The resource catalog and Room list now come directly from the account-scoped read. A denied or filtered resource hides the selected document, environment and review controls. Current draft state and frozen revisions survive while access is rechecked. The previous editor remained visible in all three denied viewport snapshots. The new cases verify recovery even when private draft persistence is unavailable. Thirty Chromium Library and environment cases and all 257 Dashboard unit tests passed. The before/after screenshots are retained in the local review evidence.
 
+### Source tool selection
+
+The source pin check covers the Go and Node tool-manager files, the direct Node and Go base images in the root Dockerfile and explicit pnpm bootstrap commands used in Make, Docker and workflow jobs. Independent tools can still read their required native configuration. The browser policy check reads the pnpm expectation from the package manifest. A mismatched checkout fixture failed on the old checker and passed the new diagnostics. The 21 documentation and CI policy tests passed, as did lint and the repository documentation check.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
