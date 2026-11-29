@@ -179,6 +179,10 @@ The selected note provides a frozen editing baseline, but a denied list read can
 
 Selecting a Runner import from history previously left its status and Cancel control visible when the selected import read was denied. The exact selected status now remains subscribed while visible, including after completion. Denial hides the shared result and controls while retaining the request identity for retry. There is no polling. The original denial reproduced and the corrected case passed at desktop, touch and short sizes. The combined Chromium Automation, Workspace navigation and remote Runner suites passed all 52 cases.
 
+### Account changes and Workspace drafts
+
+The application now supplies the single synchronous owner-change callback to the authentication gate. It suspends uploads and switches the conversation owner before publishing the accepted session. Sign Out still waits for private writers and logout. This removed two reverse feature imports from the authentication gate. A graph rule rejects their return. The 23 upload and conversation unit cases, 15 auth and draft scenarios, and three real sign-out and sign-in round trips at different viewport sizes passed. The latter recovered the same Room and unsent text.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
