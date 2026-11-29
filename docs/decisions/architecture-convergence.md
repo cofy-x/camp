@@ -171,6 +171,10 @@ The conversation query now starts from the visible message identities, uses inde
 
 Explicit refresh previously read the latest and frozen cursors imperatively while the view continued to subscribe to its old cursor. A denied latest read left the old event visible and retry refreshed the wrong page. The history now selects the live cursor, lets the scoped store own the request and freezes the accepted frontier. Source filters, pending reads and transient errors retain their existing behavior. The original denial case failed and the corrected recovery and frozen-filter cases passed at three viewport sizes.
 
+### Room note editing
+
+The selected note provides a frozen editing baseline, but a denied list read can no longer expose its content or edit controls. The local draft writer stays mounted and the user can retry the Room memory read. The browser case denied both private persistence mechanisms and verified the unsaved edit survived. It failed on the original view and passed at desktop, touch and short sizes.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

@@ -22,12 +22,14 @@ type MemoryDraft = Omit<MemoryInput, 'requestId'>;
 
 function MemoryForm({
   roomId,
+  visible,
   memory,
   sourceMessage,
   onSaved,
   onClose,
 }: {
   roomId: string;
+  visible: boolean;
   memory?: Memory;
   sourceMessage?: Message;
   onSaved: () => void;
@@ -58,6 +60,8 @@ function MemoryForm({
   );
   const stale = values.revision !== (memory?.revision ?? 0);
   const disabled = operation.blocked || !draft.loaded || Boolean(draft.error);
+
+  if (!visible) return null;
 
   function edit(change: Partial<MemoryDraft>) {
     draft.setValue({ ...values, ...change });
@@ -333,8 +337,12 @@ export function RoomMemory({
     memories?.find((memory) => memory.id === editing) ?? selectedMemory;
   return (
     <section aria-label="Room memory" className="work-items">
-      <div className="work-item-index" hidden={editing !== null}>
+      <div
+        className="work-item-index"
+        hidden={editing !== null && !read.accessDenied}
+      >
         <form
+          hidden={read.accessDenied}
           className="automation-view-controls"
           onSubmit={(event) => {
             event.preventDefault();
@@ -390,6 +398,7 @@ export function RoomMemory({
         <MemoryForm
           key={`${editing}:${sourceMessage?.id ?? ''}`}
           roomId={roomId}
+          visible={!read.accessDenied}
           memory={memory}
           sourceMessage={sourceMessage}
           onClose={() => void select(null)}

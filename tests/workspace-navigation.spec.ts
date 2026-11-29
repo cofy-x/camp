@@ -801,3 +801,68 @@ test('source navigation saves input typed during the lookup before changing conv
     await page.unroute('**/api/me/drafts/conversation');
   }
 });
+
+test('a revoked Team notes read hides a mounted note and restores its private edit after retry', async ({
+  page,
+}, info) => {
+  const room = await createRoom(
+    page,
+    `Denied notes ${randomUUID().slice(0, 8)}`,
+  );
+  const path = `/rooms/${room.id}/memories`;
+
+  async function record(content: string) {
+    const created = await mutate(page, path, {
+      requestId: randomUUID(),
+      revision: 0,
+      content,
+      provenance: { kind: 'human_note' },
+    });
+    expect(created.ok()).toBe(true);
+  }
+
+  await record('Previously accepted memory.');
+  await openRoomMore(page, 'Team notes…');
+  const panel = workspace(page).getByRole('region', { name: 'Room memory' });
+  await panel.getByRole('button', { name: 'Revise…', exact: true }).click();
+  const note = panel.getByRole('textbox', { name: 'Note', exact: true });
+  await expect(note).toHaveValue('Previously accepted memory.');
+  await page.route('**/api/me/drafts/conversation', (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: 'Private save unavailable.' },
+    }),
+  );
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (
+        key.startsWith('camp:private:') &&
+        key.includes(':conversation:memory:')
+      )
+        throw new DOMException('Tab storage is full.', 'QuotaExceededError');
+      original.call(this, key, value);
+    };
+  });
+  const draft = 'Unsubmitted memory revision.';
+  await note.fill(draft);
+  await expect(
+    panel.getByText('Private save unavailable.', { exact: true }),
+  ).toBeVisible();
+  await page.route(`**/api${path}?*`, (route) =>
+    route.fulfill({
+      status: 403,
+      json: { error: 'Team notes are no longer available.' },
+    }),
+  );
+  await record('Another writer updated Room notes.');
+  await expect(
+    panel.getByText('Team notes are no longer available.', { exact: false }),
+  ).toHaveCount(1);
+  await panel.screenshot({ path: info.outputPath('denied-note.png') });
+  await expect(note).toHaveCount(0);
+  const retry = panel.getByRole('button', { name: 'Retry notes', exact: true });
+  await page.unroute(`**/api${path}?*`);
+  await retry.click();
+  await expect(note).toHaveValue(draft);
+});
