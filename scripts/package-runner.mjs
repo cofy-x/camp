@@ -13,6 +13,7 @@ import {
 } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
+import projectRuntime from '../tools/project-runtime/package.json' with { type: 'json' };
 import { command, go, root } from './lib.mjs';
 import { collectLicenses } from './licenses.mjs';
 import { verifyWorkerArtifact } from './worker-release.mjs';
@@ -36,7 +37,8 @@ if (process.argv.slice(2).some((arg) => arg !== '--checkpoint-worker'))
   throw new Error(
     'Usage: node scripts/package-runner.mjs [--checkpoint-worker]',
   );
-if (process.versions.node !== '24.16.0') throw new Error('Use Node 24.16.0.');
+if (process.versions.node !== projectRuntime.engines.node)
+  throw new Error(`Use Node ${projectRuntime.engines.node}.`);
 const destination = path.join(root, `dist/camp-runtime-${target}`);
 const staging = `${destination}.staging`;
 await rm(staging, { recursive: true, force: true });
@@ -259,7 +261,7 @@ try {
     platform: runtimePlatform,
     target: linux ? 'Ubuntu 24.04 amd64' : 'macOS 15+ Apple Silicon',
     node: process.versions.node,
-    pnpm: '12.11.2',
+    pnpm: projectRuntime.dependencies.pnpm,
     ...licenses,
     ...linuxMetadata,
     dsh,

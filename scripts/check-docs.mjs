@@ -214,12 +214,30 @@ export function checkDocs(directory) {
       pins[label],
     );
   }
+  const projectManifest = 'tools/project-runtime/package.json';
+  const project = json(projectManifest);
   compare(
-    'tools/project-runtime/package.json',
+    projectManifest,
     1,
     'dependencies.pnpm',
-    json('tools/project-runtime/package.json').dependencies.pnpm,
+    project.dependencies.pnpm,
     pins.pnpm,
+  );
+  const profileFile = 'apps/server/internal/projectenv/profile.go';
+  const profile = read(profileFile);
+  compare(
+    profileFile,
+    1,
+    'Project Node',
+    profile.match(/\bNodeVersion\s*=\s*"([^"]+)"/)?.[1],
+    { version: project.engines.node, owner: projectManifest },
+  );
+  compare(
+    profileFile,
+    1,
+    'Project pnpm',
+    profile.match(/\bpnpmVersion\s*=\s*"([^"]+)"/)?.[1],
+    { version: project.dependencies.pnpm, owner: projectManifest },
   );
   return { errors, documents: markdown.length, links };
 }

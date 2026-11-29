@@ -91,6 +91,10 @@ The stored task owns its finished predicate and its stopping-or-finished predica
 
 The Linux test harness copies its own binary into a temporary directory for a separate test account. A restrictive umask made the copy inaccessible before the helper started. The fixture now writes the bytes privately and sets the required execute mode after the copy completes. The normal streaming case passed with umask 077. Sandbox execution policy and native qualification retain their existing owners.
 
+### Project runtime pins
+
+The project-runtime manifest owns the Node and pnpm pair used by the project toolchain. Packaging reads the manifest, and the repository pin check verifies the Go constants against it. This keeps validation and cache keys usable in a standalone Go binary. DSH's Node remains independently pinned. Project environment race tests, vet, formatter and 20 documentation/release tests passed. Historical values and diagnostic text are preserved.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
