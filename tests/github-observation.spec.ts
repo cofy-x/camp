@@ -719,3 +719,78 @@ test('GitHub source submission waits for a retained request and sends it once', 
   );
   expect(requests).toBe(1);
 });
+
+test('a denied next GitHub inbox page hides accepted rows and retries its frozen cursor', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const room = await createRoom(
+    page,
+    `Denied GitHub events ${randomUUID().slice(0, 8)}`,
+  );
+  let failure = 503;
+  const queries: string[] = [];
+  await page.route(`**/api/rooms/${room.id}/github-events?*`, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    queries.push(query.toString());
+    const more = query.get('after') === '2';
+    if (more && failure)
+      return route.fulfill({
+        status: failure,
+        json: {
+          error:
+            failure === 403
+              ? 'GitHub events are no longer available.'
+              : 'GitHub events are temporarily unavailable.',
+        },
+      });
+    return route.fulfill({
+      json: {
+        items: [
+          {
+            id: more ? 'older' : 'latest',
+            seq: more ? 1 : 2,
+            sourceId: 'source',
+            sourceRevision: 1,
+            roomId: room.id,
+            fingerprint: 'fixture',
+            kind: 'issues',
+            action: 'opened',
+            repository: 'camp-example/inbox',
+            repositoryId: 1,
+            title: more ? 'Earlier issue' : 'The accepted issue',
+            status: 'pending',
+            receivedAt: '2026-10-28T10:00:00Z',
+          },
+        ],
+        through: 2,
+        nextAfter: more ? null : 2,
+        hasMore: !more,
+      },
+    });
+  });
+  await openEvents(page);
+  const inbox = panel(page);
+  const accepted = inbox.getByText('The accepted issue', { exact: true });
+  await expect(accepted).toBeVisible();
+  await inbox.getByRole('button', { name: 'More Events', exact: true }).click();
+  const alert = inbox.getByRole('alert');
+  await expect(alert).toContainText(
+    'GitHub events are temporarily unavailable.',
+  );
+  await expect(accepted).toBeVisible();
+  failure = 403;
+  await alert
+    .getByRole('button', { name: 'Retry Events', exact: true })
+    .click();
+  await expect(alert).toContainText('GitHub events are no longer available.');
+  await inbox.screenshot({ path: info.outputPath('denied-inbox.png') });
+  await expect(accepted).toHaveCount(0);
+  const failed = queries.at(-1);
+  failure = 0;
+  await alert
+    .getByRole('button', { name: 'Retry Events', exact: true })
+    .click();
+  await expect(inbox.getByText('Earlier issue', { exact: true })).toBeVisible();
+  expect(queries.at(-1)).toBe(failed);
+});

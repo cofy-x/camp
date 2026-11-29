@@ -19,7 +19,7 @@ Select the repository in **Sources & rules** and choose **Verify saved setup**. 
 
 ## Decide an event
 
-Open **Automation → Activity → GitHub inbox** for events awaiting manual confirmation. **All events** includes accepted, dismissed and ignored observations. Opening an event shows its subject, external actor, original text and next action. **Event details** holds transport metadata and the original JSON download. GitHub identities are never mapped to Camp members. Bot, unresolved/ghost and unsupported events remain recorded as ignored observations.
+Open **Automation → Activity → GitHub inbox** for events awaiting manual confirmation. **All events** includes accepted, dismissed and ignored observations. More reads the next page at the original frontier. A temporary failure keeps earlier rows visible, and a denied read hides them until an authorized retry succeeds. Opening an event shows its subject, external actor, original text and next action. **Event details** holds transport metadata and the original JSON download. GitHub identities are never mapped to Camp members. Bot, unresolved/ghost and unsupported events remain recorded as ignored observations.
 
 The supported candidate actions are:
 

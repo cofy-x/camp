@@ -191,6 +191,10 @@ The connection view drops the issued plaintext when it observes consumption or r
 
 Both the standalone and Room Agent editors retained their initial instruction text on a denied Agent catalog read. They now hide the form and catalog-derived identity while keeping the editor mounted. The same authorized retry restores the unfinished responsibilities. All 12 Agent editor browser cases passed across desktop, touch and short windows.
 
+### GitHub inbox pagination
+
+The inbox uses the same URL builder and scoped read store for its first and requested pages. The old imperative loader tracked separate cancellation, generation and error state and kept the first issue visible when the next read was denied. Appended rows now belong to the exact accepted first response. All three viewport sizes retained the first page through a transient error, hid the rows on denial and retried the original frozen cursor. All nine Chromium GitHub observation cases passed.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |
