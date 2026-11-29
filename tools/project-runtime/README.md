@@ -15,7 +15,9 @@ Frozen installation disables lifecycle scripts and pnpm hooks and exposes no mod
 
 In production, [nativeexecutor](../../apps/server/internal/nativeexecutor/executor.go) copies prepared dependencies into the selected private workspace (Linux LayerFS or Mac local). Model commands and [configured checks](../../apps/server/internal/nativeexecutor/checks.go) run there without network or the dependency broker capability. Dependencies are **not** separately mounted read-only there; snapshot exclusions keep managed dependencies out of publication. Do not generalize the local `projectenv.Verify` regression harness's read-only mounts, disposable verification copy or tmpfs cache layout to production.
 
-An additional opt-in regression imports a separate copy of Camp, installs locked workspace dependencies and runs its configured checks. It uses ignored `.data/project-env-camp-check` evidence and no model key:
+For an imported copy of Camp, configure a Node environment with the pinned pnpm. Set the three package scripts to `test:frontend`, `typecheck` and `build`. These run the frontend unit tests, TypeScript checks and Dashboard build on the frozen source. The full `pnpm test` in a development checkout also checks documentation and repository tooling, which require Git checkout metadata and Go.
+
+The opt-in regression below imports Camp, installs locked workspace dependencies and runs those three configured checks. It uses ignored `.data/project-env-camp-check` evidence and no model key.
 
 ```sh
 CAMP_PROJECT_ENV_CAMP=1 go test -v ./apps/server/internal/projectenv -run TestActualCampEnvironment

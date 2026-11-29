@@ -223,6 +223,10 @@ With verbatim module syntax, three declarations that contained only inline type 
 
 Opening Review history in a short Library switched the same scrolling pane away from the preview. Returning reset its measured 180-pixel offset to zero on the original and migrated views. The controller now restores the outer pane before paint only when resource, path and commit still match. The regression also opens history twice, resizes an existing window and verifies focus restoration. All 42 adjacent browser cases across three sizes and six independent repetitions of the reading case passed.
 
+### Camp as an imported project
+
+The full checkout test command uses repository metadata and the Go toolchain. The opt-in real Camp regression failed on the original commit after successfully installing its locked dependencies because the immutable verification copy has no `.git` directory. The full checkout command now invokes the same named frontend suite as the explicit Camp project profile. The configured copy passed all 265 frontend tests, typecheck and the Vite build. The full checkout passed documentation, 284 Node cases and the frontend suite. Automatic detection and previously frozen script names retain their original meaning.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |
