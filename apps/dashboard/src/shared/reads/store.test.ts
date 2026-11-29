@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { APIError } from '../api/http';
 import { ReadStore } from './store';
 import { affectedRead } from './invalidation';
+import { roomPoliciesPath } from '../../features/automation/api';
+import { taskSummaryPath } from '../../features/collaboration/api';
 import type { WorkspaceEvent } from '../../features/workspace/api';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -332,6 +334,28 @@ describe('shared read ownership', () => {
 });
 
 describe('notification routing', () => {
+  it('matches changes to the same scoped policy list and collaboration summary used by the views', () => {
+    const policies = roomPoliciesPath('room/one');
+    expect(policies).toBe('/rooms/room%2Fone/automation-policies');
+    expect(
+      affectedRead(policies, event('automation.policy.updated', 'room/one')),
+    ).toBe(true);
+    expect(
+      affectedRead(policies, event('automation.policy.updated', 'room/two')),
+    ).toBe(false);
+    const summary = taskSummaryPath('task/one');
+    expect(summary).toBe('/tasks/task%2Fone?view=summary');
+    expect(
+      affectedRead(summary, event('task.updated', 'room', 'task/one')),
+    ).toBe(true);
+    expect(
+      affectedRead(summary, event('task.updated', 'room', 'task/two')),
+    ).toBe(false);
+    expect(affectedRead(summary, event('run.activity', 'room', 'run'))).toBe(
+      false,
+    );
+  });
+
   it('refreshes scoped Work defaults for authorization changes, without reacting to progress noise', () => {
     const path = '/rooms/one/work-item-defaults?policyId=rule';
     for (const type of [

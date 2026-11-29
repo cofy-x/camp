@@ -332,16 +332,6 @@ export const workspaceApi = {
         },
       },
     ),
-  messages: (
-    roomId: string,
-    threadRootId: string,
-    after: number,
-    signal?: AbortSignal,
-  ) =>
-    request<{ messages: Message[] }>(
-      `/rooms/${id(roomId)}/messages?threadRootId=${id(threadRootId)}&after=${after}`,
-      { signal },
-    ),
   message: (roomId: string, messageId: string, signal?: AbortSignal) =>
     request<{ message: Message }>(
       `/rooms/${id(roomId)}/messages/${id(messageId)}`,

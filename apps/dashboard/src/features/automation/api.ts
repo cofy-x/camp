@@ -181,19 +181,22 @@ export function sourceEventPath(eventId: string) {
   return `/automation-events/${id(eventId)}`;
 }
 
+export interface RoomPolicies {
+  policies: AutomationPolicy[];
+}
+
+export function roomPoliciesPath(roomId: string) {
+  return `/rooms/${id(roomId)}/automation-policies`;
+}
+
 export const automationApi = {
-  policies: (room: string, signal?: AbortSignal) =>
-    request<{ policies: AutomationPolicy[] }>(
-      `/rooms/${id(room)}/automation-policies`,
-      { signal },
-    ),
   savePolicy: (
     room: string,
     source: string,
     value: PolicyValues & { requestId: string; revision: number },
   ) =>
     request<{ policy: AutomationPolicy }>(
-      `/rooms/${id(room)}/automation-policies/${id(source)}`,
+      `${roomPoliciesPath(room)}/${id(source)}`,
       { method: 'PUT', json: value },
     ),
   activity: (

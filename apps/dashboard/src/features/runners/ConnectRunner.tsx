@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Button, Select } from '@cofy-x/camp-platinum';
 import { useRead } from '../../shared/reads/useRead';
-import { runnersApi, type Enrollment, type EnrollmentRecord } from './api';
+import {
+  runnersApi,
+  type Enrollment,
+  type EnrollmentRecord,
+  type RunnerInstallation,
+} from './api';
 import { runnerSetupCommand } from './presentation';
 
 function size(bytes?: number) {
@@ -20,17 +25,14 @@ export function ConnectRunner({
   const [platforms, setPlatforms] = useState<{ id: string; name: string }[]>(
     [],
   );
-  const [observedInstallation, setInstallation] = useState<Awaited<
-    ReturnType<typeof runnersApi.installation>
-  > | null>(null);
+  const [observedInstallation, setInstallation] =
+    useState<RunnerInstallation | null>(null);
   const [installationError, setInstallationError] = useState('');
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const installationRead = useRead<
-    Awaited<ReturnType<typeof runnersApi.installation>>
-  >(
+  const installationRead = useRead<RunnerInstallation>(
     `/runner-installation${platform && platform !== 'linux-amd64' ? `?platform=${encodeURIComponent(platform)}` : ''}`,
     { enabled: active },
   );

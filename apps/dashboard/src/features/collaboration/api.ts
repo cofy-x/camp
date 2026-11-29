@@ -112,12 +112,16 @@ export interface TaskRecoveryRun {
 
 const id = encodeURIComponent;
 
+export interface TaskSummary {
+  task: Task;
+  recoveryRun?: TaskRecoveryRun | null;
+}
+
+export function taskSummaryPath(taskId: string) {
+  return `/tasks/${id(taskId)}?view=summary`;
+}
+
 export const tasksApi = {
-  get: (taskId: string, signal?: AbortSignal) =>
-    request<{ task: Task; recoveryRun?: TaskRecoveryRun | null }>(
-      `/tasks/${id(taskId)}?view=summary`,
-      { signal },
-    ),
   create: (
     roomId: string,
     body: {

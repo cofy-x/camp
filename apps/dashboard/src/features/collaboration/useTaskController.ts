@@ -11,7 +11,13 @@ import {
 import { useTeam } from '../../team/TeamContext';
 import { useRead } from '../../shared/reads/useRead';
 import type { Agent } from '../workspace/api';
-import { tasksApi, type Task, type TaskRecoveryRun } from './api';
+import {
+  tasksApi,
+  taskSummaryPath,
+  type TaskSummary,
+  type Task,
+  type TaskRecoveryRun,
+} from './api';
 
 interface PendingAction {
   inputProtocol?: 1;
@@ -68,9 +74,7 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
   const [error, setError] = useState(
     savedRequest ? 'A previous action is awaiting confirmation.' : '',
   );
-  const taskRead = useRead<Awaited<ReturnType<typeof tasksApi.get>>>(
-    `/tasks/${encodeURIComponent(id)}?view=summary`,
-  );
+  const taskRead = useRead<TaskSummary>(taskSummaryPath(id));
   const loadError = taskRead.error;
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);

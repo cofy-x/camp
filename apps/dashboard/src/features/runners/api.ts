@@ -116,35 +116,32 @@ export interface SourceImport {
   updatedAt: string;
 }
 
+export interface RunnerInstallation {
+  target: string;
+  platforms: { id: string; name: string }[];
+  platform: string;
+  version?: string;
+  source?: 'github' | 'server';
+  available: boolean;
+  downloadUrl: string;
+  filename: string;
+  sha256?: string;
+  checksumUrl?: string;
+  bytes?: number;
+  runtime?: { bytes: number; unpackedBytes: number };
+  offline?: {
+    available: boolean;
+    filename: string;
+    downloadUrl: string;
+    checksumUrl: string;
+    sha256: string;
+    bytes: number;
+  };
+}
+
 const id = encodeURIComponent;
 
 export const runnersApi = {
-  installation: (signal?: AbortSignal, platform = 'linux-amd64') =>
-    request<{
-      target: string;
-      platforms: { id: string; name: string }[];
-      platform: string;
-      version?: string;
-      source?: 'github' | 'server';
-      available: boolean;
-      downloadUrl: string;
-      filename: string;
-      sha256?: string;
-      checksumUrl?: string;
-      bytes?: number;
-      runtime?: { bytes: number; unpackedBytes: number };
-      offline?: {
-        available: boolean;
-        filename: string;
-        downloadUrl: string;
-        checksumUrl: string;
-        sha256: string;
-        bytes: number;
-      };
-    }>(
-      `/runner-installation${platform === 'linux-amd64' ? '' : `?platform=${encodeURIComponent(platform)}`}`,
-      { signal },
-    ),
   saveDefault: (
     scope: 'personal' | 'team',
     runnerId: string,

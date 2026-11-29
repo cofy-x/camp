@@ -28,7 +28,7 @@ The [GitHub comment outbox](../apps/server/internal/storage/automation_deliverie
 
 ## Reads and live observations
 
-Use the account-scoped shared read store for accepted GET responses and in-flight deduplication. The path and query identify the read scope. A transient failure retains that scope's accepted content with a local retry; revoked access clears it. An old Room, file or page response cannot replace a newer navigation choice.
+Use the account-scoped shared read store for accepted GET responses and in-flight deduplication. The path and query identify the read scope. Use the feature's endpoint builder across subscribers and related writes when the same route is composed in multiple views. A transient failure retains that scope's accepted content with a local retry; revoked access clears it. An old Room, file or page response cannot replace a newer navigation choice.
 
 Complete a slow active read, then perform a needed follow-up when notifications arrive. Do not create a cancel/restart loop for each event. Suspend read subscriptions for shaded windows and hidden documents without discarding their mounted interaction state; revalidate on return. Optional apps load inside their existing window and recover a failed chunk locally.
 

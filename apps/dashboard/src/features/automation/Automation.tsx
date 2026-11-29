@@ -9,6 +9,8 @@ import { GitHubEvents } from '../github/GitHubEvents';
 import { GitHubSources } from '../github/GitHubSources';
 import { GitHubVerification } from '../github/GitHubSourceVerification';
 import {
+  roomPoliciesPath,
+  type RoomPolicies,
   sourceEventPath,
   type AutomationActivityItem,
   type AutomationPolicy,
@@ -516,10 +518,9 @@ export function Automation({
     });
   }
 
-  const policiesRead = useRead<{ policies: AutomationPolicy[] }>(
-    `/rooms/${encodeURIComponent(room.id)}/automation-policies`,
-    { enabled: settingsVisited },
-  );
+  const policiesRead = useRead<RoomPolicies>(roomPoliciesPath(room.id), {
+    enabled: settingsVisited,
+  });
   const ready = Boolean(policiesRead.data && sourcesRead.data);
   const error = policiesRead.error || sourcesRead.error;
   useEffect(() => {

@@ -35,10 +35,13 @@ Configuration owns private directory preparation, atomic JSON replacement and im
 
 Library acquires the durable human writer lease from storage and passes it explicitly when committing publication. The former scheduler callbacks had one production implementation and one lease-free test implementation. Removing the optional interface exposed contention to the tests. They now exercise exact receipt replay during contention, new writes returning `resource_busy`, retry after release and rejection of stale fences. The Go build, affected vet and focused race tests passed.
 
+### Scoped read adapters
+
+Room policies and collaboration summaries now use the same endpoint builders at each subscriber. The Runner installation read keeps its selected-platform key. Four unused request methods were removed after tracing value references, type references and service injection. The shared read store still controls fetching and invalidation. Regression cases assert encoded identities, policy invalidation and the exact Run reply request. All 257 Vitest tests and TypeScript passed.
+
 ## Remaining work
 
 - Check the deployed Runner import closure on both supported build targets. A successful Go build also checks Go package cycles, but permits dependencies contrary to the architectural contract.
-- Trace direct fetch adapters used only for return types. Verify scoped reads, caller identity and invalidation before removing any adapter.
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
 - Compare handwritten business queries in automation task subscriptions against their named query owners. Keep query ordering and transaction boundaries when migrating.
 - Inspect browser module cycles, feature-to-startup edges and links between the design package and Dashboard. Resolve actual violations before adding architecture checks.
