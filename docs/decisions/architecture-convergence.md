@@ -119,6 +119,10 @@ The source pin check covers the Go and Node tool-manager files, the direct Node 
 
 The installer pin and runtime sidecar each validate the same manifest bytes before decoding. The legacy standalone bundle and the inexpensive installed-status path retain their separate checks. A system-call trace of a real stage changed from two read opens to one for the installed manifest. Pin and sidecar error ordering, Linux and Mac roles, the installation barrier and ten focused race tests passed, including six verification passes over 10,004 declared files.
 
+### Run summary metadata
+
+Migration 47 creates a read-only SQLite view used by both the Room timeline and the single-Run summary. It changes no stored row. Handwritten older and malformed values, Unicode, nulls, integer and boolean fields produced identical JSON bytes before and after migration. Both generated queries kept their index lookups without a temporary sort. The new plan regression observes actual generated SQL. sqlc regeneration, migration, storage, collaboration, HTTP and remote Run cases passed under the race detector.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

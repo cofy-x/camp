@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -193,5 +194,55 @@ func TestRoomRunTimelineMalformedChecksAndOversizedPreviewStaySafe(t *testing.T)
 	summary, err := s.GetRunSummary(ctx, run.ID)
 	if err != nil || !reflect.DeepEqual(summary, item) {
 		t.Fatal("single summary lost the timeline's malformed-check or file-preview bounds", summary, err)
+	}
+}
+
+func TestRunSummaryReadsSeekByRoomOrID(t *testing.T) {
+	var queries []string
+	s := observedReadStore(t, func(query string) { queries = append(queries, query) })
+	room, err := s.SeedRoom(ctx, Resource{ID: "plan-files", Name: "Files", CurrentCommit: strings.Repeat("a", 40)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := sendRoom(t, s, room, "plan").Runs[0]
+	if _, err := s.GetRunSummary(ctx, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RoomRunTimeline(ctx, room.ID, "", 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, index string
+		args        []any
+	}{
+		{"GetRunSummary", "sqlite_autoindex_runs_1", []any{run.ID}},
+		{"RoomRunTimelinePage", "runs_room", []any{room.ID, "", "", run.CreatedAt, run.ID, 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			i := slices.IndexFunc(queries, func(query string) bool { return strings.HasPrefix(query, "-- name: "+tc.name+" ") })
+			if i < 0 {
+				t.Fatalf("query %s was not observed", tc.name)
+			}
+			rows, err := s.db.Query("EXPLAIN QUERY PLAN "+queries[i], tc.args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			var details []string
+			for rows.Next() {
+				var id, parent, unused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+					t.Fatal(err)
+				}
+				details = append(details, detail)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if len(details) == 0 || !strings.Contains(details[0], "USING INDEX "+tc.index+" ") || strings.Contains(strings.Join(details, "\n"), "TEMP B-TREE") {
+				t.Fatal("summary lost its indexed lookup", details)
+			}
+		})
 	}
 }

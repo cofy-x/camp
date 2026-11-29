@@ -14,7 +14,7 @@ This contract applies when adding UI reads, live events, histories, rendering or
 
 When replacing an ordinary-view read path, remove its superseded callers and refresh loops. Full or compatibility readers need an explicit remaining owner; normal navigation must not fetch both the old heavy record and its new projection.
 
-The compatibility Room Run list reads full snapshots in one batch and adds live queue explanations only for queued Runs. Dashboard conversation and history use their bounded projections.
+The compatibility Room Run list reads full snapshots in one batch and adds live queue explanations only for queued Runs. Dashboard conversation and history use their bounded projections. Room timeline and single-Run summary queries read the same metadata view and seek by the Room index or the Run primary key.
 
 Library lists Resources and their display provenance in one query. Its current scoped catalog controls the selected content and actions. When access changes, mounted forms retain their unsaved input and frozen revisions while the user retries the catalog. Private draft metadata starts after the Library list and resumes from its shared read scope when leaving the editor. Shared-version comparison reads the selected Resource directly.
 
