@@ -87,6 +87,10 @@ The Runner protocol owns the four allowed result outcomes shared by remote resul
 
 The stored task owns its finished predicate and its stopping-or-finished predicate. Command admission and parent accounting use the former. Subscription fan-out and reconciliation exclude cancelling tasks as well. Keeping these two predicates separate preserves in-flight cancellation. A nine-status fixture compares the Go classification with the open-task, reconciliation and event-routing SQL queries. The baseline and migrated focused race tests passed.
 
+### Test executable ownership
+
+The Linux test harness copies its own binary into a temporary directory for a separate test account. A restrictive umask made the copy inaccessible before the helper started. The fixture now writes the bytes privately and sets the required execute mode after the copy completes. The normal streaming case passed with umask 077. Sandbox execution policy and native qualification retain their existing owners.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
