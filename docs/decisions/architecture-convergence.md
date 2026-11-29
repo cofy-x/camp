@@ -151,6 +151,10 @@ Conversation, Run Activity and collaboration lists use one hook to show the last
 
 Three imports made the shared source layer depend on Team. Recorded-operation recovery needs the current actor and Team refresh. Private-draft comparison consumes the Team draft writer's contract. Both existing modules now live beside their owners. All nine feature callers use them there and no forwarding files remain. Their implementation bodies are unchanged. The graph guard failed before migration and now covers every shared source import, including type-only imports. The graph checks, TypeScript and 257 unit tests passed.
 
+### Authority across two page reads
+
+Inbox, Work history, the Review list and Review history now use the same typed selector while both their current and destination reads are active. A transient destination error retains the current page, including an authorized empty result. Denial on either read hides it. Only the individual navigation owner can commit the destination. Eight table cases, all 43 read-store tests and 15 targeted browser cases across three viewport sizes passed.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

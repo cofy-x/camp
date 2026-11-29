@@ -6,6 +6,7 @@ import {
   useReadStore,
   useReadVisibility,
 } from '../../shared/reads/useRead';
+import { selectVisiblePage } from '../../shared/reads/store';
 import type { Review, ReviewEventPage } from './api';
 
 const actionLabels: Record<string, string> = {
@@ -47,8 +48,7 @@ export function ReviewHistory({
     navigation ? path(navigation.cursor) : null,
     { enabled: active },
   );
-  const page =
-    read.accessDenied || pending.accessDenied ? undefined : read.data;
+  const { page } = selectVisiblePage(read, pending);
   const error = pending.error || read.error;
 
   useEffect(() => {

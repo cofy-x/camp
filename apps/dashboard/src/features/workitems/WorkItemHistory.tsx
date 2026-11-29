@@ -12,6 +12,7 @@ import {
   useReadStore,
   useReadVisibility,
 } from '../../shared/reads/useRead';
+import { selectVisiblePage } from '../../shared/reads/store';
 import type { WorkActivity, WorkItem } from './api';
 
 type Histories = Pick<
@@ -63,8 +64,7 @@ export function WorkItemHistory<K extends Kind>({
     navigation ? query(navigation.cursor) : null,
     { enabled: active },
   );
-  const accessDenied = read.accessDenied || pending.accessDenied;
-  const page = accessDenied ? undefined : read.data;
+  const { page, accessDenied } = selectVisiblePage(read, pending);
   const error = navigationError || pending.error || read.error;
   const refreshed = useRef(refreshKey);
 

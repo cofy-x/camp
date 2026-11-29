@@ -9,6 +9,18 @@ export interface ReadSnapshot<T> {
   accessDenied?: boolean;
 }
 
+// Keep the current page visible until navigation commits. Denial at either
+// cursor applies to the rows and paging controls for this collection.
+export function selectVisiblePage<T>(
+  current: ReadSnapshot<T>,
+  destination: ReadSnapshot<T>,
+) {
+  const accessDenied = Boolean(
+    current.accessDenied || destination.accessDenied,
+  );
+  return { page: accessDenied ? undefined : current.data, accessDenied };
+}
+
 type Entry = {
   path: string;
   snapshot: ReadSnapshot<unknown>;

@@ -1,9 +1,54 @@
 import { describe, expect, it } from 'vitest';
 import { APIError } from '../api/http';
-import { ReadStore } from './store';
+import { ReadStore, selectVisiblePage, type ReadSnapshot } from './store';
 import { affectedRead, type WorkspaceEvent } from './invalidation';
 import { roomPoliciesPath } from '../../features/automation/api';
 import { taskSummaryPath } from '../../features/collaboration/api';
+
+describe('selectVisiblePage', () => {
+  type Page = { items: string[] };
+  const cold: ReadSnapshot<Page> = {
+    data: undefined,
+    error: '',
+    loading: true,
+    refreshing: false,
+  };
+  const current = { ...cold, data: { items: ['current'] }, loading: false };
+  const empty = { ...current, data: { items: [] } };
+  const destination = { ...current, data: { items: ['other page'] } };
+  const denied = {
+    ...cold,
+    accessDenied: true,
+    error: 'Forbidden',
+    loading: false,
+  };
+  it.each([
+    ['cold current', cold, destination, undefined, false],
+    ['empty current', empty, cold, empty.data, false],
+    ['loading destination', current, cold, current.data, false],
+    [
+      'transient destination failure',
+      current,
+      { ...cold, error: 'Unavailable', loading: false },
+      current.data,
+      false,
+    ],
+    ['destination awaiting commit', current, destination, current.data, false],
+    ['current denied', denied, destination, undefined, true],
+    ['destination denied', current, denied, undefined, true],
+    [
+      'retry after denial',
+      current,
+      { ...denied, error: '', refreshing: true },
+      undefined,
+      true,
+    ],
+  ] as const)('%s', (_case, read, pending, expected, accessDenied) => {
+    const visible = selectVisiblePage(read, pending);
+    expect(visible.page).toBe(expected);
+    expect(visible.accessDenied).toBe(accessDenied);
+  });
+});
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const event = (
