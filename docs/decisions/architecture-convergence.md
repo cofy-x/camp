@@ -135,6 +135,10 @@ Workspace selection, tool grants and source aliases use one private update path.
 
 A denied review detail hid neither its previously inspected document nor its decision controls at the three tested viewport sizes. The view now requires a current scoped read, resets the accepted baseline on denial and guards asynchronous decision and navigation completions. The original decision writer stays mounted and the next allowed read re-establishes the baseline. The review regression preserves the unfinished comment with both private persistence paths unavailable, retains the authorized content during a transient error, then hides it after denial until retry succeeds. All three sizes and the adjacent Chromium review flows passed.
 
+### Review list and decision history
+
+Both pagers used their accepted rows while an earlier-page read was pending. A 403 on that read left 20 rows visible on the original revision at desktop, narrow and short sizes. Each pager now checks both read scopes. A 503 before denial retains the page, a 503 after denial keeps the page hidden, and an authorized retry shows the correct older row. All 27 review-history browser cases passed across the three sizes, including focus, scroll and return navigation.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

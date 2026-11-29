@@ -47,7 +47,8 @@ export function ReviewHistory({
     navigation ? path(navigation.cursor) : null,
     { enabled: active },
   );
-  const page = read.data;
+  const page =
+    read.accessDenied || pending.accessDenied ? undefined : read.data;
   const error = pending.error || read.error;
 
   useEffect(() => {
@@ -110,7 +111,7 @@ export function ReviewHistory({
         </p>
       )}
       {(!page || navigation) && !error && <p role="status">Loading history…</p>}
-      {(position.previous.length > 0 || page?.nextCursor) && (
+      {page && (position.previous.length > 0 || page.nextCursor) && (
         <nav
           className="camp-review-history-navigation"
           aria-label="Review history pages"

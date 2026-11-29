@@ -497,3 +497,81 @@ test('short review windows keep return and paging controls reachable while readi
     list.getByRole('button', { name: 'Newer', exact: true }),
   ).toBeInViewport();
 });
+
+for (const kind of ['review list', 'decision history'] as const) {
+  test(`a denied earlier ${kind} page clears previous rows through retry`, async ({
+    page,
+  }, info) => {
+    const isList = kind === 'review list';
+    const room = await fixture(page, isList ? 21 : 1);
+    if (!isList) {
+      const response = await page.request.get(`/api/reviews?roomId=${room.id}`);
+      let review = (await response.json()).reviews[0];
+      for (let i = 0; i < 10; i++) {
+        for (const action of ['request_changes', 'resubmit']) {
+          const response = await mutate(
+            page,
+            `/reviews/${review.id}/actions?view=summary`,
+            {
+              requestId: randomUUID(),
+              revision: review.revision,
+              action,
+              ...(action === 'request_changes'
+                ? { comment: `Review note ${i + 1}` }
+                : { commit: review.submittedCommit }),
+            },
+          );
+          expect(response.ok()).toBe(true);
+          review = (await response.json()).review;
+        }
+      }
+    }
+    await openRoomMore(page, 'File reviews…');
+    const list = history(page);
+    if (!isList) {
+      await list.getByRole('button', { name: /Plan review 01/ }).click();
+      await workspace(page).locator('.camp-review-history > summary').click();
+    }
+    const panel = isList
+      ? list
+      : page.getByRole('region', { name: 'Review history records' });
+    const rows = panel.locator('li');
+    await expect(rows).toHaveCount(20);
+    const first = await rows.first().innerText();
+    const route = isList ? '**/api/reviews?*' : '**/api/reviews/*/events?*';
+    let status = 503;
+    await page.route(route, (request) => {
+      if (!new URL(request.request().url()).searchParams.get('cursor'))
+        return request.fallback();
+      return request.fulfill({
+        status,
+        json: { error: `History read ${status}` },
+      });
+    });
+    await panel.getByRole('button', { name: 'Earlier', exact: true }).click();
+    const retry = panel.getByRole('button', {
+      name: isList ? 'Retry reviews' : 'Retry History',
+    });
+    await expect(panel.getByRole('alert')).toContainText('History read 503');
+    await expect(rows).toHaveCount(20);
+    await expect(rows.first()).toHaveText(first, { useInnerText: true });
+
+    status = 403;
+    await retry.click();
+    await expect(panel.getByRole('alert')).toContainText('History read 403');
+    await expect(rows).toHaveCount(0);
+    await panel.screenshot({ path: info.outputPath('review-page-denied.png') });
+
+    status = 503;
+    await retry.click();
+    await expect(panel.getByRole('alert')).toContainText('History read 503');
+    await expect(rows).toHaveCount(0);
+    await page.unroute(route);
+    await retry.click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText(
+      isList ? 'Plan review 01' : 'Requested review',
+    );
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+  });
+}

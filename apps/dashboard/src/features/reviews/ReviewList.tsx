@@ -66,7 +66,8 @@ function ScopedReviewList({
     navigation ? query(navigation.cursor) : null,
     { enabled: active },
   );
-  const page = read.data;
+  const page =
+    read.accessDenied || pending.accessDenied ? undefined : read.data;
   const error = navigationError || pending.error || read.error;
 
   useEffect(() => {
@@ -163,7 +164,7 @@ function ScopedReviewList({
     setNavigationError('');
     setNavigation({ ...next, control });
   };
-  const pages = Boolean(position.previous.length || page?.nextCursor);
+  const pages = Boolean(page && (position.previous.length || page.nextCursor));
   return (
     <section
       ref={section}
