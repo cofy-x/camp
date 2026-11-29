@@ -1,0 +1,34 @@
+# Architecture convergence
+
+## Scope and progress
+
+The audit starts at `fc550a3`. The [architecture](../architecture.md#package-boundaries) maps package responsibilities and the [lifecycle map](../lifecycles.md) identifies the authority for each transition. This log records migration decisions, their evidence and the remaining audit work.
+
+| Area | Evidence to inspect | Initial finding |
+| --- | --- | --- |
+| Desktop components and styling | [Platinum](../../packages/platinum/src), [design ownership](../design.md#sources-of-truth), [Dashboard features](../../apps/dashboard/src/features) | Platinum supplies the window system and shared controls. Feature views and scoped styles own application-specific interactions. Check imports at the public package boundary. |
+| Browser data and state | [Read store](../../apps/dashboard/src/shared/reads), [desktop providers](../../apps/dashboard/src/app), [browser lifecycles](../lifecycles.md#account-and-browser-state) | Reads have scoped identities and accepted snapshots. Some feature adapters also expose unused direct fetches for these paths. |
+| API and error handling | [Wire contract](../api.md), [shared HTTP](../../apps/dashboard/src/shared/api/http.ts), [HTTP responses](../../apps/server/internal/httpapi/response.go) | JSON encoding is repeated across feature adapters. The layout writer measures already-encoded bytes for keepalive. Multipart upload, event streams and binary downloads have distinct browser contracts. |
+| Domain, permissions and storage | [Admission](../architecture.md#event-admission-and-orchestration), [storage](../../apps/server/internal/storage), [review and delivery](../architecture.md#human-review-and-delivery) | Storage rechecks current permissions and revisions inside transactions. Ten page shapes independently encode continuation positions. Some readers require a canonical token spelling, others compare decoded JSON or accept older forms. |
+| Runner and file contracts | [Native execution](../native-runner.md), [resource manager](../../apps/server/internal/resources), [Runner protocol](../../apps/server/internal/runnerprotocol) | The native executor transitively imports team storage through resource upload errors and Run file summaries. The daemon also legitimately imports SQLite for its own journal. |
+| Configuration and credentials | [Configuration](../../apps/server/internal/configuration), [source bootstrap](../dsh.md#configuration-and-budgets) | Three credential managers repeat directory preparation and immutable private file handling. Their validation and persisted JSON fields differ. |
+| Logging and recovery | [Service logs](../../apps/server/internal/servicelog), [execution and process state](../lifecycles.md#execution-and-process-state), [diagnostics](../../apps/server/internal/configuration/diagnostics.go) | Rotating service logs, durable Runner events and model diagnostics have different retention, failure and replay contracts. |
+| Build, test and distribution | [Contribution checks](../../CONTRIBUTING.md#checks), [release ownership](../releasing.md), [change policy](../../scripts/change-policy.mjs) | Go, Node and pnpm are pinned. Source, browser, host-native and package checks exercise different inputs. |
+
+## Dependency inventory
+
+For the active Go target, `go list -f '{{.ImportPath}} {{join .Imports " "}}' ./...` prints all production packages and direct imports. Use `GOOS=darwin GOARCH=arm64` for Mac-only edges. The CLI composes Server and Runner commands. Server composes HTTP, event processing, scheduling and storage. The outbound daemon composes journal, protocol and native execution. Git bytes and SQLite publication pointers have independent commit points. The launcher and release tools use separate entry points. The [execution diagram](../architecture.md) includes process and network edges outside the Go graph.
+
+The Dashboard entry point composes the app registry, team/session and feature modules. The browser uses Platinum through its [workspace exports](../../packages/platinum/package.json). The [performance contract](../performance.md#source-and-regression-map) identifies scoped read and invalidation owners. The [workspace manifest](../../pnpm-workspace.yaml), Go package lists and runtime tool manifests describe build dependencies independently of process and state ownership.
+
+## Decisions and verification
+
+## Remaining work
+
+- Check the deployed Runner import closure on both supported build targets. A successful Go build also checks Go package cycles, but permits dependencies contrary to the architectural contract.
+- Trace direct fetch adapters used only for return types. Verify scoped reads, caller identity and invalidation before removing any adapter.
+- Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.
+- Inspect Library publication's writer callback, production lease acquisition and compatibility paths used by fixtures. Keep duplicate request replay, fencing and resource contention observable.
+- Compare handwritten business queries in automation task subscriptions against their named query owners. Keep query ordering and transaction boundaries when migrating.
+- Inspect browser module cycles, feature-to-startup edges and links between the design package and Dashboard. Resolve actual violations before adding architecture checks.
+- Review toolchain pins in independently installed runtime packages against their consumers. Distinguish release pins and generated lockfiles from source-build defaults.
