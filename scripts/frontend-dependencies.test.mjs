@@ -5,6 +5,19 @@ import { frontendDependencies } from './frontend-dependencies.mjs';
 const graph = frontendDependencies();
 const dashboard = 'apps/dashboard/src/';
 
+test('the runtime owner map preserves lazy views and excludes type-only edges', () => {
+  const source = frontendDependencies({ owners: true });
+  const runtime = frontendDependencies({ owners: true, runtime: true });
+  assert.ok(!runtime.get('team').includes('features/workspace'));
+  // The registry's development gallery has only a literal lazy import.
+  assert.ok(runtime.get('app').includes('features/gallery'));
+  for (const [owner, imports] of runtime) {
+    assert.ok(!imports.includes(owner));
+    for (const imported of imports)
+      assert.ok(source.get(owner).includes(imported));
+  }
+});
+
 test('the production browser source graph has no import cycles', () => {
   const visited = new Set();
   const active = new Set();

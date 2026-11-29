@@ -211,6 +211,10 @@ The source profile accepts structured command arguments. Its Library browser che
 
 The account read provider owns document visibility and page restoration. Team owns SSE events, reconnect and its disconnection fallback. Workspace previously invalidated the whole account a second time after a persisted page restore. On a real Server with the notification stream closed, restoring a hidden page now makes one Room catalog GET and one members GET, down from two of each. Hidden pages stayed quiet. Visible signals, including an already-active persisted restore, recovered the latest Room name. Twenty targeted cases passed across Chromium, touch Chromium, Firefox and WebKit, together with the 43 read-store tests.
 
+### Reproducible browser owner graph
+
+The existing graph command accepts `--owners` to group file imports by feature or layer and `--runtime` to inspect imports retained in emitted JavaScript before bundling. This includes conditional and lazy loaders. An independent file-by-file comparison confirmed the default graph was unchanged and that grouping either file graph yielded exactly its reported owner edges. The pre-migration snapshot had 195 TypeScript files with 790 distinct source edges and 659 emitted edges. The 22 owners had 101 and 94 edges respectively. The file graph was acyclic. The emitted graph grouped by directory has mutual reachability among Automation, Collaboration, GitHub, Memory, Runners, Work and Workspace. These groups compose each other's views and consume domain APIs. The file-level cycle check remains in force.
+
 ## Ownership decisions retained after review
 
 | Boundary | Decision and evidence |
