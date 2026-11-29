@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Select } from '@cofy-x/camp-platinum';
+import projectRuntime from '../../../../../tools/project-runtime/package.json';
 import type { Environment, Resource } from '../workspace/api';
 import { workspaceApi } from '../workspace/api';
 import { APIError } from '../../shared/api/http';
@@ -18,6 +19,8 @@ import {
   type EditableCheck,
 } from './environmentCheckCommands';
 import './ResourceEnvironment.css';
+
+const projectPackageManager = `pnpm@${projectRuntime.dependencies.pnpm}`;
 
 type EnvironmentKind = NonNullable<Environment['kind']>;
 
@@ -82,7 +85,10 @@ export function EnvironmentEditor({
           kind,
           checks: configuredChecks(draft.checks[kind]),
           ...(kind === 'node'
-            ? { nodeVersion: '24.16.0', packageManager: manager }
+            ? {
+                nodeVersion: projectRuntime.engines.node,
+                packageManager: manager,
+              }
             : {}),
         };
   const unsaved = !sameEnvironment(draftEnvironment, currentEnvironment);
@@ -298,7 +304,9 @@ export function EnvironmentEditor({
                 >
                   <option value="none">None</option>
                   <option value="command">Commands</option>
-                  <option value="node">Node 24.16.0</option>
+                  <option value="node">
+                    Node {projectRuntime.engines.node}
+                  </option>
                 </Select>
                 {kind === 'node' && (
                   <Select
@@ -310,7 +318,9 @@ export function EnvironmentEditor({
                     }
                   >
                     <option value="node">No dependency installation</option>
-                    <option value="pnpm@12.11.2">pnpm 12.11.2</option>
+                    <option value={projectPackageManager}>
+                      pnpm {projectRuntime.dependencies.pnpm}
+                    </option>
                   </Select>
                 )}
               </div>
@@ -319,7 +329,7 @@ export function EnvironmentEditor({
                   key={kind}
                   checks={draft.checks[kind]}
                   kind={kind}
-                  manager={manager}
+                  usesPnpm={manager === projectPackageManager}
                   onChange={(checks) =>
                     changeDraft({ checks: { ...draft.checks, [kind]: checks } })
                   }

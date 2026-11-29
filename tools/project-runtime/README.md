@@ -1,6 +1,6 @@
 # Project package manager
 
-This independent installation pins the pnpm executable for prepared Node projects. The [manifest](package.json) and lockfile own the version; use the [repository toolchain](../../CONTRIBUTING.md#development) and run from Camp root:
+The Dashboard editor and Runner packager read the supported Node and pnpm versions from this installation's manifest. The repository pin check verifies the matching Go constants used by the standalone Server and Runner. The [manifest](package.json) and lockfile own the version; use the [repository toolchain](../../CONTRIBUTING.md#development) and run from Camp root:
 
 ```sh
 make install-project-runtime

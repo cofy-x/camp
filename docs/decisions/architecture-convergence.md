@@ -95,6 +95,10 @@ The Linux test harness copies its own binary into a temporary directory for a se
 
 The project-runtime manifest owns the Node and pnpm pair used by the project toolchain. Packaging reads the manifest, and the repository pin check verifies the Go constants against it. This keeps validation and cache keys usable in a standalone Go binary. DSH's Node remains independently pinned. Project environment race tests, vet, formatter and 20 documentation/release tests passed. Historical values and diagnostic text are preserved.
 
+### Project environment editor
+
+The editor reads the project manifest for both displayed and submitted versions. Command controls receive the resolved package-script capability. The Docker Dashboard stage copies the same manifest. Fifteen focused unit tests passed. The Node editor passed before and after at desktop, touch and short sizes. An expanded run passed 23 of 24 cases. The long Commands form reproduced the same offscreen Save assertion before this change at 900 × 480. Scrolling the short single pane to Save preserved every literal argument on readback.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

@@ -7,6 +7,7 @@ COPY packages/platinum/package.json packages/platinum/package.json
 RUN npx --yes pnpm@12.11.2 install --frozen-lockfile --ignore-scripts
 COPY apps/dashboard apps/dashboard
 COPY packages/platinum packages/platinum
+COPY tools/project-runtime/package.json tools/project-runtime/package.json
 COPY tsconfig.json ./
 RUN npx --yes pnpm@12.11.2 --filter ./apps/dashboard build
 
