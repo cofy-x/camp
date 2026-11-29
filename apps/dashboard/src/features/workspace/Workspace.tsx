@@ -163,7 +163,19 @@ export function Workspace({ window, desktop }: AppWindowProps) {
   const focused =
     visible && desktop.activeWindowId === window.id && !window.shaded;
 
-  const workspace = useWorkspace();
+  const resetRemovedRoom = useCallback(() => {
+    navigationRequest.current++;
+    setPanel('chat');
+    setMemoryMessage(undefined);
+    setManagementSource(undefined);
+    setManagementView('settings');
+    setSourceId('');
+    setActionError('');
+  }, [setPanel]);
+  const workspace = useWorkspace(resetRemovedRoom);
+  useLayoutEffect(() => {
+    if (workspace.roomsDenied) navigationRequest.current++;
+  }, [workspace.roomsDenied]);
   const roomName = useRoomNameOperation(user.id, workspace.refresh);
   const canCloseRoomName = !roomName.busy && !roomName.edit;
   const { room, rooms, roomId, threadId, members, agents, runs } = workspace;
@@ -173,11 +185,11 @@ export function Workspace({ window, desktop }: AppWindowProps) {
   );
   const collaborations = useTasks(
     roomId,
-    !workspace.roomsDenied && panel === 'tasks' && !taskId && !inspect,
+    workspace.roomReadsEnabled && panel === 'tasks' && !taskId && !inspect,
   );
   const attention = useTasks(
     roomId,
-    !workspace.roomsDenied && panel === 'chat' && !inspect,
+    workspace.roomReadsEnabled && panel === 'chat' && !inspect,
     true,
   );
   useEffect(
@@ -230,7 +242,12 @@ export function Workspace({ window, desktop }: AppWindowProps) {
   ]);
   useEffect(() => {
     const intent = team.navigation;
-    if (!intent || handledNavigation.current === intent.revision) return;
+    if (
+      workspace.roomsDenied ||
+      !intent ||
+      handledNavigation.current === intent.revision
+    )
+      return;
     handledNavigation.current = intent.revision;
     const request = ++navigationRequest.current;
     const teamRequest = team.getNavigationRevision();
@@ -1089,12 +1106,13 @@ export function Workspace({ window, desktop }: AppWindowProps) {
                   members={members}
                   threadId={threadId}
                   onClose={() => move(() => setPanel('tasks'))}
-                  onStarted={(task) =>
+                  onStarted={(task) => {
+                    if (roomOverlays.signal.aborted) return;
                     move(() => {
                       setTaskId(task.id);
                       setPanel('tasks');
-                    })
-                  }
+                    });
+                  }}
                 />
               ) : panel === 'agents' ? (
                 <AgentsPanel

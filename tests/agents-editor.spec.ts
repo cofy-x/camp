@@ -295,7 +295,7 @@ for (const [view, catalog] of [
         room.name,
       );
       await expect(
-        win.getByRole('button', { name: 'New Agent…', exact: true }),
+        win.getByRole('form', { name: 'Room composer', exact: true }),
       ).toBeVisible();
     }
   });

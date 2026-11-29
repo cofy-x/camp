@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useTeam } from '../../team/TeamContext';
 import { useRead, useReadPage } from '../../shared/reads/useRead';
 import type {
@@ -26,21 +26,25 @@ export interface ConversationTask {
   status: string;
 }
 
-export function useWorkspace() {
+export function useWorkspace(onCatalogFallback: () => void) {
   const [roomId, setRoomId] = useState(() => readStored('room'));
   const [threadId, setThreadId] = useState(() => readStored('thread'));
   const { connection, refresh } = useTeam();
-  const pendingCatalog = useRef('');
+  const [pendingCatalog, setPendingCatalog] = useState('');
   const roomsRead = useRead<{ rooms: Room[] }>('/rooms');
   const agentsRead = useRead<{ agents: Agent[] }>('/agents');
   const resourcesRead = useRead<{ resources: Resource[] }>('/resources');
   const statusRead = useRead<WorkspaceStatus>('/workspace/status');
   const roomsDenied = Boolean(roomsRead.accessDenied);
+  const rooms = roomsRead.data?.rooms ?? [];
+  const room = rooms.find((item) => item.id === roomId);
+  const roomReadsEnabled =
+    !roomsDenied &&
+    (!roomsRead.data || Boolean(room) || pendingCatalog === roomId);
   const membersRead = useRead<{ members: Agent[] }>(
     roomId ? `/rooms/${encodeURIComponent(roomId)}/members` : null,
-    { enabled: !roomsDenied },
+    { enabled: roomReadsEnabled },
   );
-  const rooms = roomsRead.data?.rooms ?? [];
   const resources = resourcesRead.data?.resources ?? [];
   const historyKey = `${roomId}:${threadId}`;
   const [positions, setPositions] = useState<Record<string, string>>({});
@@ -49,7 +53,7 @@ export function useWorkspace() {
     ? `/rooms/${encodeURIComponent(roomId)}/messages?${new URLSearchParams({ view: 'window', threadRootId: threadId })}${position ? `&${position}` : ''}`
     : null;
   const messagesRead = useReadPage<MessageWindow>(path, historyKey, {
-    enabled: !roomsDenied,
+    enabled: roomReadsEnabled,
   });
   const displayed = messagesRead.displayed;
   const page = displayed?.data;
@@ -62,7 +66,7 @@ export function useWorkspace() {
     roomId && messageIds
       ? `/rooms/${encodeURIComponent(roomId)}/runs?${new URLSearchParams({ view: 'conversation', messageIds })}`
       : null,
-    { enabled: !roomsDenied },
+    { enabled: roomReadsEnabled },
   );
   const runs = activityRead.data?.items ?? [];
 
@@ -90,20 +94,22 @@ export function useWorkspace() {
       );
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const page = roomsRead.data;
     if (!page) return;
     if (page.rooms.some((room) => room.id === roomId)) {
-      pendingCatalog.current = '';
+      setPendingCatalog('');
       return;
     }
-    if (roomId && pendingCatalog.current === roomId) return;
+    if (roomId && pendingCatalog === roomId) return;
     const selected = page.rooms[0]?.id ?? '';
+    // Discard Room-specific views in the same update that selects the fallback.
+    if (roomId) onCatalogFallback();
     setRoomId(selected);
     setThreadId('');
     writeStored('room', selected);
     writeStored('thread', '');
-  }, [roomsRead.data, roomId]);
+  }, [roomsRead.data, roomId, pendingCatalog, onCatalogFallback]);
 
   function selectConversation(nextRoom: string, nextThread = '', around = '') {
     if (around)
@@ -112,9 +118,9 @@ export function useWorkspace() {
         `${nextRoom}:${nextThread}`,
       );
     if (nextRoom === roomId && nextThread === threadId) return;
-    pendingCatalog.current = rooms.some((room) => room.id === nextRoom)
-      ? ''
-      : nextRoom;
+    setPendingCatalog(
+      rooms.some((room) => room.id === nextRoom) ? '' : nextRoom,
+    );
     setRoomId(nextRoom);
     setThreadId(nextThread);
     writeStored('room', nextRoom);
@@ -129,10 +135,10 @@ export function useWorkspace() {
     selectConversation(roomId, next);
   }
 
-  const room = rooms.find((item) => item.id === roomId);
   return {
     rooms,
     roomsDenied,
+    roomReadsEnabled,
     agents: agentsRead.data?.agents ?? [],
     agentsDenied: Boolean(agentsRead.accessDenied),
     resources,
