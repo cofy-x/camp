@@ -1937,7 +1937,7 @@ test('cancelling an unconfirmed operation preserves its draft and fences a late 
   expect(errors.errors).toEqual([]);
 });
 
-test('credential edits retain their policy baseline until the newer policy is reviewed', async ({
+test('credential edits retain their policy baseline across Room catalog denial until the newer policy is reviewed', async ({
   page,
   browserName,
 }) => {
@@ -1988,10 +1988,32 @@ test('credential edits retain their policy baseline until the newer policy is re
     .getByText('Comment credential · Not configured', { exact: true })
     .click();
   const token = 'camp-synthetic-reviewed-comment-token-only';
+  let submittedRevision = 0;
+  await page.route(
+    `**/api/github-sources/${source.id}/comment-credential`,
+    (route) => {
+      submittedRevision = (
+        route.request().postDataJSON() as { revision: number }
+      ).revision;
+      return route.fallback();
+    },
+  );
   await panel(page).getByLabel('GitHub account ID', { exact: true }).fill('7');
   await panel(page)
     .getByLabel('GitHub comment token', { exact: true })
     .fill(token);
+  const denied = 'The Room catalog is unavailable.';
+  await page.route('**/api/rooms', (route) =>
+    route.fulfill({ status: 403, json: { error: denied } }),
+  );
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event('visibilitychange')),
+  );
+  const alert = workspace(page).getByRole('alert').filter({ hasText: denied });
+  await expect(alert).toBeVisible();
+  await expect(workspace(page).locator('.automation-credential')).toHaveCount(
+    0,
+  );
   expect(
     (
       await mutate(
@@ -2007,6 +2029,11 @@ test('credential edits retain their policy baseline until the newer policy is re
       )
     ).ok(),
   ).toBe(true);
+  await page.unroute('**/api/rooms');
+  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(
+    panel(page).getByLabel('GitHub account ID', { exact: true }),
+  ).toHaveValue('7');
   await panel(page).getByRole('button', { name: 'Refresh Policies' }).click();
   await expect(
     panel(page).getByText(
@@ -2019,16 +2046,6 @@ test('credential edits retain their policy baseline until the newer policy is re
   await expect(
     panel(page).getByRole('button', { name: 'Save Comment Credential' }),
   ).toBeDisabled();
-  let submittedRevision = 0;
-  await page.route(
-    `**/api/github-sources/${source.id}/comment-credential`,
-    (route) => {
-      submittedRevision = (
-        route.request().postDataJSON() as { revision: number }
-      ).revision;
-      return route.fallback();
-    },
-  );
   await panel(page).getByRole('button', { name: 'Use Current Policy' }).click();
   expect(submittedRevision).toBe(0);
   await panel(page)
