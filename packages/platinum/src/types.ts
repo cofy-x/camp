@@ -73,7 +73,7 @@ export interface MenuGroup {
 export interface DialogOptions {
   title: string;
   message?: ReactNode;
-  input?: { label: string; value?: string };
+  input?: { label: string; value?: string; onChange?: (value: string) => void };
   buttons?: {
     label: string;
     value: string;

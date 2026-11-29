@@ -458,7 +458,11 @@ export function DialogOverlay({
               <Field
                 label={options.input.label}
                 value={value}
-                onChange={(event) => setValue(event.target.value)}
+                onChange={(event) => {
+                  const next = event.currentTarget.value;
+                  setValue(next);
+                  options.input?.onChange?.(next);
+                }}
               />
             )}
           </div>
