@@ -197,12 +197,19 @@ test('a short Agent editor scrolls its fields above the save footer', async ({
   await expect(editor).toHaveCount(0);
 });
 
-for (const view of ['application', 'room'] as const)
-  test(`the ${view} Agent editor retains unsaved instructions while its catalog is revoked`, async ({
+for (const [view, catalog] of [
+  ['application', 'agents'],
+  ['room', 'agents'],
+  ['room', 'rooms'],
+] as const)
+  test(`the ${view} Agent editor retains unsaved instructions while the ${catalog} catalog is revoked`, async ({
     page,
   }, info) => {
     await signIn(page);
-    await createRoom(page, `Denied agents ${randomUUID().slice(0, 8)}`);
+    const room = await createRoom(
+      page,
+      `Denied agents ${randomUUID().slice(0, 8)}`,
+    );
     const agent = await createAgent(page, 'Selected Agent');
     let win = workspace(page);
     if (view === 'room') {
@@ -231,22 +238,64 @@ for (const view of ['application', 'room'] as const)
     await expect(instructions).toHaveValue('Review the requested file.');
     const draft = 'An unsubmitted change to the Agent responsibilities.';
     await instructions.fill(draft);
-    await page.route('**/api/agents', (route) =>
+    if (catalog === 'rooms') {
+      const access = win.getByRole('combobox', { name: 'File access' });
+      await access.scrollIntoViewIfNeeded();
+      await access.click();
+      await expect(page.getByRole('listbox')).toBeVisible();
+    }
+    const routePattern = `**/api/${catalog}`;
+    const error = `The ${catalog} catalog is unavailable.`;
+    await page.route(routePattern, (route) =>
       route.fulfill({
         status: 403,
-        json: { error: 'The Agent catalog is unavailable.' },
+        json: { error },
       }),
     );
-    await createAgent(page, 'Independent Agent');
-    const alert = win
-      .getByRole('alert')
-      .filter({ hasText: 'The Agent catalog is unavailable.' });
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange')),
+    );
+    const alert = win.getByRole('alert').filter({ hasText: error });
     await expect(alert).toBeVisible();
     await win.screenshot({ path: info.outputPath('denied-agent-editor.png') });
     await expect(instructions).toHaveCount(0);
     if (view === 'application')
       await expect(win.locator('.p9-window-title')).toHaveText('Agents');
-    await page.unroute('**/api/agents');
+    if (catalog === 'rooms') {
+      await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expect(win.locator('.workspace-agent-editor')).toHaveCount(0);
+      await expect(win.locator('.p9-window-title')).toHaveText('Workspace');
+      await win
+        .getByRole('button', { name: 'Close Workspace', exact: true })
+        .click();
+      await expect(alert).toBeVisible();
+    }
+    await page.unroute(routePattern);
     await alert.getByRole('button', { name: /Retry/ }).click();
     await expect(instructions).toHaveValue(draft);
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    if (catalog === 'rooms') {
+      await page.route(routePattern, async (route) => {
+        const response = await route.fetch();
+        const result = await response.json();
+        await route.fulfill({
+          response,
+          json: {
+            rooms: result.rooms.filter(
+              (entry: { id: string }) => entry.id !== room.id,
+            ),
+          },
+        });
+      });
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event('visibilitychange')),
+      );
+      await expect(instructions).toHaveCount(0);
+      await expect(win.locator('.p9-window-title')).not.toContainText(
+        room.name,
+      );
+      await expect(
+        win.getByRole('button', { name: 'New Agent…', exact: true }),
+      ).toBeVisible();
+    }
   });

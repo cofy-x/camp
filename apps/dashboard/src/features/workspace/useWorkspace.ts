@@ -35,8 +35,10 @@ export function useWorkspace() {
   const agentsRead = useRead<{ agents: Agent[] }>('/agents');
   const resourcesRead = useRead<{ resources: Resource[] }>('/resources');
   const statusRead = useRead<WorkspaceStatus>('/workspace/status');
+  const roomsDenied = Boolean(roomsRead.accessDenied);
   const membersRead = useRead<{ members: Agent[] }>(
     roomId ? `/rooms/${encodeURIComponent(roomId)}/members` : null,
+    { enabled: !roomsDenied },
   );
   const rooms = roomsRead.data?.rooms ?? [];
   const resources = resourcesRead.data?.resources ?? [];
@@ -46,7 +48,9 @@ export function useWorkspace() {
   const path = roomId
     ? `/rooms/${encodeURIComponent(roomId)}/messages?${new URLSearchParams({ view: 'window', threadRootId: threadId })}${position ? `&${position}` : ''}`
     : null;
-  const messagesRead = useReadPage<MessageWindow>(path, historyKey);
+  const messagesRead = useReadPage<MessageWindow>(path, historyKey, {
+    enabled: !roomsDenied,
+  });
   const displayed = messagesRead.displayed;
   const page = displayed?.data;
   const messages = page?.messages ?? [];
@@ -58,6 +62,7 @@ export function useWorkspace() {
     roomId && messageIds
       ? `/rooms/${encodeURIComponent(roomId)}/runs?${new URLSearchParams({ view: 'conversation', messageIds })}`
       : null,
+    { enabled: !roomsDenied },
   );
   const runs = activityRead.data?.items ?? [];
 
@@ -127,6 +132,7 @@ export function useWorkspace() {
   const room = rooms.find((item) => item.id === roomId);
   return {
     rooms,
+    roomsDenied,
     agents: agentsRead.data?.agents ?? [],
     agentsDenied: Boolean(agentsRead.accessDenied),
     resources,

@@ -1,8 +1,21 @@
 import { useWorkspaceView } from './useWorkspaceView';
-import { useEffect, useRef, useState } from 'react';
-import { Button, PixelIcon, Select, StatusBar } from '@cofy-x/camp-platinum';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Button,
+  PixelIcon,
+  Select,
+  StatusBar,
+  WindowVisibilityScope,
+} from '@cofy-x/camp-platinum';
 import type { AppWindowProps } from '@cofy-x/camp-platinum';
-import type { Message, Reference, Run, RunTimeline } from './api';
+import type { Message, Reference, Room, Run, RunTimeline } from './api';
 import { isActiveRun, statusLabel, workspaceApi } from './api';
 import { AgentsPanel } from './AgentsPanel';
 import { RoomTimeline } from './RoomTimeline';
@@ -32,6 +45,47 @@ import {
   useRoomNameOperation,
   type RoomNameEdit,
 } from './useRoomNameOperation';
+
+// Preserve the same Room's private writers and in-flight receipts during a
+// catalog denial. Only the current catalog can attach its controls to the DOM.
+function RoomPane({
+  room,
+  denied,
+  children,
+}: {
+  room?: Room;
+  denied: boolean;
+  children: (room: Room) => ReactNode;
+}) {
+  const [previous, setPrevious] = useState(room);
+  if (!denied && previous !== room) setPrevious(room);
+  const retained = room ?? (denied ? previous : undefined);
+  const [host] = useState(() => {
+    const element = document.createElement('div');
+    element.style.display = 'contents';
+    return element;
+  });
+  const attach = useCallback(
+    (marker: HTMLSpanElement | null) => {
+      if (!marker) return;
+      marker.after(host);
+      return () => host.remove();
+    },
+    [host],
+  );
+  return (
+    <>
+      {room && <span hidden ref={attach} />}
+      {retained &&
+        createPortal(
+          <WindowVisibilityScope visible={Boolean(room)}>
+            {children(retained)}
+          </WindowVisibilityScope>,
+          host,
+        )}
+    </>
+  );
+}
 
 export function Workspace({ window, desktop }: AppWindowProps) {
   const team = useTeam();
@@ -85,9 +139,13 @@ export function Workspace({ window, desktop }: AppWindowProps) {
   const { room, rooms, roomId, threadId, members, agents, runs } = workspace;
   const collaborations = useTasks(
     roomId,
-    panel === 'tasks' && !taskId && !inspect,
+    !workspace.roomsDenied && panel === 'tasks' && !taskId && !inspect,
   );
-  const attention = useTasks(roomId, panel === 'chat' && !inspect, true);
+  const attention = useTasks(
+    roomId,
+    !workspace.roomsDenied && panel === 'chat' && !inspect,
+    true,
+  );
   useEffect(
     () =>
       desktop.beforeClose(
@@ -323,7 +381,9 @@ export function Workspace({ window, desktop }: AppWindowProps) {
   }
 
   const roomNameBlocked =
-    roomName.busy || Boolean(roomName.pending || roomName.edit);
+    workspace.roomsDenied ||
+    roomName.busy ||
+    Boolean(roomName.pending || roomName.edit);
 
   function newRoom() {
     if (!roomNameBlocked) void editRoomName();
@@ -821,198 +881,201 @@ export function Workspace({ window, desktop }: AppWindowProps) {
                 )}
               </div>
             )}
-          {room ? (
-            panel === 'reviews' ? (
-              <>
-                <ReviewList
-                  roomId={room.id}
-                  active={!reviewId}
-                  onOpen={(review) => move(() => setReviewId(review.id))}
-                  onClose={back}
-                />
-                {reviewId && (
-                  <ReviewPanel
-                    key={`${reviewId}:${reviewEntry ?? ''}`}
-                    id={reviewId}
-                    minimumRevision={reviewRevision}
-                    expectedCommit={reviewCommit}
-                    desktop={desktop}
-                    onClose={() => void navigate(() => setReviewId(''))}
+          <RoomPane key={roomId} room={room} denied={workspace.roomsDenied}>
+            {(room) =>
+              panel === 'reviews' ? (
+                <>
+                  <ReviewList
+                    roomId={room.id}
+                    active={!reviewId}
+                    onOpen={(review) => move(() => setReviewId(review.id))}
+                    onClose={back}
                   />
-                )}
-              </>
-            ) : inspect ? (
-              <RunInspector
-                key={inspect}
-                id={inspect}
-                backLabel={
-                  panel === 'tasks' ? 'Back to Collaboration' : 'Back to Chat'
-                }
-                onClose={() => move(() => setInspect(''))}
-                onReference={addReference}
-                onSource={(messageId) => void openSource(messageId)}
-                onAsk={(run) => {
-                  const reply = workspace.messages.find(
-                    (message) =>
-                      message.runId === run.id &&
-                      message.authorKind === 'agent',
-                  );
-                  if (reply) void askAgent(reply, run);
-                  else {
-                    const request = ++navigationRequest.current;
-                    void findRunReply(run)
-                      .then(async (reply) => {
-                        if (navigationRequest.current === request && reply)
-                          await askAgent(reply, run);
-                      })
-                      .catch((error: unknown) => {
-                        if (navigationRequest.current !== request) return;
-                        setActionError(
-                          error instanceof Error
-                            ? error.message
-                            : 'Could not load the result message.',
-                        );
-                      });
+                  {reviewId && (
+                    <ReviewPanel
+                      key={`${reviewId}:${reviewEntry ?? ''}`}
+                      id={reviewId}
+                      minimumRevision={reviewRevision}
+                      expectedCommit={reviewCommit}
+                      desktop={desktop}
+                      onClose={() => void navigate(() => setReviewId(''))}
+                    />
+                  )}
+                </>
+              ) : inspect ? (
+                <RunInspector
+                  key={inspect}
+                  id={inspect}
+                  backLabel={
+                    panel === 'tasks' ? 'Back to Collaboration' : 'Back to Chat'
                   }
-                }}
-              />
-            ) : panel === 'memory' ? (
-              <section
-                className="workspace-panel workspace-notes-panel"
-                aria-label="Room notes"
-              >
-                <div className="workspace-panel-heading">
-                  <Button onClick={() => void navigate(back)}>
-                    Back to Discussion
-                  </Button>
-                </div>
-                <RoomMemory
-                  key={room.id}
-                  roomId={room.id}
-                  initialMessage={memoryMessage}
-                  initialRequest={memoryRequest}
-                />
-              </section>
-            ) : panel === 'automation' ? (
-              <Automation
-                key={room.id}
-                room={room}
-                members={members}
-                availability={workspace.status ?? undefined}
-                initialView={managementView}
-                initialRequest={managementRequest}
-                initialRuleSource={managementSource}
-                onTrackEvent={(event) => openWork('', event)}
-                onOpenWorkItem={(id) => openWork(id)}
-                onOpenTask={(id) =>
-                  void navigate(() => {
-                    setTaskId(id);
-                    setPanel('tasks');
-                    setInspect('');
-                  })
-                }
-                onClose={() => void navigate(back)}
-              />
-            ) : panel === 'tasks' ? (
-              taskId ? (
-                <TaskDetail
-                  key={taskId}
-                  id={taskId}
-                  desktop={desktop}
-                  onClose={() => void navigate(() => setTaskId(''))}
-                  onInspect={(id) => void navigate(() => setInspect(id))}
-                />
-              ) : (
-                <TaskList
-                  {...collaborations}
-                  onRetry={() => void collaborations.refresh()}
-                  onOpen={(id) => {
-                    const workItemId = collaborations.tasks.find(
-                      (task) => task.id === id,
-                    )?.workItemId;
-                    if (workItemId) {
-                      navigationRequest.current++;
-                      void team.navigate({
-                        app: 'work',
-                        roomId: room.id,
-                        workItemId,
-                        taskId: id,
-                      });
-                    } else void navigate(() => setTaskId(id));
+                  onClose={() => move(() => setInspect(''))}
+                  onReference={addReference}
+                  onSource={(messageId) => void openSource(messageId)}
+                  onAsk={(run) => {
+                    const reply = workspace.messages.find(
+                      (message) =>
+                        message.runId === run.id &&
+                        message.authorKind === 'agent',
+                    );
+                    if (reply) void askAgent(reply, run);
+                    else {
+                      const request = ++navigationRequest.current;
+                      void findRunReply(run)
+                        .then(async (reply) => {
+                          if (navigationRequest.current === request && reply)
+                            await askAgent(reply, run);
+                        })
+                        .catch((error: unknown) => {
+                          if (navigationRequest.current !== request) return;
+                          setActionError(
+                            error instanceof Error
+                              ? error.message
+                              : 'Could not load the result message.',
+                          );
+                        });
+                    }
                   }}
-                  onStart={() => move(() => setPanel('start-task'))}
+                />
+              ) : panel === 'memory' ? (
+                <section
+                  className="workspace-panel workspace-notes-panel"
+                  aria-label="Room notes"
+                >
+                  <div className="workspace-panel-heading">
+                    <Button onClick={() => void navigate(back)}>
+                      Back to Discussion
+                    </Button>
+                  </div>
+                  <RoomMemory
+                    key={room.id}
+                    roomId={room.id}
+                    initialMessage={memoryMessage}
+                    initialRequest={memoryRequest}
+                  />
+                </section>
+              ) : panel === 'automation' ? (
+                <Automation
+                  key={room.id}
+                  room={room}
+                  members={members}
+                  availability={workspace.status ?? undefined}
+                  initialView={managementView}
+                  initialRequest={managementRequest}
+                  initialRuleSource={managementSource}
+                  onTrackEvent={(event) => openWork('', event)}
+                  onOpenWorkItem={(id) => openWork(id)}
+                  onOpenTask={(id) =>
+                    void navigate(() => {
+                      setTaskId(id);
+                      setPanel('tasks');
+                      setInspect('');
+                    })
+                  }
+                  onClose={() => void navigate(back)}
+                />
+              ) : panel === 'tasks' ? (
+                taskId ? (
+                  <TaskDetail
+                    key={taskId}
+                    id={taskId}
+                    desktop={desktop}
+                    onClose={() => void navigate(() => setTaskId(''))}
+                    onInspect={(id) => void navigate(() => setInspect(id))}
+                  />
+                ) : (
+                  <TaskList
+                    {...collaborations}
+                    onRetry={() => void collaborations.refresh()}
+                    onOpen={(id) => {
+                      const workItemId = collaborations.tasks.find(
+                        (task) => task.id === id,
+                      )?.workItemId;
+                      if (workItemId) {
+                        navigationRequest.current++;
+                        void team.navigate({
+                          app: 'work',
+                          roomId: room.id,
+                          workItemId,
+                          taskId: id,
+                        });
+                      } else void navigate(() => setTaskId(id));
+                    }}
+                    onStart={() => move(() => setPanel('start-task'))}
+                    onClose={back}
+                  />
+                )
+              ) : panel === 'start-task' ? (
+                <StartCollaboration
+                  key={room.id}
+                  showHeading={false}
+                  room={room}
+                  members={members}
+                  threadId={threadId}
+                  onClose={() => move(() => setPanel('tasks'))}
+                  onStarted={(task) =>
+                    move(() => {
+                      setTaskId(task.id);
+                      setPanel('tasks');
+                    })
+                  }
+                />
+              ) : panel === 'agents' ? (
+                <AgentsPanel
+                  key={room.id}
+                  desktop={desktop}
+                  room={room}
+                  agents={agents}
+                  agentsDenied={workspace.agentsDenied}
+                  members={members}
+                  onChange={workspace.refresh}
                   onClose={back}
+                />
+              ) : !workspace.conversationReady ? (
+                <div className="workspace-conversation-loading" role="status">
+                  {workspace.conversationFailed
+                    ? 'This conversation could not be loaded. Use Retry above.'
+                    : 'Loading conversation…'}
+                </div>
+              ) : (
+                <RoomTimeline
+                  key={`${roomId}:${threadId}`}
+                  desktop={desktop}
+                  room={room}
+                  threadId={threadId}
+                  messages={workspace.messages}
+                  runs={runs}
+                  tasks={workspace.conversationTasks}
+                  history={workspace.history}
+                  agents={agents}
+                  members={members}
+                  membersReady={workspace.membersReady}
+                  available={workspace.status?.available ?? false}
+                  resources={workspace.resources}
+                  sourceId={sourceId}
+                  sourceRequest={sourceRequest}
+                  onReview={(id) =>
+                    void navigate(() => {
+                      setReviewId(id);
+                      setPanel('reviews');
+                    })
+                  }
+                  onAsk={(message, run) => void askAgent(message, run)}
+                  onFollowUp={(message) => void followMessage(message)}
+                  onRemember={rememberMessage}
+                  onSource={(messageId) => void openSource(messageId)}
+                  onThread={(id) =>
+                    void navigate(() => workspace.selectThread(id))
+                  }
+                  onInspect={(id) => void navigate(() => setInspect(id))}
+                  onChange={workspace.refresh}
+                  onReference={addReference}
+                  onAgents={() => void team.navigate({ app: 'agents' })}
                 />
               )
-            ) : panel === 'start-task' ? (
-              <StartCollaboration
-                key={room.id}
-                showHeading={false}
-                room={room}
-                members={members}
-                threadId={threadId}
-                onClose={() => move(() => setPanel('tasks'))}
-                onStarted={(task) =>
-                  move(() => {
-                    setTaskId(task.id);
-                    setPanel('tasks');
-                  })
-                }
-              />
-            ) : panel === 'agents' ? (
-              <AgentsPanel
-                key={room.id}
-                desktop={desktop}
-                room={room}
-                agents={agents}
-                agentsDenied={workspace.agentsDenied}
-                members={members}
-                onChange={workspace.refresh}
-                onClose={back}
-              />
-            ) : !workspace.conversationReady ? (
-              <div className="workspace-conversation-loading" role="status">
-                {workspace.conversationFailed
-                  ? 'This conversation could not be loaded. Use Retry above.'
-                  : 'Loading conversation…'}
-              </div>
-            ) : (
-              <RoomTimeline
-                key={`${roomId}:${threadId}`}
-                desktop={desktop}
-                room={room}
-                threadId={threadId}
-                messages={workspace.messages}
-                runs={runs}
-                tasks={workspace.conversationTasks}
-                history={workspace.history}
-                agents={agents}
-                members={members}
-                membersReady={workspace.membersReady}
-                available={workspace.status?.available ?? false}
-                resources={workspace.resources}
-                sourceId={sourceId}
-                sourceRequest={sourceRequest}
-                onReview={(id) =>
-                  void navigate(() => {
-                    setReviewId(id);
-                    setPanel('reviews');
-                  })
-                }
-                onAsk={(message, run) => void askAgent(message, run)}
-                onFollowUp={(message) => void followMessage(message)}
-                onRemember={rememberMessage}
-                onSource={(messageId) => void openSource(messageId)}
-                onThread={(id) =>
-                  void navigate(() => workspace.selectThread(id))
-                }
-                onInspect={(id) => void navigate(() => setInspect(id))}
-                onChange={workspace.refresh}
-                onReference={addReference}
-                onAgents={() => void team.navigate({ app: 'agents' })}
-              />
-            )
-          ) : (
+            }
+          </RoomPane>
+          {!room && !workspace.roomsDenied && (
             <div className="workspace-empty">
               <PixelIcon name="room" size={40} />
               <p>
@@ -1038,7 +1101,7 @@ export function Workspace({ window, desktop }: AppWindowProps) {
               : 'Connecting…'}
         </span>
         <span>
-          {active.length
+          {room && active.length
             ? `${active.length} active ${active.length === 1 ? 'request' : 'requests'}`
             : (workspace.resource?.name ?? 'Camp Workspace')}
         </span>
