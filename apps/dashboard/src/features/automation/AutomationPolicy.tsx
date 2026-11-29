@@ -3,7 +3,7 @@ import { registerDraftWriter } from '../../team/draftRegistry';
 import { Button, Checkbox, Radio, Select } from '@cofy-x/camp-platinum';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import { useTeam } from '../../team/TeamContext';
-import { DraftRecovery } from '../../shared/drafts/DraftRecovery';
+import { DraftRecovery } from '../../team/DraftRecovery';
 import type { Agent } from '../workspace/api';
 import { automationApi, type AutomationPolicy, type PolicyValues } from './api';
 import { useAutomationOperation } from './useAutomationOperation';

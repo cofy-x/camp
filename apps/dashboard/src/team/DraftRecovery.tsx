@@ -1,5 +1,5 @@
 import { Button } from '@cofy-x/camp-platinum';
-import type { usePrivateDraft } from '../../team/usePrivateDraft';
+import type { usePrivateDraft } from './usePrivateDraft';
 
 export function DraftRecovery<T>({
   draft,

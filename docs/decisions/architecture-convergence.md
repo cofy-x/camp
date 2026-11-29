@@ -147,6 +147,10 @@ The Work history page now applies the current and destination read authority bef
 
 Conversation, Run Activity and collaboration lists use one hook to show the last accepted page while another cursor in the same collection is pending. A denied read clears that fallback. Room, thread and attention filters define different collections. Collaboration details match recovery to the observed task revision and read member choices directly from the current member scope. Separate tests on the original UI exposed retained goals, task details, members and paging controls. Eighteen denial cases passed across three viewport sizes and the 37-case Chromium Workspace, Inspector and collaboration run passed.
 
+### Shared Dashboard dependencies
+
+Three imports made the shared source layer depend on Team. Recorded-operation recovery needs the current actor and Team refresh. Private-draft comparison consumes the Team draft writer's contract. Both existing modules now live beside their owners. All nine feature callers use them there and no forwarding files remain. Their implementation bodies are unchanged. The graph guard failed before migration and now covers every shared source import, including type-only imports. The graph checks, TypeScript and 257 unit tests passed.
+
 ## Remaining work
 
 - Inspect mutation replay, private receipt storage and historical read cursors before sharing any lifecycle implementation. Preserve each existing storage key and accepted token.

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
-import { DraftRecovery } from '../../shared/drafts/DraftRecovery';
+import { DraftRecovery } from '../../team/DraftRecovery';
 import { WorkBudgetEditor } from './WorkBudgetEditor';
 import { localDateTime, utcDateTime, workBudgetLimits } from './workSettings';
 import type { WorkOperation } from './useWorkItemOperation';

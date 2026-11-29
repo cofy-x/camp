@@ -25,7 +25,7 @@ test('the production browser source graph has no import cycles', () => {
   for (const file of graph.keys()) visit(file);
 });
 
-test('shared read contracts, the desktop package and feature startup dependencies follow their owners', () => {
+test('shared Dashboard modules, the desktop package and feature startup dependencies follow their owners', () => {
   // Check both the host registry (including its lazy imports) and workspace package resolution.
   const registry = graph.get(dashboard + 'app/registry.ts');
   assert.ok(registry.some((path) => path.startsWith(dashboard + 'features/')));
@@ -48,8 +48,11 @@ test('shared read contracts, the desktop package and feature startup dependencie
         dashboard + 'features/github-delivery/GitHubDeliveryStatus.tsx'
       )
         assert.ok(!target.startsWith(dashboard + 'features/workitems/'), edge);
-      if (file.startsWith(dashboard + 'shared/reads/'))
-        assert.ok(!target.startsWith(dashboard + 'features/'), edge);
+      if (
+        file.startsWith(dashboard + 'shared/') &&
+        target.startsWith(dashboard)
+      )
+        assert.ok(target.startsWith(dashboard + 'shared/'), edge);
     }
   }
 });
