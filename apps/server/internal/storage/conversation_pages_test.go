@@ -3,11 +3,16 @@ package storage
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -29,7 +34,7 @@ func largeConversation(t *testing.T) (*Store, Room) {
 				return err
 			}
 			if i%10 == 0 {
-				run := Run{ID: fmt.Sprintf("execution-%05d", i), RoomID: room.ID, OriginMessageID: name, AgentID: agent.ID, ResourceID: room.ResourceID, Status: "succeeded", CreatedAt: now, UpdatedAt: now, Output: "PRIVATE_ORIGINAL_OUTPUT", AgentSnapshot: Agent{ID: agent.ID, Name: agent.Name, Instructions: strings.Repeat("PRIVATE_INSTRUCTIONS ", 100)}, Files: []RunFile{{Path: "note.md", Status: "added", After: "PRIVATE_FILE_BODY"}}}
+				run := Run{ID: fmt.Sprintf("execution-%05d", i), RoomID: room.ID, OriginMessageID: name, AgentID: agent.ID, ResourceID: room.ResourceID, Status: "succeeded", CreatedAt: now, UpdatedAt: now, Output: "PRIVATE_ORIGINAL_OUTPUT", AgentSnapshot: Agent{ID: agent.ID, Name: agent.Name, Instructions: strings.Repeat("PRIVATE_INSTRUCTIONS ", 100)}, Files: []runfiles.File{{Path: "note.md", Status: "added", After: "PRIVATE_FILE_BODY"}}}
 				if err = createRun(ctx, q, run); err != nil {
 					return err
 				}
@@ -195,4 +200,88 @@ func TestRoomTaskPagesKeepAttentionDiscoverableAndAvoidFrozenInputs(t *testing.T
 	}
 	_, err = s.RoomTasksPage(ctx, room.ID, page.NextCursor, true)
 	requireCode(t, err, "invalid_page")
+}
+
+func TestConversationActivityBatchesExactRunAndTaskLinks(t *testing.T) {
+	var queries []string
+	s := observedReadStore(t, func(query string) { queries = append(queries, query) })
+	owner, _ := teamUsers(t, s)
+	runner, _ := enrollTestRunner(t, s, owner, "reads")
+	room, writer := remoteTestRoom(t, s, owner, runner)
+	var ids []string
+	want := ConversationActivity{Items: []RunTimeline{}, Tasks: []ConversationTask{}}
+	for i := range 20 {
+		task := seedLegacyTask(t, s, owner, room, writer)
+		ids = append(ids, task.OriginMessageID)
+		if i == 0 {
+			// Historical check shapes and a single oversized file preview are
+			// normalized before the separate limit for the whole conversation.
+			_, err := s.db.Exec(`UPDATE runs SET snapshot=json_set(snapshot,'$.checks',json('[null,{}]'),'$.files',json_array(json_object('path',?,'status','added'))) WHERE id=?`, strings.Repeat("p", RoomRunTimelineBytes+1), task.ActiveRunID)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		run, err := s.GetRunSummary(owner, task.ActiveRunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want.Items = append(want.Items, run)
+		want.Tasks = append(want.Tasks, ConversationTask{
+			ID: task.ID, RoomID: room.ID, OriginMessageID: task.OriginMessageID, WorkItemID: task.WorkItemID, Status: task.Status,
+		})
+	}
+	sort.Slice(want.Items, func(i, j int) bool {
+		a, b := want.Items[i], want.Items[j]
+		if a.CreatedAt == b.CreatedAt {
+			return a.ID < b.ID
+		}
+		return a.CreatedAt < b.CreatedAt
+	})
+	sort.Slice(want.Tasks, func(i, j int) bool { return want.Tasks[i].ID < want.Tasks[j].ID })
+	slices.Reverse(ids)
+	queries = nil
+	start := time.Now()
+	got, err := s.ConversationRuns(owner, room.ID, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("Conversation activity changed the ordered Run summaries or Task links")
+	}
+	t.Logf("%d visible Run/Task pairs: %d SQL reads in %s", len(ids), len(queries), time.Since(start))
+	if len(queries) > 5 {
+		t.Fatal("conversation read each related Run or Task separately", len(queries))
+	}
+	selection := slices.IndexFunc(queries, func(query string) bool { return strings.HasPrefix(query, "-- name: ConversationRunIDs ") })
+	if selection < 0 {
+		t.Fatal("Run identity query was not observed")
+	}
+	rows, err := s.db.Query("EXPLAIN QUERY PLAN "+queries[selection], "[]", room.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	for _, seek := range []string{"sqlite_autoindex_messages_1 (id=?)", "sqlite_autoindex_runs_1 (id=?)", "(origin_message_id=?)", "run_thread_window (room_id=? AND thread_root_id=?)", "run_thread_active_window (room_id=? AND thread_root_id=?)"} {
+		if !strings.Contains(strings.Join(plan, "\n"), seek) {
+			t.Fatalf("missing identity seek %q: %v", seek, plan)
+		}
+	}
+	if _, err := s.db.Exec("UPDATE messages SET task_id=? WHERE id=?", "missing-historical-task", ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConversationRuns(owner, room.ID, ids); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("a dangling historical Task link must still surface the read failure", err)
+	}
 }

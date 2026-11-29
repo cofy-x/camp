@@ -111,17 +111,17 @@ export interface TaskRecoveryRun {
 }
 
 const id = encodeURIComponent;
-const post = (body: unknown) => ({
-  method: 'POST',
-  body: JSON.stringify(body),
-});
+
+export interface TaskSummary {
+  task: Task;
+  recoveryRun?: TaskRecoveryRun | null;
+}
+
+export function taskSummaryPath(taskId: string) {
+  return `/tasks/${id(taskId)}?view=summary`;
+}
 
 export const tasksApi = {
-  get: (taskId: string, signal?: AbortSignal) =>
-    request<{ task: Task; recoveryRun?: TaskRecoveryRun | null }>(
-      `/tasks/${id(taskId)}?view=summary`,
-      { signal },
-    ),
   create: (
     roomId: string,
     body: {
@@ -135,18 +135,18 @@ export const tasksApi = {
       references?: ReferenceInput[];
     },
   ) =>
-    request<{ task: Task }>(
-      `/rooms/${id(roomId)}/tasks?view=summary`,
-      post(body),
-    ),
+    request<{ task: Task }>(`/rooms/${id(roomId)}/tasks?view=summary`, {
+      method: 'POST',
+      json: body,
+    }),
   input: (
     taskId: string,
     body: { inputProtocol?: 1; requestId: string; content: string },
   ) =>
-    request<{ task: Task }>(
-      `/tasks/${id(taskId)}/inputs?view=summary`,
-      post(body),
-    ),
+    request<{ task: Task }>(`/tasks/${id(taskId)}/inputs?view=summary`, {
+      method: 'POST',
+      json: body,
+    }),
   answer: (
     taskId: string,
     body: {
@@ -157,10 +157,10 @@ export const tasksApi = {
       content: string;
     },
   ) =>
-    request<{ task: Task }>(
-      `/tasks/${id(taskId)}/answers?view=summary`,
-      post(body),
-    ),
+    request<{ task: Task }>(`/tasks/${id(taskId)}/answers?view=summary`, {
+      method: 'POST',
+      json: body,
+    }),
   continue: (
     taskId: string,
     body: {
@@ -177,15 +177,15 @@ export const tasksApi = {
       participantAgentIds?: string[];
     },
   ) =>
-    request<{ task: Task }>(
-      `/tasks/${id(taskId)}/continue?view=summary`,
-      post(body),
-    ),
+    request<{ task: Task }>(`/tasks/${id(taskId)}/continue?view=summary`, {
+      method: 'POST',
+      json: body,
+    }),
   cancel: (taskId: string, body: { requestId: string; revision: number }) =>
-    request<{ task: Task }>(
-      `/tasks/${id(taskId)}/cancel?view=summary`,
-      post(body),
-    ),
+    request<{ task: Task }>(`/tasks/${id(taskId)}/cancel?view=summary`, {
+      method: 'POST',
+      json: body,
+    }),
 };
 export const taskStatus: Record<Task['status'], string> = {
   queued: 'Waiting for Runner',

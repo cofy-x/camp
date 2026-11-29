@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/resources"
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -39,7 +40,7 @@ func TestCapturedFilesRecoveryVerifiesImmutableFilesAfterOriginalReceipt(t *test
 				commit = strings.Repeat("f", 40)
 			}
 			run.Status, run.Error, run.ResultCommit = "failed", "The model reached its observed step limit.", commit
-			run.Files = []storage.RunFile{{Path: "notes.html", Status: "added", After: "partial implementation"}}
+			run.Files = []runfiles.File{{Path: "notes.html", Status: "added", After: "partial implementation"}}
 			if _, err = store.FinishRemoteRun(actor, attempt.ID, run.RunnerID, "capture-complete", strings.Repeat("e", 64), run, "Partial files captured.", false, true); err != nil {
 				t.Fatal(err)
 			}

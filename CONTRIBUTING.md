@@ -6,7 +6,7 @@ Follow the [cofy-x contribution guidelines](https://github.com/cofy-x/.github/bl
 
 Create a branch for the change and follow any enclosing workspace rules. Read [AGENTS.md](AGENTS.md) and the task's owning contract from the [documentation map](docs/README.md). A source Server needs no native Runner runtime or model credentials.
 
-Use Go **1.27.3**, Node **24.16.0** and pnpm **12.11.2**, as pinned in [go.mod](go.mod), [.node-version](.node-version) and [package.json](package.json). Run commands from the Camp repository root. The Makefile invokes fixed pnpm via `npx`.
+Use Go **1.27.3**, Node **24.16.0** and pnpm **12.11.2**, as pinned in [go.mod](go.mod), [.node-version](.node-version) and [package.json](package.json). Run commands from the Camp repository root. The Makefile invokes fixed pnpm via `npx`. The pin check compares tool-manager files, direct build image tags and pnpm bootstrap commands with those three sources.
 
 ```sh
 git clone https://github.com/cofy-x/camp.git
@@ -34,7 +34,7 @@ The executable embeds Web/API; development and ordinary Go tests do not need gen
 
 [The change policy](scripts/change-policy.mjs) classifies actual Git base/head changes, including deletions and both rename paths. CI loads the policy from the trusted base. Missing policy, unknown paths, workflow or policy changes and shared build inputs select complete validation. Recognized code and browser test paths select their applicable checks even when the change also updates documentation. README changes inside runtime directories remain documentation. `AGENTS.md` and process-rule edits require review of behavioral effects in addition to automated checks.
 
-Locally, run affected checks first. For Markdown changes, use the [documentation checks](#documentation). For workflow-policy changes, run the classifier and gate tests and the pinned actionlint. Test workspace orchestration on affected hosts. Use the enclosing workspace's automatic planning or check command when available. Record which checks ran and their results.
+Locally, run affected checks first. For Markdown changes, use the [documentation checks](#documentation). For workflow-policy changes, run the classifier and gate tests and the pinned actionlint. For permission-sensitive fixtures, establish the intended source mode explicitly when checking exact restoration. Runtime installation checks account for the invoking account's umask. Test workspace orchestration on affected hosts. Use the enclosing workspace's automatic planning or check command when available. Record which checks ran and their results.
 
 For UI changes, use the affected section of the [design contract](docs/design.md) and its [review checklist](docs/design.md#review-checklist). Follow the [performance contract](docs/performance.md) for reads, live events, histories and streamed writes. Update the owning contract and focused checks with intentional behavior changes.
 

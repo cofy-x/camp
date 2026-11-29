@@ -250,7 +250,7 @@ func TestRemotePublicationReceiptAndEventsAreAtomicAndIdempotent(t *testing.T) {
 	assertScalar(t, s, "SELECT count(*) FROM inbox", 1)
 	_, err = s.FinishRemoteRun(ctx, attempt.ID, runner.ID, "changed", strings.Repeat("8", 64), run, "", false, true)
 	requireCode(t, err, "request_conflict")
-	lease, err := s.AcquireResourceLease(ctx, room.ResourceID, "human", time.Now().Add(time.Minute))
+	lease, err := s.AcquirePublicationLease(ctx, room.ResourceID)
 	if err != nil || lease.Fence <= attempt.WriterFence {
 		t.Fatal(lease, err)
 	}
@@ -301,14 +301,14 @@ func TestDurableWriterFenceSurvivesRestartAndRejectsStaleHumanSave(t *testing.T)
 		t.Fatal(err)
 	}
 	defer s.Close()
-	_, err = s.AcquireResourceLease(ctx, room.ResourceID, "human", time.Now().Add(time.Minute))
+	_, err = s.AcquirePublicationLease(ctx, room.ResourceID)
 	requireCode(t, err, "resource_busy")
-	_, err = s.Publish(owner, PublishInput{ResourceID: room.ResourceID, ExpectedCommit: run.BaselineCommit, Commit: strings.Repeat("c", 40), Kind: "edit", Path: "doc.md", RequestID: "manual", RequestHash: strings.Repeat("a", 64)})
-	requireCode(t, err, "resource_busy")
+	_, err = s.Publish(owner, ResourceLease{}, PublishInput{ResourceID: room.ResourceID, ExpectedCommit: run.BaselineCommit, Commit: strings.Repeat("c", 40), Kind: "edit", Path: "doc.md", RequestID: "manual", RequestHash: strings.Repeat("a", 64)})
+	requireCode(t, err, "stale_lease")
 	if _, err = s.db.Exec(`UPDATE resource_writer_leases SET expires_at='2000-01-01T00:00:00Z'`); err != nil {
 		t.Fatal(err)
 	}
-	lease, err := s.AcquireResourceLease(ctx, room.ResourceID, "human", time.Now().Add(time.Minute))
+	lease, err := s.AcquirePublicationLease(ctx, room.ResourceID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,17 +319,17 @@ func TestDurableWriterFenceSurvivesRestartAndRejectsStaleHumanSave(t *testing.T)
 	run.ResultCommit = strings.Repeat("b", 40)
 	_, err = s.FinishRemoteRun(ctx, attempt.ID, runner.ID, "completion", strings.Repeat("9", 64), run, "", false, true)
 	requireCode(t, err, "stale_lease")
-	if _, err = s.Publish(WithResourceLease(owner, lease), PublishInput{ResourceID: room.ResourceID, ExpectedCommit: run.BaselineCommit, Commit: strings.Repeat("c", 40), Kind: "edit", Path: "doc.md", RequestID: "manual", RequestHash: strings.Repeat("a", 64)}); err != nil {
+	if _, err = s.Publish(owner, lease, PublishInput{ResourceID: room.ResourceID, ExpectedCommit: run.BaselineCommit, Commit: strings.Repeat("c", 40), Kind: "edit", Path: "doc.md", RequestID: "manual", RequestHash: strings.Repeat("a", 64)}); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.ReleaseResourceLease(ctx, lease); err != nil {
 		t.Fatal(err)
 	}
-	next, err := s.AcquireResourceLease(ctx, room.ResourceID, "next-human", time.Now().Add(time.Minute))
+	next, err := s.AcquirePublicationLease(ctx, room.ResourceID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.Publish(WithResourceLease(owner, lease), PublishInput{ResourceID: room.ResourceID, ExpectedCommit: strings.Repeat("c", 40), Commit: strings.Repeat("d", 40), Kind: "edit", Path: "doc.md", RequestID: "stale-manual", RequestHash: strings.Repeat("b", 64)})
+	_, err = s.Publish(owner, lease, PublishInput{ResourceID: room.ResourceID, ExpectedCommit: strings.Repeat("c", 40), Commit: strings.Repeat("d", 40), Kind: "edit", Path: "doc.md", RequestID: "stale-manual", RequestHash: strings.Repeat("b", 64)})
 	requireCode(t, err, "stale_lease")
 	if next.Fence <= lease.Fence {
 		t.Fatal("writer fence did not increase")
@@ -524,7 +524,7 @@ func TestRemoteCancellationBeforeDispatchRequiresNoDaemonCleanup(t *testing.T) {
 	if err != nil || attempt.Phase != "finished" || !attempt.CancelRequested {
 		t.Fatal(attempt, err)
 	}
-	if _, err = s.AcquireResourceLease(ctx, room.ResourceID, "next-writer", time.Now().Add(time.Minute)); err != nil {
+	if _, err = s.AcquirePublicationLease(ctx, room.ResourceID); err != nil {
 		t.Fatal("cancelled preparation retained writer", err)
 	}
 	command, _ := json.Marshal(map[string]string{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start"})

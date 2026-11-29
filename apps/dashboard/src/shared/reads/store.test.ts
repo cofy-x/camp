@@ -1,8 +1,54 @@
 import { describe, expect, it } from 'vitest';
 import { APIError } from '../api/http';
-import { ReadStore } from './store';
-import { affectedRead } from './invalidation';
-import type { WorkspaceEvent } from '../../features/workspace/api';
+import { ReadStore, selectVisiblePage, type ReadSnapshot } from './store';
+import { affectedRead, type WorkspaceEvent } from './invalidation';
+import { roomPoliciesPath } from '../../features/automation/api';
+import { taskSummaryPath } from '../../features/collaboration/api';
+
+describe('selectVisiblePage', () => {
+  type Page = { items: string[] };
+  const cold: ReadSnapshot<Page> = {
+    data: undefined,
+    error: '',
+    loading: true,
+    refreshing: false,
+  };
+  const current = { ...cold, data: { items: ['current'] }, loading: false };
+  const empty = { ...current, data: { items: [] } };
+  const destination = { ...current, data: { items: ['other page'] } };
+  const denied = {
+    ...cold,
+    accessDenied: true,
+    error: 'Forbidden',
+    loading: false,
+  };
+  it.each([
+    ['cold current', cold, destination, undefined, false],
+    ['empty current', empty, cold, empty.data, false],
+    ['loading destination', current, cold, current.data, false],
+    [
+      'transient destination failure',
+      current,
+      { ...cold, error: 'Unavailable', loading: false },
+      current.data,
+      false,
+    ],
+    ['destination awaiting commit', current, destination, current.data, false],
+    ['current denied', denied, destination, undefined, true],
+    ['destination denied', current, denied, undefined, true],
+    [
+      'retry after denial',
+      current,
+      { ...denied, error: '', refreshing: true },
+      undefined,
+      true,
+    ],
+  ] as const)('%s', (_case, read, pending, expected, accessDenied) => {
+    const visible = selectVisiblePage(read, pending);
+    expect(visible.page).toBe(expected);
+    expect(visible.accessDenied).toBe(accessDenied);
+  });
+});
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const event = (
@@ -332,6 +378,28 @@ describe('shared read ownership', () => {
 });
 
 describe('notification routing', () => {
+  it('matches changes to the same scoped policy list and collaboration summary used by the views', () => {
+    const policies = roomPoliciesPath('room/one');
+    expect(policies).toBe('/rooms/room%2Fone/automation-policies');
+    expect(
+      affectedRead(policies, event('automation.policy.updated', 'room/one')),
+    ).toBe(true);
+    expect(
+      affectedRead(policies, event('automation.policy.updated', 'room/two')),
+    ).toBe(false);
+    const summary = taskSummaryPath('task/one');
+    expect(summary).toBe('/tasks/task%2Fone?view=summary');
+    expect(
+      affectedRead(summary, event('task.updated', 'room', 'task/one')),
+    ).toBe(true);
+    expect(
+      affectedRead(summary, event('task.updated', 'room', 'task/two')),
+    ).toBe(false);
+    expect(affectedRead(summary, event('run.activity', 'room', 'run'))).toBe(
+      false,
+    );
+  });
+
   it('refreshes scoped Work defaults for authorization changes, without reacting to progress noise', () => {
     const path = '/rooms/one/work-item-defaults?policyId=rule';
     for (const type of [

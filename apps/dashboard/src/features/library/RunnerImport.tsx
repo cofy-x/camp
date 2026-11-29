@@ -40,7 +40,7 @@ export function RunnerImport({
     runnerId: string;
     items: RunnerSource[];
   } | null>(null);
-  const [value, setValue] = useState<SourceImport | null>(null);
+  const [accepted, setValue] = useState<SourceImport | null>(null);
   const [operationError, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [navigation, setNavigation] = useState(0);
@@ -58,7 +58,13 @@ export function RunnerImport({
       !item.revoked &&
       (user.role === 'admin' || item.ownerUserId === user.id),
   );
-  const active = Boolean(receipt && (!value || importPending(value)));
+  const importId = receipt?.importId;
+  const importRead = useRead<{ sourceImport: SourceImport }>(
+    importId ? `/source-imports/${encodeURIComponent(importId)}` : null,
+  );
+  const value = importRead.accessDenied ? null : accepted;
+  const terminal = value !== null && !importPending(value);
+  const active = Boolean(receipt && !terminal);
   const historyRead = useRead<{ sourceImports: SourceImport[] }>(
     '/source-imports',
     { enabled: !active },
@@ -67,15 +73,11 @@ export function RunnerImport({
     runnerId ? `/runners/${encodeURIComponent(runnerId)}/sources` : null,
     { enabled: !receipt },
   );
-  const importId = receipt?.importId;
-  const terminal = value !== null && !importPending(value);
-  const importRead = useRead<{ sourceImport: SourceImport }>(
-    importId ? `/source-imports/${encodeURIComponent(importId)}` : null,
-    { enabled: !terminal },
-  );
   const historyError = historyRead.error;
   const sourceError = sourcesRead.error;
-  const error = operationError || importRead.error;
+  const error = importRead.accessDenied
+    ? importRead.error
+    : operationError || importRead.error;
   const recentImports = (historyRead.data?.sourceImports ?? []).filter(
     (item) => item.id !== value?.id,
   );
@@ -97,12 +99,15 @@ export function RunnerImport({
   }, [runnerId, sourcesRead.data]);
 
   useEffect(() => {
-    if (!importRead.data) return;
+    if (!importRead.data) {
+      if (importRead.accessDenied) setValue(null);
+      return;
+    }
     setValue((current) =>
       mergeImportStatus(current, importRead.data!.sourceImport),
     );
     setError('');
-  }, [importRead.data]);
+  }, [importRead.data, importRead.accessDenied]);
 
   useEffect(() => {
     if (value?.status === 'succeeded' && announced.current !== value.id) {
@@ -323,7 +328,7 @@ export function RunnerImport({
                 )}
               </fieldset>
             </form>
-          ) : (
+          ) : importRead.accessDenied ? null : (
             <div className="camp-import-progress">
               <div className="camp-import-result-heading">
                 <PixelIcon
@@ -455,7 +460,12 @@ export function RunnerImport({
               {error}
               {active
                 ? ' The import may still be active; its receipt is preserved.'
-                : ''}
+                : ''}{' '}
+              {importRead.error && (
+                <Button onClick={() => void importRead.refresh()}>
+                  Retry Import Status
+                </Button>
+              )}
             </p>
           )}
           {!active && (recentImports.length > 0 || historyError) && (

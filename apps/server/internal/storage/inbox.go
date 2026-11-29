@@ -1,10 +1,8 @@
 package storage
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"time"
 
@@ -46,19 +44,11 @@ type inboxCursor struct {
 
 func decodeInboxCursor(value, actor string) (inboxCursor, error) {
 	invalid := problem("invalid_page", "Carry the original Activity cursor for this account.")
-	if len(value) > 1024 {
-		return inboxCursor{}, invalid
-	}
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(value)
-	if err != nil || base64.RawURLEncoding.EncodeToString(raw) != value {
-		return inboxCursor{}, invalid
-	}
 	var cursor inboxCursor
-	if json.Unmarshal(raw, &cursor) != nil || cursor.ActorID != actor || !validText(cursor.ID, 128, false) || len(cursor.CreatedAt) > 64 {
+	if !canonicalCursorToken.decode(value, 1024, &cursor) || cursor.ActorID != actor || !validText(cursor.ID, 128, false) || len(cursor.CreatedAt) > 64 {
 		return inboxCursor{}, invalid
 	}
-	canonical, _ := json.Marshal(cursor)
-	if _, err := time.Parse(time.RFC3339Nano, cursor.CreatedAt); err != nil || !bytes.Equal(raw, canonical) {
+	if _, err := time.Parse(time.RFC3339Nano, cursor.CreatedAt); err != nil {
 		return inboxCursor{}, invalid
 	}
 	return cursor, nil
@@ -137,8 +127,7 @@ func (s *Store) Inbox(ctx context.Context, before string, limit int) (out InboxP
 			cursor.CreatedAt, cursor.ID = row.CreatedAt, row.ID
 		}
 		if out.HasMore {
-			raw, _ := json.Marshal(cursor)
-			out.NextCursor = base64.RawURLEncoding.EncodeToString(raw)
+			out.NextCursor = encodePageCursor(cursor)
 		}
 		return nil
 	})

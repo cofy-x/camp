@@ -1,8 +1,8 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { Button, PixelIcon, Tabs } from '@cofy-x/camp-platinum';
 import type { LibraryResource } from './api';
-import type { Reference } from '../workspace/api';
-import { FilePreview } from '../workspace/FilePreview';
+import type { FileVersion } from '../../shared/content/fileVersion';
+import { FilePreview } from '../../shared/content/FilePreview';
 import { ReviewList } from '../reviews/ReviewList';
 import { useTeam } from '../../team/TeamContext';
 
@@ -18,7 +18,7 @@ export function FileDetail({
   onEdit,
 }: {
   resource: LibraryResource;
-  reference: Reference;
+  reference: FileVersion;
   reviewsOpen: boolean;
   onCloseReviews: () => void;
   contextRoomId?: string;
@@ -42,7 +42,7 @@ export function FileDetail({
       ? resource.source
       : null;
   const preview = (
-    <FilePreview reference={reference} onEditableChange={setEditable} />
+    <FilePreview file={reference} onEditableChange={setEditable} />
   );
   return (
     <section className="camp-file-detail" aria-label="Selected file">

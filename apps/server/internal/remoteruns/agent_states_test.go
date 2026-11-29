@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -22,7 +23,7 @@ func TestAgentStatesMatchesQueueAndActivePriorityWithoutOriginalPayloads(t *test
 		t.Fatal(err)
 	}
 	active.Output = strings.Repeat("PRIVATE_OUTPUT", 18000)
-	active.Files = []storage.RunFile{{Path: "app.txt", Status: "added", After: strings.Repeat("PRIVATE_FILE", 50000)}}
+	active.Files = []runfiles.File{{Path: "app.txt", Status: "added", After: strings.Repeat("PRIVATE_FILE", 50000)}}
 	for _, phase := range []string{"running", "checking", "cancelling"} {
 		active.Status = phase
 		if active, err = s.UpdateRun(actor, active); err != nil {

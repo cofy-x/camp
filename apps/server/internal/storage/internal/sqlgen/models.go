@@ -593,6 +593,13 @@ type RunRecord struct {
 	Snapshot          string
 }
 
+type RunSummaryMetadatum struct {
+	ID        string
+	RoomID    string
+	CreatedAt string
+	Metadata  string
+}
+
 type Runner struct {
 	ID                   string
 	Name                 string

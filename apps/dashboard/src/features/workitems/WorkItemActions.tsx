@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Button, Checkbox, Select } from '@cofy-x/camp-platinum';
-import { DraftRecovery } from '../../shared/drafts/DraftRecovery';
+import { DraftRecovery } from '../../team/DraftRecovery';
 import type { AutomationPolicy } from '../automation/api';
 import type { Agent, WorkspaceStatus } from '../workspace/api';
 import { WorkGrant } from './WorkGrant';

@@ -1949,3 +1949,74 @@ test('review state opens before optional audit, and bounded history keeps its ra
   );
   expect(errors.errors).toEqual([]);
 });
+
+test('review access changes hide the pinned document and preserve the mounted decision draft', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const value = await reviewFixture(page, 'Review access');
+  await openReview(page, value.title);
+  const panel = detail(page);
+  const title = panel.getByRole('heading', { name: value.title });
+  const comment = panel.getByLabel('Review comment', { exact: true });
+  const act = panel.getByRole('button', { name: 'Approve', exact: true });
+  await expect(act).toBeVisible();
+  // Retain the only copy of this edit in the mounted form.
+  await page.route('**/api/me/drafts/review', (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: 'Private save unavailable.' },
+    }),
+  );
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('camp:private:') && key.includes(':review:'))
+        throw new DOMException('Tab storage is full.', 'QuotaExceededError');
+      save.call(this, key, value);
+    };
+  });
+  const text = 'Unsent decision for the submitted version.';
+  await comment.fill(text);
+  await expect(
+    panel.getByText('Private save unavailable.', { exact: true }),
+  ).toBeVisible();
+  const pattern = `**/api/reviews/${value.review.id}?view=summary`;
+  let status = 503;
+  await page.route(pattern, (route) =>
+    route.fulfill({
+      status,
+      json: {
+        error:
+          status === 503
+            ? 'Review temporarily unavailable.'
+            : 'Review access withdrawn.',
+      },
+    }),
+  );
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event('visibilitychange')),
+  );
+  const retry = panel.getByRole('button', { name: 'Retry Review' });
+  await expect(retry).toBeVisible();
+  await expect(title).toBeVisible();
+  await expect(comment).toHaveValue(text);
+  status = 403;
+  await retry.click();
+  await expect(
+    panel.getByText('Review access withdrawn.', { exact: false }),
+  ).toBeVisible();
+  await panel.screenshot({
+    path: info.outputPath('review-access-withdrawn.png'),
+  });
+  await expect(title).toBeHidden();
+  await expect(act).toBeHidden();
+  await expect(
+    panel.getByRole('button', { name: 'Open Document' }),
+  ).toBeHidden();
+  await expect(comment).toBeHidden();
+  await page.unroute(pattern);
+  await retry.click();
+  await expect(title).toBeVisible();
+  await expect(comment).toHaveValue(text);
+});

@@ -131,7 +131,7 @@ func applyAutomationWorkDecisionTx(ctx context.Context, tx *sql.Tx, c orchestrat
 			a.Goal = w.Goal
 		}
 		c.Policy.MaxModelRequests = min(c.Policy.MaxModelRequests, w.Budget.MaxModelRequests-w.Usage.ReservedModelRequests)
-		t, e := createAutomationTask(ctx, tx, c, *a, &w)
+		t, e := createAutomationTask(ctx, q, c, *a, &w)
 		if e != nil {
 			return "", e
 		}

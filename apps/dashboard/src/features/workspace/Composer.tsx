@@ -29,7 +29,7 @@ import { useTeam } from '../../team/TeamContext';
 import { useRead } from '../../shared/reads/useRead';
 import { useConversationDraft } from './useConversationDraft';
 import { APIError } from '../../shared/api/http';
-import type { automationApi } from '../automation/api';
+import { roomPoliciesPath, type RoomPolicies } from '../automation/api';
 
 export function Composer({
   room,
@@ -54,9 +54,7 @@ export function Composer({
 }) {
   const key = conversationKey(room.id, threadId);
   const team = useTeam();
-  const policiesRead = useRead<
-    Awaited<ReturnType<typeof automationApi.policies>>
-  >(`/rooms/${encodeURIComponent(room.id)}/automation-policies`);
+  const policiesRead = useRead<RoomPolicies>(roomPoliciesPath(room.id));
   const automationMode =
     policiesRead.data?.policies.find(
       (policy) => policy.sourceId === 'room' && policy.enabled,

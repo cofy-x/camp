@@ -191,15 +191,6 @@ func finishTaskRound(ctx context.Context, q *sqlgen.Queries, r Run) error {
 	return nil
 }
 
-func taskCanReconcile(t CollaborationTask) bool {
-	switch t.Status {
-	case "completed", "cancelled", "interrupted", "cancelling":
-		return false
-	default:
-		return true
-	}
-}
-
 func taskNeedsAuthorityRecovery(t CollaborationTask) bool {
 	return t.ActiveRunID != "" || t.Status != "needs_attention" || t.Error == ""
 }
@@ -213,7 +204,7 @@ func (s *Store) ReconcileTask(ctx context.Context, id string) error {
 	err := s.readTransaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		t, err := getTask(ctx, q, id)
-		if err != nil || !taskCanReconcile(t) {
+		if err != nil || t.stoppingOrFinished() {
 			return err
 		}
 		if authorizeTask(ctx, q, t) != nil {
@@ -232,7 +223,7 @@ func (s *Store) ReconcileTask(ctx context.Context, id string) error {
 		if e != nil {
 			return e
 		}
-		if !taskCanReconcile(t) {
+		if t.stoppingOrFinished() {
 			return nil
 		}
 		authority := authorizeTask(ctx, q, t)

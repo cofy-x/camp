@@ -1,3 +1,4 @@
+import { fixtureNotifications } from './fixture-notifications';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import type { LibraryResource } from '../apps/dashboard/src/features/library/api';
@@ -2113,4 +2114,132 @@ test('An old admitted reply cannot replace an explicitly started newer sample', 
       (value) => value.phase === 'admitted' && value.runId === 'replayed-run',
     ),
   ).toBe(true);
+});
+
+test('a revoked import status hides another import’s details and keeps its receipt for retry', async ({
+  page,
+}, info) => {
+  await mockRunners(page);
+  await signIn(page);
+  await createRoom(page, `denied-import-${info.project.name}`);
+  const notify = await fixtureNotifications(page);
+  const value: SourceImport = {
+    id: 'revoked-status',
+    runnerId: runners[0].id,
+    sourceId: 'source-notes',
+    sourceAlias: 'Notes original',
+    roomName: 'Accepted import from history',
+    status: 'capturing',
+    createdAt: '2026-10-28T10:00:00Z',
+    updatedAt: '2026-10-28T10:00:00Z',
+  };
+  await page.route('**/api/source-imports', (route) =>
+    route.fulfill({ json: { sourceImports: [value] } }),
+  );
+  let denied = false;
+  let statusReads = 0;
+  await page.route(`**/api/source-imports/${value.id}`, (route) => {
+    statusReads++;
+    return denied
+      ? route.fulfill({
+          status: 403,
+          json: { error: 'Import status permission was withdrawn.' },
+        })
+      : route.fulfill({ json: { sourceImport: value } });
+  });
+  await page.reload();
+  await openApp(page, 'Library');
+  const panel = await openImport(page);
+  await panel.getByText('Recent imports', { exact: true }).click();
+  await panel.getByRole('button', { name: 'View Import', exact: true }).click();
+  const title = panel.getByRole('heading', {
+    name: value.roomName,
+    exact: true,
+  });
+  await expect(title).toBeVisible();
+  await expect.poll(() => statusReads).toBeGreaterThan(0);
+  denied = true;
+  await notify('source_import.updated', '', value.id);
+  await expect(panel.getByRole('alert')).toContainText(
+    'Import status permission was withdrawn.',
+  );
+  await panel.screenshot({ path: info.outputPath('denied-import.png') });
+  await expect(title).toHaveCount(0);
+  await expect(
+    panel.getByRole('button', { name: 'Cancel Import', exact: true }),
+  ).toHaveCount(0);
+  denied = false;
+  await panel
+    .getByRole('button', { name: 'Retry Import Status', exact: true })
+    .click();
+  await expect(title).toBeVisible();
+});
+
+test('withdrawing the enrollment list cannot redisplay an already consumed connection code', async ({
+  page,
+}, info) => {
+  await mockRunners(page);
+  await signIn(page);
+  const notify = await fixtureNotifications(page);
+  await page.reload();
+  const enrollment = {
+    id: 'fixture-code',
+    name: 'Fixture machine',
+    expiresAt: '2030-01-01T00:00:00Z',
+  };
+  let consumed = false;
+  let denied = false;
+  let issued = 0;
+  await page.route('**/api/runner-enrollments', (route) => {
+    if (route.request().method() === 'POST') {
+      issued++;
+      return route.fulfill({
+        json: { enrollment, token: 'test-only-enrollment' },
+      });
+    }
+    if (denied)
+      return route.fulfill({
+        status: 403,
+        json: { error: 'Enrollment access was withdrawn.' },
+      });
+    return route.fulfill({
+      json: {
+        enrollments: consumed
+          ? [{ ...enrollment, runnerId: runners[0].id }]
+          : [],
+      },
+    });
+  });
+  await openApp(page, 'Runners');
+  const panel = await connectRunner(page);
+  await panel.getByLabel('Runner name', { exact: true }).fill(enrollment.name);
+  await panel
+    .getByRole('button', { name: 'Create Connection Code', exact: true })
+    .click();
+  const code = panel.getByLabel('Connection code', { exact: true });
+  await expect(code).toBeVisible();
+  consumed = true;
+  await notify('runner_enrollment.updated', '', enrollment.id);
+  const registered = panel.getByRole('button', {
+    name: 'Open Runner',
+    exact: true,
+  });
+  await expect(registered).toBeVisible();
+  await expect(code).toHaveCount(0);
+  denied = true;
+  await notify('runner_enrollment.updated', '', enrollment.id);
+  await expect(panel.getByRole('alert')).toContainText(
+    'Enrollment access was withdrawn.',
+  );
+  await panel.screenshot({
+    path: info.outputPath('denied-enrollment.png'),
+    mask: [code],
+  });
+  await expect(code).toHaveCount(0);
+  await expect(registered).toHaveCount(0);
+  denied = false;
+  consumed = false; // The bounded list no longer includes the finalized record.
+  await panel.getByRole('button', { name: 'Retry Codes', exact: true }).click();
+  await expect(registered).toBeVisible();
+  expect(issued).toBe(1);
 });

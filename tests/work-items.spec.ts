@@ -138,7 +138,7 @@ async function capture(page: Page, scene: string) {
 
 async function presentation(
   page: Page,
-  reload: () => Promise<void>,
+  reload: (item: WorkItem) => Promise<void>,
   initial: Partial<WorkItem> = {},
 ) {
   await signIn(page);
@@ -262,7 +262,7 @@ async function presentation(
       'evidence' | 'decisions' | 'tasks' | 'timers' | 'actions';
     return route.fulfill({ json: { items: item[kind], nextCursor: '' } });
   });
-  await reload();
+  await reload(item);
   return {
     room,
     agent,
@@ -411,27 +411,33 @@ test('Work scheduling shows the linked rule’s authority @work-loop', async ({
   page,
 }) => {
   await page.clock.setFixedTime(new Date('2026-11-22T09:00:00Z'));
+  const policy = { enabled: true, mode: 'auto' };
   const value = await presentation(
     page,
-    async () => {
+    async (item) => {
+      await page.route(
+        `**/api/rooms/${item.roomId}/automation-policies`,
+        (route) =>
+          route.fulfill({
+            json: {
+              policies: [
+                {
+                  ...policy,
+                  id: item.policyId,
+                  roomId: item.roomId,
+                  sourceId: 'room',
+                  ownerUserId: item.ownerUserId,
+                },
+              ],
+            },
+          }),
+      );
       await page.reload();
     },
     {
       goal: 'Summarize weekly customer feedback',
       policyId: 'feedback-follow-up',
     },
-  );
-  const policy = {
-    id: value.item.policyId,
-    roomId: value.room.id,
-    sourceId: 'room',
-    ownerUserId: value.item.ownerUserId,
-    enabled: true,
-    mode: 'auto',
-  };
-  await page.route(
-    `**/api/rooms/${value.room.id}/automation-policies`,
-    (route) => route.fulfill({ json: { policies: [policy] } }),
   );
   const openFollowUp = async () => {
     await value.open();
@@ -3343,4 +3349,78 @@ test('new Work declares automatic completion while a saved legacy draft keeps hu
       ).json()
     ).item,
   ).toMatchObject({ completionMode: 'human', tasks: [] });
+});
+
+test('a denied earlier Work Activity page hides the accepted page and preserves the unfinished answer', async ({
+  page,
+}, info) => {
+  const value = await presentation(
+    page,
+    async () => {
+      await page.reload();
+    },
+    {
+      status: 'waiting_for_person',
+      question: 'Which launch day?',
+      questionKind: 'judgment',
+    },
+  );
+  let denyEarlier = true;
+  await page.route(
+    `**/api/work-items/${value.item.id}/history/timeline?*`,
+    (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get('cursor');
+      if (cursor && denyEarlier)
+        return route.fulfill({
+          status: 403,
+          json: { error: 'Progress is no longer available.' },
+        });
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: cursor ? 'earlier' : 'latest',
+              seq: cursor ? 1 : 2,
+              kind: 'wait',
+              content: cursor ? 'Earlier progress' : 'Accepted progress',
+              createdAt: value.item.createdAt,
+            },
+          ],
+          cursor: cursor ?? '',
+          nextCursor: cursor ? '' : 'earlier',
+        },
+      });
+    },
+  );
+  await value.open();
+  const answer = detail(page).getByLabel('Your answer', { exact: true });
+  await answer.fill('Thursday');
+  await detail(page)
+    .getByRole('button', { name: 'Activity', exact: true })
+    .click();
+  const activity = detail(page).getByRole('region', {
+    name: 'Activity',
+    exact: true,
+  });
+  const record = activity.getByText('Accepted progress', { exact: true });
+  await expect(record).toBeVisible();
+  await activity.getByRole('button', { name: 'Earlier', exact: true }).click();
+  await expect(activity.getByRole('alert')).toContainText(
+    'Progress is no longer available.',
+  );
+  await activity.screenshot({
+    path: info.outputPath('denied-work-activity.png'),
+  });
+  await expect(record).toHaveCount(0);
+  denyEarlier = false;
+  await activity
+    .getByRole('button', { name: 'Retry Activity', exact: true })
+    .click();
+  await expect(
+    activity.getByText('Earlier progress', { exact: true }),
+  ).toBeVisible();
+  await detail(page)
+    .getByRole('button', { name: 'Back to item', exact: true })
+    .click();
+  await expect(answer).toHaveValue('Thursday');
 });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -12,7 +13,7 @@ import (
 func enqueueLegacyTaskRun(ctx context.Context, q *sqlgen.Queries, task *CollaborationTask, agentID, instruction string) error {
 	participant, _ := taskParticipant(*task, agentID)
 	budget := task.Budget
-	run := Run{ID: newID(), TaskID: task.ID, RoomID: task.RoomID, ThreadRootID: task.ThreadRootID, OriginMessageID: task.OriginMessageID, ResourceID: task.ResourceID, InputCommit: task.CheckpointCommit, TaskInputRevision: task.InputRevision, RequestedByUserID: task.RequestedByUserID, RunnerID: participant.RunnerID, RunnerName: participant.RunnerName, AgentID: agentID, AgentSnapshot: participant.Agent, Environment: task.Environment, Prompt: instruction, Status: "queued", CreatedAt: now(), UpdatedAt: now(), Model: budget.Model, RuntimeKey: budget.RuntimeKey, MaxTokens: budget.MaxTokens, MaxSteps: budget.MaxSteps, TimeoutSeconds: budget.TimeoutSeconds, References: task.References, Files: []RunFile{}, Checks: json.RawMessage(`[]`)}
+	run := Run{ID: newID(), TaskID: task.ID, RoomID: task.RoomID, ThreadRootID: task.ThreadRootID, OriginMessageID: task.OriginMessageID, ResourceID: task.ResourceID, InputCommit: task.CheckpointCommit, TaskInputRevision: task.InputRevision, RequestedByUserID: task.RequestedByUserID, RunnerID: participant.RunnerID, RunnerName: participant.RunnerName, AgentID: agentID, AgentSnapshot: participant.Agent, Environment: task.Environment, Prompt: instruction, Status: "queued", CreatedAt: now(), UpdatedAt: now(), Model: budget.Model, RuntimeKey: budget.RuntimeKey, MaxTokens: budget.MaxTokens, MaxSteps: budget.MaxSteps, TimeoutSeconds: budget.TimeoutSeconds, References: task.References, Files: []runfiles.File{}, Checks: json.RawMessage(`[]`)}
 	raw, _ := json.Marshal(run)
 	if err := q.CreateRun(ctx, sqlgen.CreateRunParams{ID: run.ID, RoomID: run.RoomID, ThreadRootID: nullableParent(run.ThreadRootID), OriginMessageID: run.OriginMessageID, ResourceID: run.ResourceID, AgentID: run.AgentID, Status: run.Status, Snapshot: string(raw), RequestedByUserID: run.RequestedByUserID, CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt}); err != nil {
 		return err

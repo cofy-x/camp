@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"unicode/utf8"
 
+	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -31,20 +32,32 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if r.Context().Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 		return
 	}
-	var e *storage.Error
-	if errors.As(err, &e) {
-		if status := storageErrorStatus(e.Code); status != http.StatusInternalServerError {
-			writeError(w, status, e.Code, e.Message)
-			return
-		}
+	code, message := publicError(err)
+	if status := errorStatus(code); status != http.StatusInternalServerError {
+		writeError(w, status, code, message)
+		return
 	}
 	a.logger.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 	writeError(w, http.StatusInternalServerError, "internal_error", "The operation could not be saved. Please try again.")
 }
 
-// storageErrorStatus keeps protocol choices at the HTTP boundary. Unknown errors
+func publicError(err error) (code, message string) {
+	var e *storage.Error
+	switch {
+	case errors.As(err, &e):
+		return e.Code, e.Message
+	case errors.Is(err, resources.ErrUploadName):
+		return "invalid_upload", resources.ErrUploadName.Error()
+	case errors.Is(err, resources.ErrUploadSize):
+		return "file_too_large", resources.ErrUploadSize.Error()
+	default:
+		return "", ""
+	}
+}
+
+// errorStatus keeps protocol choices at the HTTP boundary. Unknown errors
 // remain internal failures until their public response has been defined here.
-func storageErrorStatus(code string) int {
+func errorStatus(code string) int {
 	switch code {
 	case "invalid_repository", "invalid_delivery", "invalid_project", "invalid_memory", "invalid_work_item", "invalid_subscription", "invalid_source", "invalid_page", "invalid_avatar", "invalid_task", "invalid_intent", "invalid_review", "invalid_team", "invalid_user", "invalid_password", "invalid_invite", "invalid_draft", "invalid_cursor",
 		"invalid_runner", "invalid_import", "invalid_artifact", "invalid_command", "invalid_lease", "invalid_result":

@@ -4,9 +4,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +91,34 @@ func TestBundleRejectsEscapingLinksAndMissingInventory(t *testing.T) {
 				t.Fatal("Invalid release was accepted", kind)
 			}
 		})
+	}
+}
+
+func TestPinnedManifestChecksumOrder(t *testing.T) {
+	dir, manifest := fixtureBundle(t)
+	writeBundleManifest(t, dir, manifest)
+	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := runtimePin{Platform: manifest.Platform, ManifestSHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
+	sums := filepath.Join(dir, "SHA256SUMS")
+	if _, err := verifyPinnedRuntime(dir, pin); err == nil || err.Error() != "The pinned artifact is not a Camp execution runtime" {
+		t.Fatalf("a verified legacy bundle cannot be used as a managed runtime: %v", err)
+	}
+	if err := os.Remove(sums); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifyPinnedRuntime(dir, runtimePin{}); err == nil || err.Error() != "The installed runtime manifest differs from this installer’s fixed release" {
+		t.Fatalf("missing pin must fail before opening checksum sidecar: %v", err)
+	}
+	if _, err := verifyPinnedRuntime(dir, pin); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("matching pin must still require checksum sidecar: %v", err)
+	}
+	if err := os.WriteFile(sums, []byte(fmt.Sprintf("%064d  manifest.json\n", 0)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifyPinnedRuntime(dir, pin); err == nil || !strings.HasPrefix(err.Error(), "Runner manifest checksum failed; download the release again") {
+		t.Fatalf("matching pin must still verify checksum sidecar: %v", err)
 	}
 }

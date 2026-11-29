@@ -1,12 +1,9 @@
 package storage
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
-	"io"
 	"strings"
 	"time"
 
@@ -15,6 +12,7 @@ import (
 )
 
 const attentionPageBytes = 320 << 10
+const attentionCursorBytes = 2048
 
 type AttentionTarget struct {
 	App        string `json:"app"`
@@ -76,34 +74,16 @@ type attentionCursor struct {
 	ID        string `json:"id"`
 }
 
-func encodeAttentionCursor(cursor attentionCursor) string {
-	raw, _ := json.Marshal(cursor)
-	return base64.RawURLEncoding.EncodeToString(raw)
-}
-
 func decodeAttentionCursor(raw string, expected attentionCursor) (attentionCursor, error) {
-	invalid := func() (attentionCursor, error) {
-		return attentionCursor{}, problem("invalid_page", "Carry the original attention cursor with the same account and filters.")
-	}
-	if len(raw) > 2048 {
-		return invalid()
-	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(raw)
-	if err != nil || base64.RawURLEncoding.EncodeToString(decoded) != raw {
-		return invalid()
-	}
+	invalid := problem("invalid_page", "Carry the original attention cursor with the same account and filters.")
 	var out attentionCursor
-	decoder := json.NewDecoder(bytes.NewReader(decoded))
-	decoder.DisallowUnknownFields()
-	var extra any
-	if decoder.Decode(&out) != nil || decoder.Decode(&extra) != io.EOF {
-		return invalid()
+	if !canonicalCursorToken.decode(raw, attentionCursorBytes, &out) {
+		return attentionCursor{}, invalid
 	}
-	canonical, _ := json.Marshal(out)
 	_, stampErr := time.Parse(time.RFC3339Nano, out.CreatedAt)
 	prefix, entity, found := strings.Cut(out.ID, ":")
-	if !bytes.Equal(canonical, decoded) || out.Version != 1 || out.ActorID != expected.ActorID || out.RoomID != expected.RoomID || out.Kind != expected.Kind || out.Priority < 0 || out.Priority > 2 || stampErr != nil || len(out.CreatedAt) > 64 || !found || entity == "" || !validText(out.ID, 256, false) || (prefix != "work" && prefix != "review" && prefix != "task" && prefix != "delivery") {
-		return invalid()
+	if out.Version != 1 || out.ActorID != expected.ActorID || out.RoomID != expected.RoomID || out.Kind != expected.Kind || out.Priority < 0 || out.Priority > 2 || stampErr != nil || len(out.CreatedAt) > 64 || !found || entity == "" || !validText(out.ID, 256, false) || (prefix != "work" && prefix != "review" && prefix != "task" && prefix != "delivery") {
+		return attentionCursor{}, invalid
 	}
 	return out, nil
 }
@@ -179,7 +159,7 @@ func (s *Store) Attention(ctx context.Context, options AttentionOptions) (out At
 			if err != nil {
 				return err
 			}
-			if len(raw)+2049 > attentionPageBytes {
+			if len(raw)+attentionCursorBytes+1 > attentionPageBytes {
 				out.Items = out.Items[:len(out.Items)-1]
 				if len(out.Items) == 0 {
 					return problem("invalid_page", "This attention item exceeds the bounded response.")
@@ -190,7 +170,7 @@ func (s *Store) Attention(ctx context.Context, options AttentionOptions) (out At
 			cursor.Priority, cursor.CreatedAt, cursor.ID = row.Priority, row.CreatedAt, row.ID
 		}
 		if out.HasMore {
-			out.NextCursor = encodeAttentionCursor(cursor)
+			out.NextCursor = encodePageCursor(cursor)
 		}
 		return nil
 	})

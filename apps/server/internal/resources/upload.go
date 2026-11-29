@@ -6,15 +6,16 @@ import (
 	"os"
 	"strings"
 	"time"
-
-	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
+
+var ErrUploadName = errors.New("Choose a filename of at most 255 UTF-8 bytes without paths, control characters, or credential names.")
+var ErrUploadSize = errors.New("Attachments must be no larger than 8 MiB.")
 
 // ValidateUploadName accepts a single filename, never a client-supplied path.
 // Browser uploads use the same credential boundary as imported directories.
 func ValidateUploadName(name string) error {
 	if len(name) > 255 || strings.TrimSpace(name) == "" || strings.Contains(name, "/") || !validPath(name) {
-		return &storage.Error{Code: "invalid_upload", Message: "Choose a filename of at most 255 UTF-8 bytes without paths, control characters, or credential names."}
+		return ErrUploadName
 	}
 	return nil
 }
@@ -26,7 +27,7 @@ func (manager *Manager) Upload(ctx context.Context, id, name string, content []b
 		return ImportResult{}, err
 	}
 	if len(content) > MaxFileBytes {
-		return ImportResult{}, &storage.Error{Code: "file_too_large", Message: "Attachments must be no larger than 8 MiB."}
+		return ImportResult{}, ErrUploadSize
 	}
 	manager.mu.Lock()
 	defer manager.mu.Unlock()

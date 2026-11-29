@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 	"net/http"
 	"strings"
@@ -36,7 +37,7 @@ func TestTaskSummaryExposesOnlyCurrentCapturedRecoveryCandidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	run.Status, run.ResultCommit = "failed", strings.Repeat("b", 40)
-	run.Files = []storage.RunFile{{Path: "index.html", Status: "added"}}
+	run.Files = []runfiles.File{{Path: "index.html", Status: "added"}}
 	if _, err = f.store.FinishRemoteRun(ctx, attempt.ID, runner.ID, "captured", strings.Repeat("c", 64), run, "Captured partial files.", false, true); err != nil {
 		t.Fatal(err)
 	}

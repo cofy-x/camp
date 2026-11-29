@@ -15,13 +15,6 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
-type writer struct{ sync.Mutex }
-
-func (w *writer) WithResourceWriter(_ context.Context, _ string, apply func() error) error {
-	w.Lock()
-	defer w.Unlock()
-	return apply()
-}
 func fixture(t *testing.T) (context.Context, *Service, storage.Resource) {
 	t.Helper()
 	ctx := context.Background()
@@ -49,7 +42,7 @@ func fixture(t *testing.T) (context.Context, *Service, storage.Resource) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ctx, New(s, f, &writer{}), r
+	return ctx, New(s, f), r
 }
 func code(t *testing.T, err error, want string) {
 	t.Helper()
@@ -68,7 +61,11 @@ func TestSharedEditsConflictRetryAndRestore(t *testing.T) {
 		wg.Go(func() {
 			v, err := s.Edit(ctx, r.ID, first)
 			if err != nil {
-				t.Error(err)
+				var problem *storage.Error
+				if !errors.As(err, &problem) || problem.Code != "resource_busy" {
+					t.Error(err)
+				}
+				return
 			}
 			out <- v
 		})
@@ -135,6 +132,33 @@ func TestSharedEditsConflictRetryAndRestore(t *testing.T) {
 	code(t, err, "invalid_resource")
 }
 
+func TestPublicationReceiptRecoveryWhileAnotherWriterHoldsLease(t *testing.T) {
+	ctx, service, resource := fixture(t)
+	first := Edit{RequestID: "first", ExpectedCommit: resource.CurrentCommit, Path: "notes.md", Content: "First draft"}
+	saved, err := service.Edit(ctx, resource.ID, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := service.store.AcquirePublicationLease(ctx, resource.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := service.Edit(ctx, resource.ID, first)
+	if err != nil || replayed.Publication.ID != saved.Publication.ID || replayed.Resource.CurrentCommit != saved.Publication.Commit {
+		t.Fatal("lost the committed receipt while another writer was active", err)
+	}
+	pending := Edit{RequestID: "next", ExpectedCommit: saved.Publication.Commit, Path: first.Path, Content: "Next draft"}
+	_, err = service.Edit(ctx, resource.ID, pending)
+	code(t, err, "resource_busy")
+	if err := service.store.ReleaseResourceLease(ctx, lease); err != nil {
+		t.Fatal(err)
+	}
+	next, err := service.Edit(ctx, resource.ID, pending)
+	if err != nil || next.Publication.PreviousCommit != saved.Publication.Commit {
+		t.Fatal("could not retry the same save after the writer released its lease", err)
+	}
+}
+
 func TestPublicationFailureKeepsPointerAndAllowsSameRetry(t *testing.T) {
 	ctx, s, r := fixture(t)
 	user, _ := storage.UserFromContext(ctx)
@@ -144,8 +168,15 @@ func TestPublicationFailureKeepsPointerAndAllowsSameRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.store.Publish(storage.WithUser(ctx, storage.User{ID: "missing"}), storage.PublishInput{ResourceID: r.ID, ExpectedCommit: r.CurrentCommit, Commit: commit, Kind: "edit", Path: "draft.md", RequestID: "attempt", RequestHash: strings.Repeat("a", 64)})
+	lease, err := s.store.AcquirePublicationLease(ctx, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.store.Publish(storage.WithUser(ctx, storage.User{ID: "missing"}), lease, storage.PublishInput{ResourceID: r.ID, ExpectedCommit: r.CurrentCommit, Commit: commit, Kind: "edit", Path: "draft.md", RequestID: "attempt", RequestHash: strings.Repeat("a", 64)})
 	code(t, err, "forbidden")
+	if err = s.store.ReleaseResourceLease(ctx, lease); err != nil {
+		t.Fatal(err)
+	}
 	current, _ := s.store.GetResource(ctx, r.ID)
 	if current.CurrentCommit != r.CurrentCommit {
 		t.Fatal("failed transaction moved pointer")

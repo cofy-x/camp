@@ -12,12 +12,8 @@ import { teamApi, type User } from './api';
 import { useAccount } from './AuthContext';
 import { flushPrivateDrafts } from './draftRegistry';
 import { useRead, useReadStore } from '../shared/reads/useRead';
-import type {
-  Message,
-  Reference,
-  Run,
-  WorkspaceEvent,
-} from '../features/workspace/api';
+import type { Message, Reference, Run } from '../features/workspace/api';
+import type { WorkspaceEvent } from '../shared/reads/invalidation';
 import type { SourceEvent } from '../features/automation/api';
 import type { AttentionPage } from '../features/attention/api';
 
@@ -185,15 +181,10 @@ export function TeamProvider({
           batch = [];
         }, 180);
     });
-    const visible = () => {
-      if (document.visibilityState !== 'hidden') store.invalidateAll();
-    };
-    document.addEventListener('visibilitychange', visible);
     return () => {
       source.close();
       clearTimeout(timer);
       clearTimeout(fallback);
-      document.removeEventListener('visibilitychange', visible);
     };
   }, [initialCursor, store, user.id]);
   const readRoom = useCallback((roomId: string, seq: number) => {

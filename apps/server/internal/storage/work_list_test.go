@@ -203,10 +203,10 @@ func TestWorkDesktopCursorAuthorityAndRetainedDisabledOwnerVisibility(t *testing
 	requireCode(t, err, "invalid_page")
 	decoded, _ := decodeWorkListCursor(first.NextCursor, workListCursor{Actor: actorID(member), Scope: "mine", View: "active"})
 	decoded.Priority = 2
-	_, err = s.ListWorkItems(member, WorkListOptions{Cursor: encodeWorkListCursor(decoded)})
+	_, err = s.ListWorkItems(member, WorkListOptions{Cursor: encodePageCursor(decoded)})
 	requireCode(t, err, "invalid_page")
 	decoded.Priority, decoded.Through = 0, 1<<50
-	_, err = s.ListWorkItems(member, WorkListOptions{Cursor: encodeWorkListCursor(decoded)})
+	_, err = s.ListWorkItems(member, WorkListOptions{Cursor: encodePageCursor(decoded)})
 	requireCode(t, err, "invalid_page")
 	_, err = s.ListWorkItems(context.Background(), WorkListOptions{Scope: "team"})
 	requireCode(t, err, "unauthenticated")

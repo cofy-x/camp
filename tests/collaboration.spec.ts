@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import type {
   Task,
   TaskRecoveryRun,
@@ -1407,5 +1407,103 @@ for (const host of ['Workspace', 'Work'] as const) {
       }),
     ).toBeChecked();
     expect(writes).toEqual([]);
+  });
+}
+
+for (const scope of ['list', 'task', 'members'] as const) {
+  test(`a revoked collaboration ${scope} hides its accepted data and recovers on retry`, async ({
+    page,
+  }, info) => {
+    const value = await fixture(page, `denied-${scope}-${info.project.name}`);
+    value.setTask({
+      status: 'waiting_for_person',
+      question: {
+        id: 'question',
+        text: 'Which team will use the guide?',
+        options: [],
+        answer: '',
+        answeredByUserId: '',
+      },
+    });
+    const denied = `Access to the ${scope} was withdrawn.`;
+    const deny = (route: Route) =>
+      route.fulfill({ status: 403, json: { error: denied } });
+    const draft = 'An unsubmitted answer.';
+    let path = `**/api/tasks/${value.task.id}?*`;
+    let panel = detail(page);
+    let target = panel.getByRole('heading', { name: value.task.goal });
+    let retry = 'Refresh';
+    if (scope === 'list') {
+      path = `**/api/rooms/${value.room.id}/tasks?*`;
+      await page.route(path, (route) => {
+        const older =
+          new URL(route.request().url()).searchParams.get('cursor') === 'older';
+        return route.fulfill({
+          json: {
+            tasks: [
+              {
+                ...value.task,
+                goal: older ? 'An older collaboration' : value.task.goal,
+              },
+            ],
+            nextCursor: older ? '' : 'older',
+          },
+        });
+      });
+      await value.refresh();
+      await openRoomMore(page, 'Execution history…');
+      panel = workspace(page).getByRole('region', {
+        name: 'Collaborations',
+        exact: true,
+      });
+      await panel.getByRole('button', { name: 'Older', exact: true }).click();
+      await expect(
+        panel.getByRole('button', { name: 'Latest', exact: true }),
+      ).toBeVisible();
+      target = panel.getByRole('button', { name: 'An older collaboration' });
+      retry = 'Retry';
+    } else if (scope === 'task') {
+      await value.open();
+      await panel.getByLabel('Your answer', { exact: true }).fill(draft);
+    } else {
+      path = `**/api/rooms/${value.room.id}/members`;
+      value.setTask({ status: 'needs_attention', question: undefined });
+      await value.open();
+      await panel
+        .getByRole('button', { name: 'Continue…', exact: true })
+        .click();
+      await panel
+        .getByRole('checkbox', { name: 'Change participants or Runners' })
+        .check();
+      target = panel.getByRole('checkbox', {
+        name: value.agents[0].name,
+        exact: true,
+      });
+      retry = 'Retry Agents';
+    }
+    await expect(target).toBeVisible();
+    await page.route(path, deny);
+    if (scope === 'members')
+      await value.notify(
+        'membership.updated',
+        value.room.id,
+        value.agents[0].id,
+      );
+    else await value.refresh();
+    const alert = panel.getByRole('alert').filter({ hasText: denied });
+    await expect(alert).toBeVisible();
+    await panel.screenshot({ path: info.outputPath(`denied-${scope}.png`) });
+    await expect(target).toHaveCount(0);
+    if (scope === 'list')
+      await expect(
+        panel.getByRole('navigation', { name: 'Collaboration pages' }),
+      ).toHaveCount(0);
+    await page.unroute(path, deny);
+    await alert.getByRole('button', { name: retry, exact: true }).click();
+    await expect(target).toBeVisible();
+    if (scope === 'task')
+      await expect(
+        panel.getByLabel('Your answer', { exact: true }),
+      ).toHaveValue(draft);
   });
 }

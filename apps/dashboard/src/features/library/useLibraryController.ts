@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -17,7 +18,8 @@ import {
   type LibraryResource,
   type Publication,
 } from './api';
-import type { Reference, Room } from '../workspace/api';
+import type { Reference } from '../workspace/api';
+import type { FileVersion } from '../../shared/content/fileVersion';
 import { useTeam } from '../../team/TeamContext';
 import { useRead } from '../../shared/reads/useRead';
 import { useAccount } from '../../team/AuthContext';
@@ -26,6 +28,8 @@ import type { PrivateDraftSummary } from '../../team/api';
 import { readTextFile } from './textFile';
 import { useLibraryPublication } from './useLibraryPublication';
 import { useLibraryView } from './useLibraryView';
+
+const emptyListing: LibraryListing = { rooms: [], resources: [] };
 
 // Owns reads, mutations and recovery for this mounted view.
 export function useLibraryController({ desktop, window }: AppWindowProps) {
@@ -49,6 +53,10 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   const sourcesToggle = useRef<HTMLButtonElement>(null);
   const importLauncher = useRef<HTMLButtonElement>(null);
   const libraryActions = useRef<HTMLButtonElement>(null);
+  const fileSelection = useRef<HTMLDivElement>(null);
+  const previewPosition = useRef<{ file: FileVersion; top: number } | null>(
+    null,
+  );
   const sourcesPanel = useRef<HTMLElement>(null);
   const closeSources = () => {
     setSourcesOpen(false);
@@ -70,8 +78,6 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   const appliedNavigation = useRef(0);
   const selectedResource = useRef(window.params.resourceId ?? '');
   const { user } = useAccount();
-  const [resources, setResources] = useState<LibraryResource[]>([]);
-  const [rooms, setRooms] = useState<Room[]>([]);
   const [resourceId, setResourceId] = useState(window.params.resourceId ?? '');
   const [requestedPath, setPath] = useState('');
   const historyRead = useRead<{ publications: Publication[] }>(
@@ -92,12 +98,12 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   } | null>(null);
   const [error, setError] = useState('');
   const libraryRead = useRead<LibraryListing>('/library');
+  const { resources, rooms } = libraryRead.data ?? emptyListing;
   const draftsRead = useRead<{ drafts: PrivateDraftSummary[] }>(
     '/me/drafts?kind=document',
     { enabled: Boolean(libraryRead.data) && !importOpen && !editor },
   );
   const drafts = draftsRead.data?.drafts ?? [];
-  const libraryError = libraryRead.error;
   const loading = libraryRead.loading;
   const filesRead = useRead<{ files: string[]; commit: string }>(
     resourceId
@@ -110,6 +116,18 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   const commit = filesRead.data?.commit ?? '';
   const path = files.includes(requestedPath) ? requestedPath : (files[0] ?? '');
   useEffect(() => setReviewScope(null), [resourceId, path]);
+  useLayoutEffect(() => {
+    if (reviewScope) return;
+    const position = previewPosition.current;
+    previewPosition.current = null;
+    if (
+      fileSelection.current &&
+      position?.file.resourceId === resourceId &&
+      position.file.path === path &&
+      position.file.commit === commit
+    )
+      fileSelection.current.scrollTop = position.top;
+  }, [reviewScope, resourceId, path, commit]);
   const [pending, setPending] = useState(false);
   const editorRequest = useRef(0);
   const editorController = useRef<AbortController | null>(null);
@@ -192,20 +210,26 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
                   if (saved)
                     setRequestReview({
                       roomId: room.id,
-                      resourceId: selected.resourceId!,
-                      path: selected.path!,
-                      commit: selected.commit!,
+                      resourceId: selected.resourceId,
+                      path: selected.path,
+                      commit: selected.commit,
                     });
                 });
               },
             },
             {
               label: 'Review history…',
-              action: () =>
+              action: () => {
+                // Short windows share the outer scroller between the preview and history.
+                previewPosition.current ??= {
+                  file: selected,
+                  top: fileSelection.current?.scrollTop ?? 0,
+                };
                 setReviewScope({
                   resourceId: resource.id,
-                  path: selected.path!,
-                }),
+                  path: selected.path,
+                });
+              },
             },
           ],
         });
@@ -259,18 +283,20 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     () => desktop.beforeClose(window.id, flushPrivateDrafts),
     [desktop, window.id],
   );
+  const editingResource = Boolean(editor || requestReview || environmentOpen);
   useEffect(() => {
     const result = libraryRead.data;
     if (!result) return;
-    setResources(result.resources);
-    setRooms(result.rooms);
-    setResourceId((current) =>
-      result.resources.some((item) => item.id === current)
-        ? current
-        : (result.resources.find((item) => !item.immutable)?.id ??
-          result.resources[0]?.id ??
-          ''),
-    );
+    // A filtered catalog can omit the selected resource. Keep its mounted
+    // form until the user navigates or its current resource returns.
+    if (!editingResource)
+      setResourceId((current) =>
+        result.resources.some((item) => item.id === current)
+          ? current
+          : (result.resources.find((item) => !item.immutable)?.id ??
+            result.resources[0]?.id ??
+            ''),
+      );
     setTargetRoom((current) =>
       result.rooms.some((item) => item.id === current)
         ? current
@@ -283,7 +309,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
           result.rooms[0]?.id ??
           ''),
     );
-  }, [libraryRead.data]);
+  }, [libraryRead.data, editingResource]);
   useEffect(() => {
     const intent = team.navigation;
     if (
@@ -338,6 +364,11 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     setRequestReview,
   ]);
   const resource = resources.find((item) => item.id === resourceId);
+  const libraryError =
+    libraryRead.error ||
+    (editingResource && libraryRead.data && !resource
+      ? 'This resource is no longer listed in Library.'
+      : '');
   const location =
     (resource &&
       !resource.immutable &&
@@ -373,16 +404,16 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     rooms.find(
       (item) => item.resourceId === resourceId && item.id === targetRoom,
     ) ?? rooms.find((item) => item.resourceId === resourceId);
-  const reference: Reference | null =
-    resource && path
-      ? {
+  const reference =
+    resource && path && commit
+      ? ({
           ...(resource.source ?? {}),
           kind: 'file',
           resourceId: resource.id,
           path,
           commit,
           title: path.split('/').at(-1) ?? path,
-        }
+        } satisfies Reference)
       : null;
 
   async function selectResource(id: string) {
@@ -677,6 +708,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     sourcesToggle,
     importLauncher,
     libraryActions,
+    fileSelection,
     sourcesPanel,
     closeSources,
     requestReview,

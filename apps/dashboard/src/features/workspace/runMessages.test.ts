@@ -30,13 +30,13 @@ describe('completed run replies', () => {
   it('loads the exact reply without downloading the surrounding conversation', async () => {
     const reply = message(501, { authorKind: 'agent', runId: run.id });
     const fetch = vi
-      .spyOn(workspaceApi, 'runReply')
-      .mockResolvedValue({ message: reply });
-    const conversation = vi.spyOn(workspaceApi, 'messages');
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ message: reply }));
     const signal = new AbortController().signal;
-    expect(await findRunReply(run, signal)).toBe(reply);
-    expect(fetch.mock.calls).toEqual([[run.id, signal]]);
-    expect(conversation).not.toHaveBeenCalled();
+    expect(await findRunReply(run, signal)).toEqual(reply);
+    expect(fetch.mock.calls).toEqual([
+      [`/api/runs/${run.id}/reply`, expect.objectContaining({ signal })],
+    ]);
   });
 
   it('retains an existing execution with no Agent reply as an empty result', async () => {

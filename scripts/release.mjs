@@ -125,13 +125,13 @@ export async function serverBuildFlags(identity) {
       throw new Error(
         'Build matching Runner packages before the release Server.',
       );
-    runnerEntries(runner);
+    runnerCatalogPlatforms(runner);
     flags += ` -X github.com/cofy-x/camp/apps/server/internal/releaseinfo.manifestBase64=${data.toString('base64')}`;
   }
   return flags;
 }
 
-function runnerEntries(descriptor, { partial = false } = {}) {
+function runnerCatalogPlatforms(descriptor, { partial = false } = {}) {
   const platforms = Object.keys(descriptor.runners ?? {});
   if (
     descriptor.schema !== 2 ||
@@ -142,19 +142,15 @@ function runnerEntries(descriptor, { partial = false } = {}) {
     throw new Error(
       'The release requires the complete supported Runner platform set.',
     );
-  return platforms.flatMap((platform) => {
-    const runner = descriptor.runners[platform];
-    if (!runner || !/^[a-f0-9]{64}$/.test(runner.runtime?.manifestSHA256))
+  for (const platform of platforms) {
+    if (
+      !/^[a-f0-9]{64}$/.test(
+        descriptor.runners[platform]?.runtime?.manifestSHA256,
+      )
+    )
       throw new Error('Invalid runtime manifest identity.');
-    return [
-      [runner.installer, `camp-runner-${platform}.tar.gz`],
-      [
-        runner.runtime,
-        `camp-runtime-${platform}-${runner.runtime.sha256}.tar.gz`,
-      ],
-      [runner.offline, `camp-runner-offline-${platform}.tar.gz`],
-    ];
-  });
+  }
+  return platforms;
 }
 
 // Native builders contribute one platform each. The Server embeds the combined
@@ -174,7 +170,7 @@ export async function mergeRunnerReleases(directory, identity, options = {}) {
       if (options.partial && error.code === 'ENOENT') continue;
       throw error;
     }
-    runnerEntries(descriptor, { partial: true });
+    runnerCatalogPlatforms(descriptor, { partial: true });
     if (
       Object.keys(descriptor.runners).join(',') !== platform ||
       descriptor.version !==
@@ -190,7 +186,7 @@ export async function mergeRunnerReleases(directory, identity, options = {}) {
       throw new Error('Runner contributions use different protocols.');
     combined.runners[platform] = descriptor.runners[platform];
   }
-  runnerEntries(combined ?? {}, options);
+  runnerCatalogPlatforms(combined ?? {}, options);
   const destination = join(directory, 'runner-release.json');
   await writeFile(
     `${destination}.pending`,
@@ -216,7 +212,7 @@ export async function hashFile(filename) {
   return digest.digest('hex');
 }
 
-export async function treeBytes(directory) {
+async function treeBytes(directory) {
   let bytes = 0;
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const filename = join(directory, entry.name);
@@ -226,7 +222,10 @@ export async function treeBytes(directory) {
   return bytes;
 }
 
-export async function archiveTree(directory, { cacheDirectory } = {}) {
+export async function archiveTree(
+  directory,
+  { cacheDirectory, contentAddressed = false } = {},
+) {
   const filename = `${directory}.tar.gz`;
   await rm(filename, { force: true });
   await command(go, [
@@ -236,12 +235,62 @@ export async function archiveTree(directory, { cacheDirectory } = {}) {
     directory,
     filename,
   ]);
-  return {
-    filename: basename(filename),
-    sha256: await hashFile(filename),
+  const sha256 = await hashFile(filename);
+  const destination = contentAddressed
+    ? `${directory}-${sha256}.tar.gz`
+    : filename;
+  const artifact = {
+    filename: basename(destination),
+    sha256,
     bytes: (await lstat(filename)).size,
     unpackedBytes: await treeBytes(directory),
   };
+  if (contentAddressed) await rename(filename, destination);
+  return artifact;
+}
+
+function releaseArchives(runners, servers, orderedRunnerPlatforms) {
+  const entries = orderedRunnerPlatforms.flatMap((platform) => {
+    const runner = runners?.[platform];
+    return [
+      [runner?.installer, `camp-runner-${platform}.tar.gz`],
+      [
+        runner?.runtime,
+        `camp-runtime-${platform}-${runner?.runtime?.sha256}.tar.gz`,
+      ],
+      [runner?.offline, `camp-runner-offline-${platform}.tar.gz`],
+    ];
+  });
+  for (const platform of serverPlatforms)
+    entries.push([servers?.[platform], `camp-server-${platform}.tar.gz`]);
+  return entries.map(([artifact, expected]) => {
+    if (
+      !artifact ||
+      artifact.filename !== expected ||
+      typeof artifact.sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(artifact.sha256) ||
+      !Number.isSafeInteger(artifact.bytes) ||
+      artifact.bytes <= 0 ||
+      artifact.bytes >= 2 ** 31
+    )
+      throw new Error('Invalid release artifact.');
+    return artifact;
+  });
+}
+
+// Compare every supported artifact before the first download. Published catalogs
+// may carry other metadata alongside these entries.
+export function publicReleaseArchives(catalog, runner, server) {
+  const archives = releaseArchives(
+    runner.runners,
+    server.servers,
+    runnerPlatforms,
+  );
+  assert.deepEqual(
+    archives,
+    releaseArchives(catalog.runners, catalog.servers, runnerPlatforms),
+  );
+  return archives;
 }
 
 // Validate the closed set of distributable files again after CI transfer.
@@ -284,21 +333,13 @@ export async function verifyRelease(directory, version, sourceCommit) {
     throw new Error(
       'The container Server must match the Linux Server package.',
     );
-  const entries = [
-    ...runnerEntries(runner),
-    ...serverPlatforms.map((platform) => [
-      server.servers[platform],
-      `camp-server-${platform}.tar.gz`,
-    ]),
-  ];
-  for (const [artifact, expected] of entries) {
+  const artifacts = releaseArchives(
+    runner.runners,
+    server.servers,
+    runnerCatalogPlatforms(runner),
+  );
+  for (const artifact of artifacts) {
     if (
-      !artifact ||
-      artifact.filename !== expected ||
-      !/^[a-f0-9]{64}$/.test(artifact.sha256) ||
-      !Number.isSafeInteger(artifact.bytes) ||
-      artifact.bytes <= 0 ||
-      artifact.bytes >= 2 ** 31 ||
       !Number.isSafeInteger(artifact.unpackedBytes) ||
       artifact.unpackedBytes <= 0 ||
       artifact.unpackedBytes > 8 * 2 ** 30
@@ -322,5 +363,5 @@ export async function verifyRelease(directory, version, sourceCommit) {
         `Release checksum differs from its descriptor: ${artifact.filename}`,
       );
   }
-  return { runner, server, artifacts: entries.map(([artifact]) => artifact) };
+  return { runner, server, artifacts };
 }

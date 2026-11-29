@@ -120,6 +120,43 @@ func TestAutomationSubscriptionReceiptsScopeAndTerminalTask(t *testing.T) {
 	}
 }
 
+func TestTaskSubscriptionSharesRevisionsWithWorkWatch(t *testing.T) {
+	s, admin, _, room, writer, _ := taskFixture(t)
+	task := startTask(t, s, admin, room, writer)
+	request := orchestration.SubscriptionInput{RequestID: newID(), SourceID: "room", ThreadKey: room.ID + ":room", Enabled: true}
+	original, err := s.SetTaskSubscription(admin, task.ID, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A retained cancellation frontier survives both ways of changing the route.
+	if _, err = s.db.Exec("UPDATE automation_subscriptions SET closed_after=17 WHERE id=?", original.ID); err != nil {
+		t.Fatal(err)
+	}
+	err = s.transaction(admin, func(tx *sql.Tx) error {
+		return setWorkTaskWatch(admin, sqlgen.New(tx), task.ID, request.SourceID, request.ThreadKey, false)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := s.SetTaskSubscription(admin, task.ID, request)
+	if err != nil || replay != original {
+		t.Fatal("Work watch changed a retained task receipt", replay, err)
+	}
+	request.RequestID, request.Revision = newID(), original.Revision
+	_, err = s.SetTaskSubscription(admin, task.ID, request)
+	requireCode(t, err, "revision_conflict")
+	changes, err := s.TaskSubscriptions(admin, task.ID)
+	if err != nil || len(changes) != 1 || changes[0].Enabled || changes[0].ID != original.ID || changes[0].Revision != original.Revision+1 {
+		t.Fatal("Work watch did not advance the same subscription", changes, err)
+	}
+	request.Revision = changes[0].Revision
+	resumed, err := s.SetTaskSubscription(admin, task.ID, request)
+	if err != nil || !resumed.Enabled || resumed.ID != original.ID || resumed.Revision != request.Revision+1 {
+		t.Fatal("task did not update the current route", resumed, err)
+	}
+	assertScalar(t, s, "SELECT closed_after FROM automation_subscriptions", 17)
+}
+
 func TestTaskInputIdentityMigrationPreservesBytesAndReceipts(t *testing.T) {
 	s, actor, task, receipt := legacyTaskInputs(t)
 	if err := s.applyMigrations(ctx, migrationSourcesThrough(t, 20)); err != nil {
@@ -235,7 +272,7 @@ func TestAutomationTaskCreationUsesSponsorAndFiniteGrantWithoutHumanAuthorship(t
 	candidate := orchestration.Candidate{ID: newID(), Policy: policy, Events: []orchestration.SourceEvent{event}, Budget: orchestration.ExecutionBudget{Model: roomBudget.Model, RuntimeKey: roomBudget.RuntimeKey, MaxTokens: roomBudget.MaxTokens, MaxSteps: roomBudget.MaxSteps, TimeoutSeconds: roomBudget.TimeoutSeconds}}
 	var task CollaborationTask
 	if err = s.transaction(ctx, func(tx *sql.Tx) (err error) {
-		task, err = createAutomationTask(ctx, tx, candidate, orchestration.Assessment{Outcome: "accept", Goal: "Prepare a useful document."})
+		task, err = createAutomationTask(ctx, sqlgen.New(tx), candidate, orchestration.Assessment{Outcome: "accept", Goal: "Prepare a useful document."})
 		return err
 	}); err != nil {
 		t.Fatal(err)

@@ -194,7 +194,11 @@ func TestUploadAPIRejectsUnsafeNamesMalformedPartsAndLimits(t *testing.T) {
 	}
 	large := multipartUpload(t, path, "large", "large.bin", make([]byte, resources.MaxFileBytes+1), nil)
 	large.ContentLength = -1
-	performUpload(t, h, large, 413)
+	largeResponse := performUpload(t, h, large, 413)
+	var failure struct{ Code, Error string }
+	if err := json.Unmarshal(largeResponse.Body.Bytes(), &failure); err != nil || failure.Code != "file_too_large" || failure.Error != "Attachments must be no larger than 8 MiB." {
+		t.Fatalf("oversized file response: %+v, %v", failure, err)
+	}
 	oversized := multipartUpload(t, path, "large-body", "brief.md", []byte("brief"), nil)
 	oversized.ContentLength = resources.MaxFileBytes + 64<<10
 	performUpload(t, h, oversized, 413)

@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   MENU_HEIGHT,
   STRIP_HEIGHT,
@@ -14,12 +21,13 @@ import type {
   DesktopWindow,
   DesktopViewport,
   DialogOptions,
-  DialogResult,
   MenuItem,
   Point,
   WindowParams,
 } from '../types';
 import { viewportSize } from './useViewport';
+import { DialogQueue } from './dialogQueue';
+import type { DialogRequest } from './dialogQueue';
 
 function initialState(props: DesktopProps): DesktopLayout {
   const state = sanitizeLayout(props.initialLayout, props.apps);
@@ -66,14 +74,18 @@ export function useDesktopController(
   const [overview, setOverview] = useState(false);
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const menuCounter = useRef(0);
-  const [dialogs, setDialogs] = useState<
-    Array<{
-      id: number;
-      options: DialogOptions;
-      resolve: (result: DialogResult) => void;
-    }>
-  >([]);
-  const dialogCounter = useRef(0);
+  const [dialogRequest, setDialogRequest] = useState<DialogRequest>();
+  const [dialogs] = useState(() => new DialogQueue(setDialogRequest));
+  useEffect(() => () => dialogs.cancelAll(), [dialogs]);
+  useLayoutEffect(() => {
+    const signal = menu?.signal;
+    if (!signal) return;
+    const cancel = () =>
+      setMenu((current) => (current === menu ? null : current));
+    if (signal.aborted) cancel();
+    else signal.addEventListener('abort', cancel);
+    return () => signal.removeEventListener('abort', cancel);
+  }, [menu]);
   const closeHandlers = useRef(
     new Map<string, () => boolean | Promise<boolean>>(),
   );
@@ -210,17 +222,18 @@ export function useDesktopController(
     [],
   );
   const openMenu = useCallback((request: Omit<MenuRequest, 'id'>) => {
-    if (request.items.length)
+    if (request.items.length && !request.signal?.aborted)
       setMenu({
         ...request,
         id: ++menuCounter.current,
       });
   }, []);
   const contextMenu = useCallback(
-    (items: MenuItem[], point: Point) => {
+    (items: MenuItem[], point: Point, signal?: AbortSignal) => {
       openMenu({
         items,
         point,
+        signal,
         opener:
           document.activeElement instanceof HTMLElement
             ? document.activeElement
@@ -230,15 +243,11 @@ export function useDesktopController(
     [openMenu],
   );
   const dialog = useCallback(
-    (options: DialogOptions) =>
-      new Promise<DialogResult>((resolve) => {
-        setMenu(null);
-        setDialogs((queue) => [
-          ...queue,
-          { id: ++dialogCounter.current, options, resolve },
-        ]);
-      }),
-    [],
+    (options: DialogOptions, signal?: AbortSignal) => {
+      if (!signal?.aborted) setMenu(null);
+      return dialogs.open(options, signal);
+    },
+    [dialogs],
   );
   const beforeClose = useCallback(
     (id: string, handler: () => boolean | Promise<boolean>) => {
@@ -326,12 +335,6 @@ export function useDesktopController(
               },
       ),
     }));
-  const dialogRequest = dialogs[0];
-  const resolveDialog = (result: DialogResult) => {
-    if (!dialogRequest) return;
-    dialogRequest.resolve(result);
-    setDialogs((current) => current.slice(1));
-  };
   return {
     layout,
     setLayout,
@@ -339,9 +342,9 @@ export function useDesktopController(
     setOverview,
     menu,
     openMenu,
-    dismissMenu: () => setMenu(null),
+    dismissMenu: () =>
+      setMenu((current) => (current === menu ? null : current)),
     dialogRequest,
-    resolveDialog,
     api,
     activateWindow,
     focusDesktop,

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
 import { statusLabel } from '../workspace/api';
-import { type Task, type TaskInputPage, type TaskRunPage } from './api';
+import type { Task, TaskInputPage, TaskRunPage } from './api';
 
 // Keep one bounded page and its navigation anchors. Live updates refresh the
 // same range, without replacing the user's location or the parent write form.

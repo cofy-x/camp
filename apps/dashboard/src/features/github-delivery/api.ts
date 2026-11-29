@@ -61,7 +61,7 @@ export const githubDeliveryApi = {
   save: (input: RepositoryInput & { requestId: string; token?: string }) =>
     request<{ repository: GitHubRepository }>('/github-repositories', {
       method: 'POST',
-      body: JSON.stringify(input),
+      json: input,
     }),
   receipt: (id: string) =>
     request<{ repository: GitHubRepository }>(
@@ -70,11 +70,11 @@ export const githubDeliveryApi = {
   cancel: (id: string) =>
     request<{ repository: GitHubRepository | null; cancelled: boolean }>(
       `/github-repository-requests/${id}/cancel`,
-      { method: 'POST', body: '{}' },
+      { method: 'POST', json: {} },
     ),
   check: (workId: string, revision: number) =>
     request(`/work-items/${workId}/github-delivery/check`, {
       method: 'POST',
-      body: JSON.stringify({ revision }),
+      json: { revision },
     }),
 };

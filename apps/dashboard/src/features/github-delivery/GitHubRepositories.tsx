@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { Button, Checkbox } from '@cofy-x/camp-platinum';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import { registerDraftWriter } from '../../team/draftRegistry';
-import { DraftRecovery } from '../../shared/drafts/DraftRecovery';
+import { DraftRecovery } from '../../team/DraftRecovery';
 import { useRead } from '../../shared/reads/useRead';
 import { APIError } from '../../shared/api/http';
 import {

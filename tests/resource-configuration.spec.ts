@@ -387,10 +387,21 @@ test('structured command checks retain literal arguments through editing and rem
   await first
     .getByRole('textbox', { name: 'Name', exact: true })
     .fill('retained');
-  await expect(
-    panel.getByRole('button', { name: 'Save', exact: true }),
-  ).toBeInViewport();
-  await panel.getByRole('button', { name: 'Save', exact: true }).click();
+  const save = panel.getByRole('button', { name: 'Save', exact: true });
+  const libraryHeight = await library(page)
+    .locator('.camp-library')
+    .evaluate((node) => node.clientHeight);
+  if (libraryHeight <= 420) {
+    await expect(panel).toHaveCSS('overflow-y', 'auto');
+    await expect(panel.locator('.library-environment-body')).toHaveCSS(
+      'overflow-y',
+      'visible',
+    );
+    await save.scrollIntoViewIfNeeded();
+    expect(await panel.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  }
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
   await expect(
     panel.getByText('Environment saved.', { exact: true }),
   ).toBeVisible();

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, PixelIcon } from '@cofy-x/camp-platinum';
 import { useRead, useReadVisibility } from '../../shared/reads/useRead';
+import { selectVisiblePage } from '../../shared/reads/store';
 import { reviewLabels, type Review, type ReviewListPage } from './api';
 
 interface ReviewListProps {
@@ -66,7 +67,7 @@ function ScopedReviewList({
     navigation ? query(navigation.cursor) : null,
     { enabled: active },
   );
-  const page = read.data;
+  const { page } = selectVisiblePage(read, pending);
   const error = navigationError || pending.error || read.error;
 
   useEffect(() => {
@@ -163,7 +164,7 @@ function ScopedReviewList({
     setNavigationError('');
     setNavigation({ ...next, control });
   };
-  const pages = Boolean(position.previous.length || page?.nextCursor);
+  const pages = Boolean(page && (position.previous.length || page.nextCursor));
   return (
     <section
       ref={section}

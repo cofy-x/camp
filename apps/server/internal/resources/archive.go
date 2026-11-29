@@ -9,13 +9,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
 // CaptureArchive captures a quiescent LayerFS export directly into the existing
 // Git object store. Untrusted tar headers never become host filesystem paths.
 // Publishing the returned commit remains the caller's SQLite transaction.
-func (manager *Manager) CaptureArchive(ctx context.Context, projectID, baseCommit string, archive io.Reader, policy Policy) (string, []storage.RunFile, error) {
+func (manager *Manager) CaptureArchive(ctx context.Context, projectID, baseCommit string, archive io.Reader, policy Policy) (string, []runfiles.File, error) {
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	repository, err := manager.repository(projectID)

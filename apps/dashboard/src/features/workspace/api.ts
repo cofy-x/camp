@@ -226,15 +226,6 @@ export interface RunActivityWindow {
   hasNewer: boolean;
 }
 
-export interface WorkspaceEvent {
-  id: number;
-  type: string;
-  roomId: string;
-  entityId: string;
-  workItemId?: string;
-  createdAt: string;
-}
-
 export interface WorkspaceStatus {
   agentStates?: Record<string, RunStatus>;
   available: boolean;
@@ -272,41 +263,38 @@ export function isActiveRun(run: Pick<Run, 'status'>) {
 }
 
 const id = encodeURIComponent;
-const json = (method: string, body: unknown) => ({
-  method,
-  body: JSON.stringify(body),
-});
+
 export const workspaceApi = {
   rooms: (signal?: AbortSignal) =>
     request<{ rooms: Room[] }>('/rooms', { signal }),
   agents: (signal?: AbortSignal) =>
     request<{ agents: Agent[] }>('/agents', { signal }),
   createRoom: (name: string, requestId: string) =>
-    request<{ room: Room }>(
-      '/rooms',
-      json('POST', { name, description: '', requestId }),
-    ),
+    request<{ room: Room }>('/rooms', {
+      method: 'POST',
+      json: { name, description: '', requestId },
+    }),
   renameRoom: (
     roomId: string,
     name: string,
     expectedUpdatedAt: string,
     requestId: string,
   ) =>
-    request<{ room: Room }>(
-      `/rooms/${id(roomId)}`,
-      json('PATCH', { name, expectedUpdatedAt, requestId }),
-    ),
+    request<{ room: Room }>(`/rooms/${id(roomId)}`, {
+      method: 'PATCH',
+      json: { name, expectedUpdatedAt, requestId },
+    }),
   roomNameReceipt: (requestId: string) =>
     request<{ room: Room }>(`/room-requests/${id(requestId)}`),
   membership: (roomId: string, agentId: string, join: boolean) =>
     request<{ ok: boolean }>(
       `/rooms/${id(roomId)}/members/${id(agentId)}`,
-      join ? json('PUT', {}) : { method: 'DELETE' },
+      join ? { method: 'PUT', json: {} } : { method: 'DELETE' },
     ),
   createRoomAgent: (roomId: string, agent: Partial<Agent>) =>
-    request<{ agent: Agent }>(
-      `/rooms/${id(roomId)}/agents`,
-      json('POST', {
+    request<{ agent: Agent }>(`/rooms/${id(roomId)}/agents`, {
+      method: 'POST',
+      json: {
         name: agent.name,
         handle: agent.handle,
         icon: agent.icon,
@@ -315,32 +303,25 @@ export const workspaceApi = {
         access: agent.access,
         enabled: agent.enabled,
         preferredRunnerId: agent.preferredRunnerId,
-      }),
-    ),
+      },
+    }),
   saveAgent: (agent: Partial<Agent>) =>
     request<{ agent: Agent }>(
       agent.id ? `/agents/${id(agent.id)}` : '/agents',
-      json(agent.id ? 'PATCH' : 'POST', {
-        name: agent.name,
-        handle: agent.handle,
-        icon: agent.icon,
-        avatar: agent.avatar,
-        instructions: agent.instructions,
-        access: agent.access,
-        enabled: agent.enabled,
-        preferredRunnerId: agent.preferredRunnerId,
-        revision: agent.id ? agent.revision : undefined,
-      }),
-    ),
-  messages: (
-    roomId: string,
-    threadRootId: string,
-    after: number,
-    signal?: AbortSignal,
-  ) =>
-    request<{ messages: Message[] }>(
-      `/rooms/${id(roomId)}/messages?threadRootId=${id(threadRootId)}&after=${after}`,
-      { signal },
+      {
+        method: agent.id ? 'PATCH' : 'POST',
+        json: {
+          name: agent.name,
+          handle: agent.handle,
+          icon: agent.icon,
+          avatar: agent.avatar,
+          instructions: agent.instructions,
+          access: agent.access,
+          enabled: agent.enabled,
+          preferredRunnerId: agent.preferredRunnerId,
+          revision: agent.id ? agent.revision : undefined,
+        },
+      },
     ),
   message: (roomId: string, messageId: string, signal?: AbortSignal) =>
     request<{ message: Message }>(
@@ -350,7 +331,7 @@ export const workspaceApi = {
   send: (roomId: string, input: SendInput) =>
     request<{ message: Message; runs: Run[]; replayed: boolean }>(
       `/rooms/${id(roomId)}/messages`,
-      json('POST', input),
+      { method: 'POST', json: input },
     ),
   upload: (
     roomId: string,
@@ -388,9 +369,15 @@ export const workspaceApi = {
       { signal },
     ),
   cancel: (runId: string) =>
-    request<{ run: Run }>(`/runs/${id(runId)}/cancel`, json('POST', {})),
+    request<{ run: Run }>(`/runs/${id(runId)}/cancel`, {
+      method: 'POST',
+      json: {},
+    }),
   importResource: (name: string, path: string) =>
-    request<{ resource: Resource }>('/resources', json('POST', { name, path })),
+    request<{ resource: Resource }>('/resources', {
+      method: 'POST',
+      json: { name, path },
+    }),
   resource: (resourceId: string, signal?: AbortSignal) =>
     request<{ resource: Resource }>(`/resources/${id(resourceId)}`, { signal }),
   saveResource: (
@@ -401,11 +388,9 @@ export const workspaceApi = {
       environment?: Environment | null;
     },
   ) =>
-    request<{ resource: Resource }>(
-      `/resources/${id(resourceId)}`,
-      json('PATCH', value),
-    ),
-  fileURL: (resourceId: string, path: string, commit: string) =>
-    `/api/resources/${id(resourceId)}/file?path=${id(path)}&commit=${id(commit)}`,
+    request<{ resource: Resource }>(`/resources/${id(resourceId)}`, {
+      method: 'PATCH',
+      json: value,
+    }),
   patchURL: (runId: string) => `/api/runs/${id(runId)}/patch`,
 };

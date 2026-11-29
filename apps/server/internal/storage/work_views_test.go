@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -130,7 +131,7 @@ func TestWorkViewReadsMetadataWithoutFrozenContentAndKeepsExactFacts(t *testing.
 	task.References = []Reference{{Kind: "message", Content: strings.Repeat("PRIVATE_REFERENCE", 4000)}}
 	run.Output = strings.Repeat("PRIVATE_OUTPUT", 18000)
 	for index := range 25 {
-		run.Files = append(run.Files, RunFile{Path: fmt.Sprintf("src/%02d.txt", index), Status: "added", After: strings.Repeat("PRIVATE_FILE", 1000)})
+		run.Files = append(run.Files, runfiles.File{Path: fmt.Sprintf("src/%02d.txt", index), Status: "added", After: strings.Repeat("PRIVATE_FILE", 1000)})
 	}
 	if err = s.transaction(actor, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
@@ -191,7 +192,7 @@ func TestWorkViewPinsResultAndAnswersAtTheMatter(t *testing.T) {
 	if err := s.transaction(admin, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		for index := range 23 {
-			run.Files = append(run.Files, RunFile{Path: fmt.Sprintf("release-%02d.md", index), Status: "added"})
+			run.Files = append(run.Files, runfiles.File{Path: fmt.Sprintf("release-%02d.md", index), Status: "added"})
 		}
 		return saveRun(admin, q, run)
 	}); err != nil {

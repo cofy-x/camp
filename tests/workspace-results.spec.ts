@@ -563,6 +563,30 @@ test('a long completed reply keeps its files and checks ahead of expandable, int
   await page.screenshot({
     path: testInfo.outputPath('markdown-file-preview.png'),
   });
+  await preview
+    .getByRole('button', { name: 'Use as reference', exact: true })
+    .click();
+  await expect
+    .poll(async () => {
+      const { draft } = await (
+        await page.request.get(
+          `/api/me/drafts/conversation?key=${room.id}:room`,
+        )
+      ).json();
+      return JSON.parse(draft.value?.references || '[]');
+    })
+    .toEqual([
+      {
+        kind: 'file',
+        resourceId: room.resourceId,
+        path: 'proposal.md',
+        commit: runs[0].resultCommit,
+        title: 'proposal.md',
+        sourceRunId: runs[0].id,
+        sourceStatus: runs[0].status,
+        published: true,
+      },
+    ]);
   await page.setViewportSize(viewport);
   await expect(disclosure).not.toHaveAttribute('open');
   await reload();

@@ -154,7 +154,7 @@ export function Desktop(props: DesktopProps) {
         <DialogOverlay
           key={dialogRequest.id}
           options={dialogRequest.options}
-          resolve={controller.resolveDialog}
+          resolve={dialogRequest.resolve}
         />
       )}
     </div>

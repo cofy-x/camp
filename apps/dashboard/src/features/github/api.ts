@@ -82,7 +82,17 @@ export interface GitHubReceipt {
 }
 
 const id = encodeURIComponent;
-const body = (value: unknown) => JSON.stringify(value);
+
+export function githubEventsPath(
+  room: string,
+  state: string,
+  after = 0,
+  through?: number,
+) {
+  const query = new URLSearchParams({ state, after: String(after) });
+  if (through !== undefined) query.set('through', String(through));
+  return `/rooms/${id(room)}/github-events?${query}`;
+}
 
 export const githubApi = {
   verify: (room: string, source: string, signal: AbortSignal) =>
@@ -96,7 +106,7 @@ export const githubApi = {
   ) =>
     request<{ source: GitHubSource }>(`/rooms/${id(room)}/github-sources`, {
       method: 'POST',
-      body: body(value),
+      json: value,
     }),
   updateSource: (
     source: string,
@@ -109,28 +119,14 @@ export const githubApi = {
   ) =>
     request<{ source: GitHubSource }>(`/github-sources/${id(source)}`, {
       method: 'PATCH',
-      body: body(value),
+      json: value,
     }),
   receipt: (requestId: string) =>
     request<GitHubReceipt>(`/github-requests/${id(requestId)}`),
-  events: (
-    room: string,
-    state: string,
-    after = 0,
-    through?: number,
-    signal?: AbortSignal,
-  ) => {
-    const query = new URLSearchParams({ state, after: String(after) });
-    if (through !== undefined) query.set('through', String(through));
-    return request<GitHubEventPage>(
-      `/rooms/${id(room)}/github-events?${query}`,
-      { signal },
-    );
-  },
   dismiss: (event: string, value: { requestId: string; reason: string }) =>
     request<{ event: GitHubEvent }>(`/github-events/${id(event)}/dismiss`, {
       method: 'POST',
-      body: body(value),
+      json: value,
     }),
   payloadURL: (event: string) => `/api/github-events/${id(event)}/payload`,
 };

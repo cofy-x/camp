@@ -16,8 +16,10 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// These compiled pins are checked against tools/project-runtime/package.json.
 const NodeVersion = "24.16.0"
-const PackageManager = "pnpm@12.11.2"
+const pnpmVersion = "12.11.2"
+const PackageManager = "pnpm@" + pnpmVersion
 
 type Check struct {
 	Name      string   `json:"name"`
@@ -59,7 +61,7 @@ func Validate(profile Profile) error {
 		return errors.New("Choose a Node or command environment")
 	}
 	if profile.Kind == "node" && (profile.NodeVersion != NodeVersion || (profile.PackageManager != "node" && profile.PackageManager != PackageManager)) {
-		return errors.New("Project environments require Node 24.16.0 and node or pnpm@12.11.2")
+		return fmt.Errorf("Project environments require Node %s and node or %s", NodeVersion, PackageManager)
 	}
 	if len(profile.Checks) > 8 {
 		return errors.New("Configure at most eight checks")

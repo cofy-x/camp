@@ -3,12 +3,14 @@ import { Button, PixelIcon, Select, Tabs } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
-import { type Agent, type Room, type WorkspaceStatus } from '../workspace/api';
+import type { Agent, Room, WorkspaceStatus } from '../workspace/api';
 import { githubApi, type GitHubSource } from '../github/api';
 import { GitHubEvents } from '../github/GitHubEvents';
 import { GitHubSources } from '../github/GitHubSources';
 import { GitHubVerification } from '../github/GitHubSourceVerification';
 import {
+  roomPoliciesPath,
+  type RoomPolicies,
   sourceEventPath,
   type AutomationActivityItem,
   type AutomationPolicy,
@@ -297,7 +299,6 @@ function EventHistory({
   const store = useReadStore();
   const [cursor, setCursor] = useState<Cursor>({});
   const [previous, setPrevious] = useState<Cursor[]>([]);
-  const generation = useRef(0);
   const [state, setState] = useState<{
     cursor: Cursor;
     page?: SourceEventPage;
@@ -314,6 +315,18 @@ function EventHistory({
     const accepted = store.snapshot<SourceEventPage>(
       activityPath(roomId, sourceId, cursor),
     );
+    if (accepted.accessDenied) {
+      setState({ cursor, error: accepted.error });
+      return;
+    }
+    if (cursor.through === undefined && accepted.error) {
+      setState((current) => ({
+        cursor,
+        page: current.cursor === cursor ? current.page : accepted.data,
+        error: accepted.error,
+      }));
+      return;
+    }
     if (accepted.data) {
       // A newly selected filter may reuse its accepted head while checking
       // newer events. Freeze its range only after that check has finished.
@@ -328,41 +341,26 @@ function EventHistory({
           ? { ...cursor, through: accepted.data.through }
           : cursor;
       setState({ cursor: frozen, page: accepted.data, error: accepted.error });
-      if (frozen !== cursor) setCursor(frozen);
+      if (frozen !== cursor) {
+        setPrevious([]);
+        setCursor(frozen);
+      }
     } else if (accepted.error) setState({ cursor, error: accepted.error });
   }, [cursor, read.data, read.error, read.refreshing, roomId, sourceId, store]);
-  useEffect(
-    () => () => {
-      generation.current++;
-    },
-    [],
-  );
 
-  async function refreshEvents() {
-    const expected = ++generation.current;
-    const firstPath = activityPath(roomId, sourceId, {});
-    await store.refresh(firstPath);
-    const first = store.snapshot<SourceEventPage>(firstPath);
-    if (expected !== generation.current) return;
-    if (!first.data || first.error) {
-      setState((current) => ({ ...current, error: first.error }));
-      return;
-    }
-    const frozen = { through: first.data.through };
-    const frozenPath = activityPath(roomId, sourceId, frozen);
-    await store.refresh(frozenPath);
-    if (expected !== generation.current) return;
-    const accepted = store.snapshot<SourceEventPage>(frozenPath);
-    setPrevious([]);
-    setCursor(frozen);
-    setState({
-      cursor: frozen,
-      page: accepted.data ?? first.data,
-      error: accepted.error,
-    });
+  function refreshEvents() {
+    const head: Cursor = {};
+    const path = activityPath(roomId, sourceId, head);
+    cachedHead.current = store.peek<SourceEventPage>(path)?.data;
+    void store.refresh(path);
+    setCursor(head);
+    // Keep the displayed range through transient failure while retry follows
+    // the latest cursor. The scoped read owns cancellation and access denial.
+    setState((current) => ({ ...current, cursor: head }));
   }
 
-  const page = state.cursor === cursor ? state.page : undefined;
+  const page =
+    !read.accessDenied && state.cursor === cursor ? state.page : undefined;
   const error = state.cursor === cursor ? state.error : '';
   return (
     <section aria-label="Automation events" className="automation-events">
@@ -386,7 +384,7 @@ function EventHistory({
           ))}
         </Select>
         <div className="app-actions">
-          <Button onClick={() => void refreshEvents()}>Refresh Events</Button>
+          <Button onClick={refreshEvents}>Refresh Events</Button>
           <Button onClick={onOpenInbox}>GitHub inbox</Button>
         </div>
       </div>
@@ -419,12 +417,11 @@ function EventHistory({
           </ol>
         </>
       )}
-      {(previous.length > 0 || page?.hasMore) && (
+      {!read.accessDenied && (previous.length > 0 || page?.hasMore) && (
         <div className="app-actions">
           {previous.length > 0 && (
             <Button
               onClick={() => {
-                generation.current++;
                 setCursor(previous.at(-1)!);
                 setPrevious(previous.slice(0, -1));
               }}
@@ -435,8 +432,10 @@ function EventHistory({
           {page?.hasMore && (
             <Button
               onClick={() => {
-                generation.current++;
-                setPrevious([...previous, cursor]);
+                setPrevious([
+                  ...previous,
+                  { ...cursor, through: page.through },
+                ]);
                 setCursor({
                   before: page.nextBefore!,
                   through: page.through,
@@ -516,10 +515,9 @@ export function Automation({
     });
   }
 
-  const policiesRead = useRead<{ policies: AutomationPolicy[] }>(
-    `/rooms/${encodeURIComponent(room.id)}/automation-policies`,
-    { enabled: settingsVisited },
-  );
+  const policiesRead = useRead<RoomPolicies>(roomPoliciesPath(room.id), {
+    enabled: settingsVisited,
+  });
   const ready = Boolean(policiesRead.data && sourcesRead.data);
   const error = policiesRead.error || sourcesRead.error;
   useEffect(() => {

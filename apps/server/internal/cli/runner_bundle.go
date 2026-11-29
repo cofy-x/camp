@@ -34,6 +34,21 @@ type bundleManifest struct {
 
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+// The fixed installer pin and the checksum sidecar verify the same bytes we decode.
+type bundleManifestFile struct {
+	content []byte
+	digest  string
+}
+
+func readBundleManifest(directory string) (*bundleManifestFile, error) {
+	content, err := os.ReadFile(filepath.Join(directory, "manifest.json"))
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256(content)
+	return &bundleManifestFile{content: content, digest: hex.EncodeToString(digest[:])}, nil
+}
+
 // Verify every shipped regular file and relative link before loading the image.
 // Checksums establish integrity; publisher authenticity is a release-channel concern.
 func verifyRunnerBundle(directory string) (bundleManifest, error) {
@@ -41,10 +56,10 @@ func verifyRunnerBundle(directory string) (bundleManifest, error) {
 }
 
 func verifyRunnerBundleContext(ctx context.Context, directory string, progress *installPhase) (bundleManifest, error) {
-	return verifyRunnerBundleIO(ctx, directory, progress, runtimeIOConcurrency)
+	return verifyRunnerBundleIO(ctx, directory, nil, progress, runtimeIOConcurrency)
 }
 
-func verifyRunnerBundleIO(ctx context.Context, directory string, progress *installPhase, concurrency int) (manifest bundleManifest, err error) {
+func verifyRunnerBundleIO(ctx context.Context, directory string, file *bundleManifestFile, progress *installPhase, concurrency int) (manifest bundleManifest, err error) {
 	group := newRuntimeIO(ctx, concurrency)
 	ctx = group.ctx
 	defer group.finish(&err)
@@ -59,9 +74,11 @@ func verifyRunnerBundleIO(ctx context.Context, directory string, progress *insta
 	if err != nil {
 		return manifest, err
 	}
-	content, err := os.ReadFile(filepath.Join(root, "manifest.json"))
-	if err != nil {
-		return manifest, err
+	if file == nil {
+		file, err = readBundleManifest(root)
+		if err != nil {
+			return manifest, err
+		}
 	}
 	sums, err := os.Open(filepath.Join(root, "SHA256SUMS"))
 	if err != nil {
@@ -82,11 +99,10 @@ func verifyRunnerBundleIO(ctx context.Context, directory string, progress *insta
 	if err = scanner.Err(); err != nil {
 		return manifest, err
 	}
-	digest := sha256.Sum256(content)
-	if !digestPattern.MatchString(expected) || hex.EncodeToString(digest[:]) != expected {
+	if !digestPattern.MatchString(expected) || file.digest != expected {
 		return manifest, errors.New("Runner manifest checksum failed; download the release again")
 	}
-	if err = json.Unmarshal(content, &manifest); err != nil {
+	if err = json.Unmarshal(file.content, &manifest); err != nil {
 		return manifest, err
 	}
 	legacyBundle := manifest.Schema == 1 && manifest.Role == "runner"

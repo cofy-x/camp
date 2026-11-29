@@ -116,48 +116,41 @@ export interface SourceImport {
   updatedAt: string;
 }
 
+export interface RunnerInstallation {
+  target: string;
+  platforms: { id: string; name: string }[];
+  platform: string;
+  version?: string;
+  source?: 'github' | 'server';
+  available: boolean;
+  downloadUrl: string;
+  filename: string;
+  sha256?: string;
+  checksumUrl?: string;
+  bytes?: number;
+  runtime?: { bytes: number; unpackedBytes: number };
+  offline?: {
+    available: boolean;
+    filename: string;
+    downloadUrl: string;
+    checksumUrl: string;
+    sha256: string;
+    bytes: number;
+  };
+}
+
 const id = encodeURIComponent;
-const json = (method: string, body: unknown) => ({
-  method,
-  body: JSON.stringify(body),
-});
 
 export const runnersApi = {
-  installation: (signal?: AbortSignal, platform = 'linux-amd64') =>
-    request<{
-      target: string;
-      platforms: { id: string; name: string }[];
-      platform: string;
-      version?: string;
-      source?: 'github' | 'server';
-      available: boolean;
-      downloadUrl: string;
-      filename: string;
-      sha256?: string;
-      checksumUrl?: string;
-      bytes?: number;
-      runtime?: { bytes: number; unpackedBytes: number };
-      offline?: {
-        available: boolean;
-        filename: string;
-        downloadUrl: string;
-        checksumUrl: string;
-        sha256: string;
-        bytes: number;
-      };
-    }>(
-      `/runner-installation${platform === 'linux-amd64' ? '' : `?platform=${encodeURIComponent(platform)}`}`,
-      { signal },
-    ),
   saveDefault: (
     scope: 'personal' | 'team',
     runnerId: string,
     revision: number,
   ) =>
-    request<ExecutionDefaults>(
-      '/execution-defaults',
-      json('PATCH', { scope, runnerId, revision }),
-    ),
+    request<ExecutionDefaults>('/execution-defaults', {
+      method: 'PATCH',
+      json: { scope, runnerId, revision },
+    }),
   agents: (runnerId: string, signal?: AbortSignal) =>
     request<{ agentIds: string[] }>(`/runners/${id(runnerId)}/agents`, {
       signal,
@@ -165,14 +158,17 @@ export const runnersApi = {
   grantAgent: (runnerId: string, agentId: string, allow: boolean) =>
     request<{ agentIds: string[] }>(
       `/runners/${id(runnerId)}/agents/${id(agentId)}`,
-      json(allow ? 'PUT' : 'DELETE', {}),
+      { method: allow ? 'PUT' : 'DELETE', json: {} },
     ),
   enroll: (name: string) =>
-    request<Enrollment>('/runner-enrollments', json('POST', { name })),
+    request<Enrollment>('/runner-enrollments', {
+      method: 'POST',
+      json: { name },
+    }),
   revokeEnrollment: (enrollmentId: string) =>
     request<Record<string, never>>(
       `/runner-enrollments/${id(enrollmentId)}/revoke`,
-      json('POST', {}),
+      { method: 'POST', json: {} },
     ),
   update: (
     runnerId: string,
@@ -183,18 +179,18 @@ export const runnersApi = {
       teamShared?: boolean;
     },
   ) =>
-    request<{ runner: Runner }>(
-      `/runners/${id(runnerId)}`,
-      json('PATCH', input),
-    ),
+    request<{ runner: Runner }>(`/runners/${id(runnerId)}`, {
+      method: 'PATCH',
+      json: input,
+    }),
   importSource: (input: SourceImportInput) =>
-    request<{ sourceImport: SourceImport }>(
-      '/source-imports',
-      json('POST', input),
-    ),
+    request<{ sourceImport: SourceImport }>('/source-imports', {
+      method: 'POST',
+      json: input,
+    }),
   cancelImport: (importId: string) =>
     request<{ sourceImport: SourceImport }>(
       `/source-imports/${id(importId)}/cancel`,
-      json('POST', {}),
+      { method: 'POST', json: {} },
     ),
 };

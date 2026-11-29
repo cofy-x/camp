@@ -126,7 +126,7 @@ type PublishInput struct{ ResourceID, ExpectedCommit, Commit, Kind, Path, Reques
 
 // Publish atomically advances the pointer and records its author and event.
 // The caller owns the resource writer lease and has already saved immutable bytes.
-func (s *Store) Publish(ctx context.Context, in PublishInput) (Publication, error) {
+func (s *Store) Publish(ctx context.Context, lease ResourceLease, in PublishInput) (Publication, error) {
 	if !commitValid(in.ExpectedCommit) || !commitValid(in.Commit) || !validText(in.RequestID, 128, false) || len(in.RequestHash) != 64 || (in.Kind != "edit" && in.Kind != "restore") {
 		return Publication{}, problem("invalid_resource", "The publication request is invalid.")
 	}
@@ -150,7 +150,10 @@ func (s *Store) Publish(ctx context.Context, in PublishInput) (Publication, erro
 		if err := requireWorkingResource(ctx, q, in.ResourceID); err != nil {
 			return err
 		}
-		if err := validatePublicationLease(ctx, q, in.ResourceID); err != nil {
+		if lease.ResourceID != in.ResourceID {
+			return problem("stale_lease", "The writer lease belongs to different files.")
+		}
+		if err := validateResourceLease(ctx, q, lease); err != nil {
 			return err
 		}
 		stamp := now()

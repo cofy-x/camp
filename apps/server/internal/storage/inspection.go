@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 	"github.com/pressly/goose/v3"
 )
@@ -19,14 +20,14 @@ const InspectionReferences = 100000
 // InspectionCatalog contains identities and pins, never private configuration,
 // credentials, original document text or task/message contents.
 type InspectionCatalog struct {
-	Identity  string              `json:"identity"`
-	Resources map[string][]string `json:"-"`
-	Reserved  map[string]bool     `json:"-"`
-	Transfers map[string]string   `json:"-"`
-	Inputs    int64               `json:"inputs"`
-	Runs      int64               `json:"runs"`
-	Tasks     int64               `json:"tasks"`
-	Runners   int64               `json:"runners"`
+	Identity          string              `json:"identity"`
+	Resources         map[string][]string `json:"-"`
+	Reserved          map[string]bool     `json:"-"`
+	TerminalTransfers map[string]bool     `json:"-"`
+	Inputs            int64               `json:"inputs"`
+	Runs              int64               `json:"runs"`
+	Tasks             int64               `json:"tasks"`
+	Runners           int64               `json:"runners"`
 }
 
 // ReadInspectionCatalog opens an isolated stopped copy. It never migrates or
@@ -98,7 +99,7 @@ func ReadInspectionCatalog(ctx context.Context, filename string) (out Inspection
 	}
 	out.Resources = map[string][]string{}
 	out.Reserved = map[string]bool{}
-	out.Transfers = map[string]string{}
+	out.TerminalTransfers = map[string]bool{}
 	resources, err := q.InspectionResources(ctx)
 	if err != nil {
 		return out, err
@@ -125,11 +126,12 @@ func ReadInspectionCatalog(ctx context.Context, filename string) (out Inspection
 		out.Reserved[id] = true
 	}
 	for _, r := range transfers {
-		before, ok := out.Transfers[r.ID]
-		if ok && !inspectionTerminal(before) {
+		// An active Attempt or source import protects a shared transfer ID.
+		terminal, seen := out.TerminalTransfers[r.ID]
+		if seen && !terminal {
 			continue
 		}
-		out.Transfers[r.ID] = r.Status
+		out.TerminalTransfers[r.ID] = r.Status == "finished" || runnerprotocol.ValidResultStatus(r.Status)
 	}
 	for _, r := range revisions {
 		if _, ok := out.Resources[r.ResourceID]; !ok {
@@ -143,12 +145,4 @@ func ReadInspectionCatalog(ctx context.Context, filename string) (out Inspection
 	}
 	out.Inputs, out.Runs, out.Tasks, out.Runners = totals.TaskInputs, totals.Runs, totals.Tasks, totals.Runners
 	return out, nil
-}
-
-func inspectionTerminal(status string) bool {
-	switch status {
-	case "finished", "succeeded", "failed", "cancelled", "interrupted":
-		return true
-	}
-	return false
 }

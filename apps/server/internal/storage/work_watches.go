@@ -28,11 +28,8 @@ func setWorkTaskWatch(ctx context.Context, q *sqlgen.Queries, taskID, source, th
 	if enabled && !found && len(subs) >= 32 {
 		return problem("invalid_work_item", "The active collaboration already retains 32 conversation routes. Review its subscriptions before following another.")
 	}
-	n := int64(0)
-	if enabled {
-		n = 1
-	}
-	return q.SetWorkTaskWatch(ctx, sqlgen.SetWorkTaskWatchParams{ID: newID(), TaskID: taskID, SourceID: source, ThreadKey: thread, Enabled: n})
+	_, err = q.SetTaskSubscription(ctx, sqlgen.SetTaskSubscriptionParams{ID: newID(), TaskID: taskID, SourceID: source, ThreadKey: thread, Enabled: boolInt(enabled)})
+	return err
 }
 
 func inheritWorkWatches(ctx context.Context, q *sqlgen.Queries, w orchestration.WorkItem, t CollaborationTask) error {

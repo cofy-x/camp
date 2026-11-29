@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
 
 func taskFixture(t *testing.T) (*Store, context.Context, context.Context, Room, Agent, Agent) {
@@ -113,7 +115,7 @@ func TestTaskWaitingQuestionFirstAnswerAndFiniteBudget(t *testing.T) {
 	if task.Status != "waiting_for_person" || task.ActiveRunID != "" || task.ActiveAttemptID != "" {
 		t.Fatal(task)
 	}
-	if _, e := s.AcquireResourceLease(ctx, room.ResourceID, "human", time.Now().Add(time.Minute)); e != nil {
+	if _, e := s.AcquirePublicationLease(ctx, room.ResourceID); e != nil {
 		t.Fatal("wait holds shared writer", e)
 	}
 	_, e := s.OperateTask(member, task.ID, "cancel", TaskOperation{RequestID: "forbidden", Revision: task.Revision})
@@ -160,7 +162,7 @@ func TestTaskDraftDoesNotBlockHumanAndConflictPreservesDraft(t *testing.T) {
 	r, _ := s.GetRun(ctx, task.ActiveRunID)
 	r, a := prepareTaskTestAttempt(t, s, r)
 	humanCommit := strings.Repeat("d", 40)
-	_, e := s.Publish(admin, PublishInput{ResourceID: room.ResourceID, ExpectedCommit: task.BaseSharedCommit, Commit: humanCommit, Kind: "edit", RequestID: "human", RequestHash: strings.Repeat("e", 64)})
+	_, e := publishTestVersion(t, s, admin, PublishInput{ResourceID: room.ResourceID, ExpectedCommit: task.BaseSharedCommit, Commit: humanCommit, Kind: "edit", RequestID: "human", RequestHash: strings.Repeat("e", 64)})
 	if e != nil {
 		t.Fatal("task blocks human writer", e)
 	}
@@ -331,7 +333,7 @@ func TestTaskHandoffDatabaseFailureRollsBackCompletionAndRetriesSameReceipt(t *t
 	savedRun, _ := s.GetRun(ctx, run.ID)
 	savedAttempt, _ := s.GetAttempt(ctx, attempt.ID)
 	currentRoom, _ := s.GetRoom(ctx, room.ID)
-	if current.ActiveRunID != run.ID || runTerminal(savedRun.Status) || savedAttempt.CompletionID != "" || currentRoom.LastMessageSeq != beforeRoom.LastMessageSeq {
+	if current.ActiveRunID != run.ID || runnerprotocol.ValidResultStatus(savedRun.Status) || savedAttempt.CompletionID != "" || currentRoom.LastMessageSeq != beforeRoom.LastMessageSeq {
 		t.Fatal("partial completion survived transaction rollback", current, savedRun, savedAttempt)
 	}
 	if _, err = s.db.Exec(`DROP TRIGGER reject_next_round`); err != nil {
@@ -379,7 +381,7 @@ func TestTaskPublicationRollsBackIfWriterLeaseCannotRelease(t *testing.T) {
 	if current.Status != "completed" {
 		t.Fatal(current)
 	}
-	if _, err := s.AcquireResourceLease(ctx, room.ResourceID, "human", time.Now().Add(time.Minute)); err != nil {
+	if _, err := s.AcquirePublicationLease(ctx, room.ResourceID); err != nil {
 		t.Fatal("completed task retained writer lease", err)
 	}
 }
@@ -449,7 +451,7 @@ func TestTaskPublicationRevocationIsStickyAndReaderCompletionDoesNotWrite(t *tes
 		s, admin, _, room, _, reader := taskFixture(t)
 		task := startTask(t, s, admin, room, reader)
 		finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: "read-only-finish", Kind: "finish", Summary: "Reviewed the supplied snapshot."})
-		_, err := s.Publish(admin, PublishInput{ResourceID: room.ResourceID, ExpectedCommit: task.BaseSharedCommit, Commit: strings.Repeat("e", 40), Kind: "edit", RequestID: "human", RequestHash: strings.Repeat("f", 64)})
+		_, err := publishTestVersion(t, s, admin, PublishInput{ResourceID: room.ResourceID, ExpectedCommit: task.BaseSharedCommit, Commit: strings.Repeat("e", 40), Kind: "edit", RequestID: "human", RequestHash: strings.Repeat("f", 64)})
 		if err != nil {
 			t.Fatal(err)
 		}

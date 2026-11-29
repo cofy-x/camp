@@ -395,6 +395,23 @@ func (q *Queries) AutomationActivitySourceDescending(ctx context.Context, arg Au
 	return items, nil
 }
 
+const automationConversationObserved = `-- name: AutomationConversationObserved :one
+SELECT CAST(EXISTS(SELECT 1 FROM automation_events WHERE room_id=? AND source_id=? AND thread_key=?) AS INTEGER)
+`
+
+type AutomationConversationObservedParams struct {
+	RoomID    string
+	SourceID  string
+	ThreadKey string
+}
+
+func (q *Queries) AutomationConversationObserved(ctx context.Context, arg AutomationConversationObservedParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, automationConversationObserved, arg.RoomID, arg.SourceID, arg.ThreadKey)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const automationDeliveriesPage = `-- name: AutomationDeliveriesPage :many
 SELECT id, task_id, source_id, policy_id, revision, status, value, credential_ref, created_at FROM automation_deliveries
 WHERE task_id=?1
@@ -938,6 +955,31 @@ func (q *Queries) GetAutomationUsage(ctx context.Context, arg GetAutomationUsage
 	return i, err
 }
 
+const getTaskSubscription = `-- name: GetTaskSubscription :one
+SELECT id, task_id, source_id, thread_key, enabled, revision, closed_after FROM automation_subscriptions WHERE task_id=? AND source_id=? AND thread_key=?
+`
+
+type GetTaskSubscriptionParams struct {
+	TaskID    string
+	SourceID  string
+	ThreadKey string
+}
+
+func (q *Queries) GetTaskSubscription(ctx context.Context, arg GetTaskSubscriptionParams) (AutomationSubscription, error) {
+	row := q.db.QueryRowContext(ctx, getTaskSubscription, arg.TaskID, arg.SourceID, arg.ThreadKey)
+	var i AutomationSubscription
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.SourceID,
+		&i.ThreadKey,
+		&i.Enabled,
+		&i.Revision,
+		&i.ClosedAfter,
+	)
+	return i, err
+}
+
 const insertAutomationDelivery = `-- name: InsertAutomationDelivery :exec
 INSERT INTO automation_deliveries(id,task_id,source_id,policy_id,revision,status,value,credential_ref,created_at) VALUES(?,?,?,?,1,'pending',?,?,?) ON CONFLICT(id) DO NOTHING
 `
@@ -1189,46 +1231,6 @@ func (q *Queries) ListAutomationTaskSubscriptions(ctx context.Context, taskID st
 	return items, nil
 }
 
-const listAutomationThreadSubscriptions = `-- name: ListAutomationThreadSubscriptions :many
-SELECT id, task_id, source_id, thread_key, enabled, revision, closed_after FROM automation_subscriptions WHERE source_id=? AND thread_key=? AND enabled=1 ORDER BY id
-`
-
-type ListAutomationThreadSubscriptionsParams struct {
-	SourceID  string
-	ThreadKey string
-}
-
-func (q *Queries) ListAutomationThreadSubscriptions(ctx context.Context, arg ListAutomationThreadSubscriptionsParams) ([]AutomationSubscription, error) {
-	rows, err := q.db.QueryContext(ctx, listAutomationThreadSubscriptions, arg.SourceID, arg.ThreadKey)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AutomationSubscription{}
-	for rows.Next() {
-		var i AutomationSubscription
-		if err := rows.Scan(
-			&i.ID,
-			&i.TaskID,
-			&i.SourceID,
-			&i.ThreadKey,
-			&i.Enabled,
-			&i.Revision,
-			&i.ClosedAfter,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const pendingAutomationDeliveries = `-- name: PendingAutomationDeliveries :many
 SELECT id, task_id, source_id, policy_id, revision, status, value, credential_ref, created_at FROM automation_deliveries d WHERE status IN ('pending','reconcile') AND NOT EXISTS (SELECT 1 FROM automation_deliveries earlier WHERE earlier.task_id=d.task_id AND earlier.source_id=d.source_id AND json_extract(earlier.value,'$.number')=json_extract(d.value,'$.number') AND earlier.status NOT IN ('sent','failed','withdrawn') AND (earlier.created_at<d.created_at OR (earlier.created_at=d.created_at AND earlier.id<d.id))) ORDER BY created_at,id LIMIT 20
 `
@@ -1350,6 +1352,41 @@ func (q *Queries) SaveAutomationRequest(ctx context.Context, arg SaveAutomationR
 	return err
 }
 
+const setTaskSubscription = `-- name: SetTaskSubscription :one
+INSERT INTO automation_subscriptions(id,task_id,source_id,thread_key,enabled,revision) VALUES(?,?,?,?,?,1)
+ON CONFLICT(task_id,source_id,thread_key) DO UPDATE SET enabled=excluded.enabled,revision=automation_subscriptions.revision+1
+RETURNING id, task_id, source_id, thread_key, enabled, revision, closed_after
+`
+
+type SetTaskSubscriptionParams struct {
+	ID        string
+	TaskID    string
+	SourceID  string
+	ThreadKey string
+	Enabled   int64
+}
+
+func (q *Queries) SetTaskSubscription(ctx context.Context, arg SetTaskSubscriptionParams) (AutomationSubscription, error) {
+	row := q.db.QueryRowContext(ctx, setTaskSubscription,
+		arg.ID,
+		arg.TaskID,
+		arg.SourceID,
+		arg.ThreadKey,
+		arg.Enabled,
+	)
+	var i AutomationSubscription
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.SourceID,
+		&i.ThreadKey,
+		&i.Enabled,
+		&i.Revision,
+		&i.ClosedAfter,
+	)
+	return i, err
+}
+
 const staleAutomationDeliveries = `-- name: StaleAutomationDeliveries :many
 SELECT d.id, d.task_id, d.source_id, d.policy_id, d.revision, d.status, d.value, d.credential_ref, d.created_at FROM automation_deliveries d
 JOIN collaboration_tasks t ON t.id=d.task_id
@@ -1382,6 +1419,75 @@ func (q *Queries) StaleAutomationDeliveries(ctx context.Context) ([]AutomationDe
 			&i.Value,
 			&i.CredentialRef,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const subscribedAutomationTaskIDs = `-- name: SubscribedAutomationTaskIDs :many
+SELECT s.task_id FROM automation_subscriptions s JOIN collaboration_tasks t ON t.id=s.task_id
+WHERE s.enabled=1 AND s.source_id=? AND s.thread_key=? AND t.room_id=? ORDER BY s.task_id
+`
+
+type SubscribedAutomationTaskIDsParams struct {
+	SourceID  string
+	ThreadKey string
+	RoomID    string
+}
+
+func (q *Queries) SubscribedAutomationTaskIDs(ctx context.Context, arg SubscribedAutomationTaskIDsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, subscribedAutomationTaskIDs, arg.SourceID, arg.ThreadKey, arg.RoomID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var task_id string
+		if err := rows.Scan(&task_id); err != nil {
+			return nil, err
+		}
+		items = append(items, task_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const taskSubscriptionsByThread = `-- name: TaskSubscriptionsByThread :many
+SELECT id, task_id, source_id, thread_key, enabled, revision, closed_after FROM automation_subscriptions WHERE task_id=? ORDER BY source_id,thread_key
+`
+
+func (q *Queries) TaskSubscriptionsByThread(ctx context.Context, taskID string) ([]AutomationSubscription, error) {
+	rows, err := q.db.QueryContext(ctx, taskSubscriptionsByThread, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AutomationSubscription{}
+	for rows.Next() {
+		var i AutomationSubscription
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskID,
+			&i.SourceID,
+			&i.ThreadKey,
+			&i.Enabled,
+			&i.Revision,
+			&i.ClosedAfter,
 		); err != nil {
 			return nil, err
 		}

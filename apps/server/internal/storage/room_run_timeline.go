@@ -83,8 +83,7 @@ type RoomRunTimelinePage struct {
 
 func timelineCursor(position roomRunTimelineCursor, last RunTimeline) string {
 	position.At, position.ID = last.CreatedAt, last.ID
-	data, _ := json.Marshal(position)
-	return base64.RawURLEncoding.EncodeToString(data)
+	return encodePageCursor(position)
 }
 
 // Bound enforces the wire limit on stored summaries and after the Manager adds
@@ -202,8 +201,12 @@ func (s *Store) GetRunSummary(ctx context.Context, id string) (RunTimeline, erro
 	if err != nil {
 		return RunTimeline{}, missing(err, "The run")
 	}
+	return decodeRunSummary(raw)
+}
+
+func decodeRunSummary(raw string) (RunTimeline, error) {
 	var item RunTimeline
-	if err = json.Unmarshal([]byte(raw), &item); err != nil {
+	if err := json.Unmarshal([]byte(raw), &item); err != nil {
 		return item, err
 	}
 	return BoundRunSummary(item)

@@ -11,7 +11,7 @@ import {
 import { useTeam } from '../../team/TeamContext';
 import { useRead } from '../../shared/reads/useRead';
 import type { Agent } from '../workspace/api';
-import { tasksApi, type Task, type TaskRecoveryRun } from './api';
+import { tasksApi, taskSummaryPath, type TaskSummary, type Task } from './api';
 
 interface PendingAction {
   inputProtocol?: 1;
@@ -60,16 +60,14 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
   const [savedRequest] = useState(() =>
     readSessionReceipt(key, isPendingAction),
   );
-  const [task, setTask] = useState<Task | null>(null);
-  const [recovery, setRecovery] = useState<{
-    revision: number;
-    run?: TaskRecoveryRun | null;
-  }>();
+  const [acceptedTask, setTask] = useState<Task | null>(null);
   const [error, setError] = useState(
     savedRequest ? 'A previous action is awaiting confirmation.' : '',
   );
-  const taskRead = useRead<Awaited<ReturnType<typeof tasksApi.get>>>(
-    `/tasks/${encodeURIComponent(id)}?view=summary`,
+  const taskRead = useRead<TaskSummary>(taskSummaryPath(id));
+  const task = taskRead.data ? acceptedTask : null;
+  const recoveryLoaded = Boolean(
+    task && taskRead.data?.task.revision === task.revision,
   );
   const loadError = taskRead.error;
   const [notice, setNotice] = useState('');
@@ -98,19 +96,16 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
   const [participantIds, setParticipantIds] = useState<string[] | null>(
     savedRequest?.participantAgentIds ?? null,
   );
-  const [roomAgents, setRoomAgents] = useState<Agent[] | null>(null);
 
   const roomId = task?.roomId;
   const activeRunId = task?.activeRunId;
+  const needsMembers = continueOpen && refreshRoutes && !activeRunId;
   const membersRead = useRead<{ members: Agent[] }>(
     roomId ? `/rooms/${encodeURIComponent(roomId)}/members` : null,
-    { enabled: continueOpen && refreshRoutes && !activeRunId },
+    { enabled: needsMembers },
   );
   const membersError = membersRead.error;
-  useEffect(() => {
-    if (continueOpen && refreshRoutes && membersRead.data)
-      setRoomAgents(membersRead.data.members);
-  }, [continueOpen, refreshRoutes, membersRead.data]);
+  const roomAgents = needsMembers ? (membersRead.data?.members ?? null) : null;
   const selectedParticipantIds =
     participantIds ?? task?.participants.map(({ agent }) => agent.id) ?? [];
   const nextAgents = refreshRoutes
@@ -143,14 +138,16 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
 
   useEffect(() => {
     const result = taskRead.data;
-    if (!result) return;
+    if (!result) {
+      if (taskRead.accessDenied) setTask(null);
+      return;
+    }
     setTask((current) =>
       !current || result.task.revision >= current.revision
         ? result.task
         : current,
     );
-    setRecovery({ revision: result.task.revision, run: result.recoveryRun });
-  }, [taskRead.data]);
+  }, [taskRead.data, taskRead.accessDenied]);
 
   async function submit(
     kind: 'input' | 'answer' | 'continue' | 'cancel',
@@ -242,7 +239,7 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
                   content: saved.content,
                 });
       setTask((current) =>
-        !current || result.task.revision >= current.revision
+        current && result.task.revision >= current.revision
           ? result.task
           : current,
       );
@@ -255,7 +252,6 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
       setRefreshRoutes(false);
       setRefreshModelSettings(false);
       setParticipantIds(null);
-      setRoomAgents(null);
       clearSessionReceipt(key);
       request.current = null;
       setRetryAvailable(false);
@@ -330,9 +326,8 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
     setFromLatest,
     fromRunId,
     setFromRunId,
-    recoveryRun:
-      recovery?.revision === task?.revision ? recovery?.run : undefined,
-    recoveryLoaded: recovery?.revision === task?.revision,
+    recoveryRun: recoveryLoaded ? taskRead.data?.recoveryRun : undefined,
+    recoveryLoaded,
     refreshRoutes,
     setRefreshRoutes,
     refreshModelSettings,
@@ -344,7 +339,6 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
     retryAvailable,
     setParticipantIds,
     roomAgents,
-    setRoomAgents,
     membersError,
     retryMembers: () => void membersRead.refresh(),
     selectedParticipantIds,

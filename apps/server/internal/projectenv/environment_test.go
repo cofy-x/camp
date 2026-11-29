@@ -33,11 +33,16 @@ func TestDetectAndValidateProfiles(t *testing.T) {
 	if err != nil || profile.PackageManager != "node" || len(profile.Checks) != 1 {
 		t.Fatalf("%+v %v", profile, err)
 	}
-	put(t, project, "package.json", `{"name":"@cofy-x/camp","packageManager":"pnpm@12.11.2","scripts":{"test":"node --test","typecheck":"tsc --noEmit","build":"vite build"}}`)
+	put(t, project, "package.json", `{"name":"@cofy-x/camp","packageManager":"pnpm@12.11.2","scripts":{"test":"node --test","test:frontend":"vitest run","typecheck":"tsc --noEmit","build":"vite build"}}`)
 	put(t, project, "pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
 	profile, err = Detect(project)
 	if err != nil || len(profile.Checks) != 3 {
 		t.Fatalf("%+v %v", profile, err)
+	}
+	for index, name := range []string{"test", "typecheck", "build"} {
+		if check := profile.Checks[index]; check.Name != name || check.Script != name {
+			t.Fatalf("Unexpected default check at %d: %+v", index, check)
+		}
 	}
 	for _, mutate := range []func(*Profile){
 		func(p *Profile) { p.PackageManager = "npm" },
@@ -223,8 +228,19 @@ func TestActualCampEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, _ := exec.LookPath("node")
-	options := Options{NodePath: node, PnpmPath: pnpm, ProjectDir: project, CacheDir: filepath.Join(directory, "cache"), Output: func(line string) error { t.Log(strings.TrimSpace(line)); return nil }}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := Profile{
+		Kind: "node", NodeVersion: NodeVersion, PackageManager: PackageManager,
+		Checks: []Check{
+			{Name: "test", Script: "test:frontend"},
+			{Name: "typecheck", Script: "typecheck"},
+			{Name: "build", Script: "build"},
+		},
+	}
+	options := Options{Profile: &profile, NodePath: node, PnpmPath: pnpm, ProjectDir: project, CacheDir: filepath.Join(directory, "cache"), Output: func(line string) error { t.Log(strings.TrimSpace(line)); return nil }}
 	environment, err := Prepare(ctx, options)
 	if err != nil {
 		t.Fatal(err)
@@ -233,9 +249,13 @@ func TestActualCampEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, check := range verification.Checks {
-		if check.Status != "passed" {
-			t.Errorf("%s: %s", check.Name, check.Output)
+	if len(verification.Checks) != len(profile.Checks) {
+		t.Fatalf("Expected all configured checks, got %v", verification.Checks)
+	}
+	for index, check := range verification.Checks {
+		expected := profile.Checks[index]
+		if check.Name != expected.Name || check.Command != CheckCommand(expected) || check.Status != "passed" {
+			t.Errorf("Expected %s to pass (%s), got %s (%s): %s\n%s", expected.Name, CheckCommand(expected), check.Name, check.Command, check.Status, check.Output)
 		}
 	}
 	t.Log("Verification workspace", verification.Directory)

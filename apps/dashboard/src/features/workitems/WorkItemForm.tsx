@@ -4,7 +4,7 @@ import { Button, Checkbox, Radio } from '@cofy-x/camp-platinum';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
-import { DraftRecovery } from '../../shared/drafts/DraftRecovery';
+import { DraftRecovery } from '../../team/DraftRecovery';
 import type { Agent, Message, WorkspaceStatus } from '../workspace/api';
 import type { AutomationPolicy, SourceEvent } from '../automation/api';
 import { useWorkItemOperation } from './useWorkItemOperation';

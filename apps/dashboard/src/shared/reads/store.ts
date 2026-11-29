@@ -1,6 +1,5 @@
 import { APIError, request } from '../api/http';
-import type { WorkspaceEvent } from '../../features/workspace/api';
-import { affectedRead } from './invalidation';
+import { affectedRead, type WorkspaceEvent } from './invalidation';
 
 export interface ReadSnapshot<T> {
   data: T | undefined;
@@ -8,6 +7,18 @@ export interface ReadSnapshot<T> {
   loading: boolean;
   refreshing: boolean;
   accessDenied?: boolean;
+}
+
+// Keep the current page visible until navigation commits. Denial at either
+// cursor applies to the rows and paging controls for this collection.
+export function selectVisiblePage<T>(
+  current: ReadSnapshot<T>,
+  destination: ReadSnapshot<T>,
+) {
+  const accessDenied = Boolean(
+    current.accessDenied || destination.accessDenied,
+  );
+  return { page: accessDenied ? undefined : current.data, accessDenied };
 }
 
 type Entry = {

@@ -11,10 +11,14 @@ import { APIError } from '../shared/api/http';
 import { CampMark } from '../shared/desktop/CampMark';
 import { flushPrivateDrafts } from './draftRegistry';
 import { AuthContext } from './AuthContext';
-import { uploadDrafts } from '../features/workspace/uploadState';
-import { setConversationOwner } from '../features/workspace/conversationState';
 
-export function AuthGate({ children }: { children: ReactNode }) {
+export function AuthGate({
+  children,
+  onOwnerChange,
+}: {
+  children: ReactNode;
+  onOwnerChange: (ownerId: string) => undefined;
+}) {
   const owner = useRef('');
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -30,15 +34,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const [connectionError, setConnectionError] = useState(false);
   const [pending, setPending] = useState(false);
-  const acceptUser = useCallback((next: User | null) => {
-    const nextOwner = next?.id ?? 'signed-out';
-    if (owner.current !== nextOwner) {
-      uploadDrafts.suspend();
-      owner.current = nextOwner;
-    }
-    setConversationOwner(nextOwner);
-    setUser(next);
-  }, []);
+  const acceptUser = useCallback(
+    (next: User | null) => {
+      const nextOwner = next?.id ?? 'signed-out';
+      if (owner.current !== nextOwner) {
+        onOwnerChange(nextOwner);
+        owner.current = nextOwner;
+      }
+      setUser(next);
+    },
+    [onOwnerChange],
+  );
   const updateMemberRole = useCallback((member: User) => {
     setUser((current) =>
       current?.id === member.id &&

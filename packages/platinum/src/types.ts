@@ -73,7 +73,7 @@ export interface MenuGroup {
 export interface DialogOptions {
   title: string;
   message?: ReactNode;
-  input?: { label: string; value?: string };
+  input?: { label: string; value?: string; onChange?: (value: string) => void };
   buttons?: {
     label: string;
     value: string;
@@ -99,8 +99,12 @@ export interface DesktopAPI {
   setTitle: (id: string, title: string) => void;
   showAllWindows: () => void;
   arrangeIcons: () => void;
-  contextMenu: (items: MenuItem[], point: Point) => void;
-  dialog: (options: DialogOptions) => Promise<DialogResult>;
+  // Aborting a caller's signal dismisses its menu or resolves its dialog to null.
+  contextMenu: (items: MenuItem[], point: Point, signal?: AbortSignal) => void;
+  dialog: (
+    options: DialogOptions,
+    signal?: AbortSignal,
+  ) => Promise<DialogResult>;
   beforeClose: (
     id: string,
     handler: () => boolean | Promise<boolean>,

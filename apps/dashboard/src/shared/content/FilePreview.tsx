@@ -1,19 +1,19 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
-import type { Reference } from './api';
-import { workspaceApi } from './api';
-import { MarkdownContent } from '../../shared/content/MarkdownContent';
+import { fileURL, type FileVersion } from './fileVersion';
+import { MarkdownContent } from './MarkdownContent';
 import { readFilePreview, type FilePreviewRead } from './readFilePreview';
+import './file-preview.css';
 
 // Always load the selected immutable version, never the current resource pointer.
 export function FilePreview({
-  reference,
+  file,
   onReference,
   onReady,
   onEditableChange,
 }: {
-  reference: Reference;
-  onReference?: (reference: Reference) => void;
+  file: FileVersion;
+  onReference?: () => void;
   onReady?: () => void;
   onEditableChange?: (editable: boolean) => void;
 }) {
@@ -25,13 +25,9 @@ export function FilePreview({
   }>();
   const [source, setSource] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const url = workspaceApi.fileURL(
-    reference.resourceId!,
-    reference.path!,
-    reference.commit!,
-  );
-  const markdown = /\.(md|markdown)$/i.test(reference.path ?? '');
-  const filename = reference.path?.split('/').at(-1);
+  const url = fileURL(file);
+  const markdown = /\.(md|markdown)$/i.test(file.path);
+  const filename = file.path.split('/').at(-1);
   const current =
     snapshot?.url === url && snapshot.attempt === attempt
       ? snapshot
@@ -71,7 +67,7 @@ export function FilePreview({
   return (
     <section
       className="workspace-file-preview"
-      aria-label={`Preview ${reference.path}`}
+      aria-label={`Preview ${file.path}`}
     >
       <div className="workspace-preview-actions">
         {markdown && content !== null && (
@@ -80,7 +76,7 @@ export function FilePreview({
           </Button>
         )}
         {onReference && (
-          <Button type="button" onClick={() => onReference(reference)}>
+          <Button type="button" onClick={onReference}>
             Use as reference
           </Button>
         )}

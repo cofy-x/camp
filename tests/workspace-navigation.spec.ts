@@ -208,6 +208,163 @@ test('Room creation and rename keep the submitted name through explicit recovery
   expect(names).toEqual([updated, updated]);
 });
 
+for (const restored of [true, false])
+  test(`an interrupted Room rename stays with its original Room when the catalog ${restored ? 'restores' : 'removes'} it`, async ({
+    page,
+  }, info) => {
+    const selected = await createRoom(
+      page,
+      `Rename scope ${randomUUID().slice(0, 8)}`,
+    );
+    const { rooms } = await (await page.request.get('/api/rooms')).json();
+    const original = rooms.find(
+      (room: { id: string }) => room.id === selected.id,
+    );
+    const win = workspace(page);
+    const patch = `**/api/rooms/${selected.id}`;
+    const requests: {
+      name: string;
+      expectedUpdatedAt: string;
+      requestId: string;
+    }[] = [];
+    await page.route(patch, (route) => {
+      if (route.request().method() !== 'PATCH') return route.continue();
+      requests.push(route.request().postDataJSON());
+      if (requests.length === 1)
+        return route.fulfill({
+          status: 503,
+          json: { error: 'Unconfirmed Room rename.' },
+        });
+      return route.continue();
+    });
+    const catalog = '**/api/rooms';
+    const problem = 'The Room catalog is unavailable.';
+    let access: 'current' | 'denied' | 'restored' | 'removed' = 'current';
+    await page.route(catalog, async (route) => {
+      if (access === 'denied')
+        return route.fulfill({ status: 403, json: { error: problem } });
+      if (access === 'current') return route.continue();
+      const response = await route.fetch();
+      const { rooms } = await response.json();
+      await route.fulfill({
+        response,
+        json: {
+          rooms: rooms.flatMap((room: { id: string }) =>
+            room.id !== selected.id
+              ? [room]
+              : access === 'restored'
+                ? [{ ...room, updatedAt: '2030-01-01T00:00:00Z' }]
+                : [],
+          ),
+        },
+      });
+    });
+    const revalidate = () =>
+      page.evaluate(() =>
+        document.dispatchEvent(new Event('visibilitychange')),
+      );
+    const retry = win
+      .getByRole('alert')
+      .filter({ hasText: problem })
+      .getByRole('button', { name: 'Retry', exact: true });
+    const more = win.getByRole('button', { name: 'Room actions' });
+    if (restored) {
+      await more.click();
+      const item = page.getByRole('menuitem', { name: 'Rename Room…' });
+      await expect(item).toBeVisible();
+      access = 'denied';
+      await revalidate();
+      await expect(retry).toBeVisible();
+      await expect(item).toHaveCount(0);
+      access = 'current';
+      await revalidate();
+      await expect(retry).toHaveCount(0);
+    }
+    await openRoomMore(page, 'Rename Room…');
+    const dialog = page.getByRole('dialog', { name: 'Rename Room' });
+    const name = dialog.getByLabel('Room name');
+    const typed = `  Private rename ${randomUUID().slice(0, 8)}  `;
+    await name.fill(typed);
+    access = 'denied';
+    await revalidate();
+    await expect(retry).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect(win).not.toContainText(typed.trim());
+    await win.screenshot({
+      path: info.outputPath('interrupted-room-name.png'),
+    });
+    const edit = win.getByRole('button', { name: 'Edit Room Name…' });
+    await expect(edit).toBeDisabled();
+    expect(requests).toEqual([]);
+    access = restored ? 'restored' : 'removed';
+    await revalidate();
+    await expect(retry).toHaveCount(0);
+    if (!restored) {
+      await expect(win.locator('.p9-window-title')).not.toContainText(
+        selected.name,
+      );
+      await expect(edit).toBeDisabled();
+      await win.getByRole('button', { name: 'Discard Edit' }).click();
+      await openRoomMore(page, 'Rename Room…');
+      await expect(name).not.toHaveValue(typed);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      expect(requests).toEqual([]);
+      return;
+    }
+    await edit.click();
+    await expect(name).toHaveValue(typed);
+    expect(requests).toEqual([]);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    const check = win.getByRole('button', { name: 'Check Saved Room' });
+    await check.click();
+    const retryWrite = win.getByRole('button', {
+      name: 'Retry Original Request',
+    });
+    await expect(retryWrite).toBeEnabled();
+    expect(requests).toEqual([
+      {
+        name: typed.trim(),
+        expectedUpdatedAt: original.updatedAt,
+        requestId: expect.any(String),
+      },
+    ]);
+    access = 'denied';
+    await revalidate();
+    await expect(retry).toBeVisible();
+    await expect(retryWrite).toBeDisabled();
+    await expect(check).toBeEnabled();
+    access = 'removed';
+    await revalidate();
+    await expect(win.locator('.p9-window-title')).not.toContainText(
+      selected.name,
+    );
+    await expect(retry).toHaveCount(0);
+    access = 'current';
+    await revalidate();
+    const picker = win.getByRole('combobox', { name: 'Room', exact: true });
+    if (await picker.isVisible()) {
+      await expect(
+        picker.locator('option', { hasText: selected.name }),
+      ).toHaveCount(1);
+      await expect(retryWrite).toBeDisabled();
+      await picker.selectOption(selected.id);
+    } else {
+      const originalRoom = win
+        .getByRole('navigation', { name: 'Rooms' })
+        .getByRole('button', { name: selected.name });
+      await expect(originalRoom).toBeVisible();
+      await expect(retryWrite).toBeDisabled();
+      await originalRoom.click();
+    }
+    await expect(retryWrite).toBeEnabled();
+    expect(requests).toHaveLength(1);
+    await retryWrite.click();
+    await expect(
+      win.getByRole('button', { name: 'Open Saved Room' }),
+    ).toBeEnabled();
+    expect(requests).toEqual([requests[0], requests[0]]);
+  });
+
 for (const kind of ['create', 'rename'] as const) {
   test(`Room ${kind} recovers a committed response after reload without resending`, async ({
     page,
@@ -800,4 +957,69 @@ test('source navigation saves input typed during the lookup before changing conv
     release();
     await page.unroute('**/api/me/drafts/conversation');
   }
+});
+
+test('a revoked Team notes read hides a mounted note and restores its private edit after retry', async ({
+  page,
+}, info) => {
+  const room = await createRoom(
+    page,
+    `Denied notes ${randomUUID().slice(0, 8)}`,
+  );
+  const path = `/rooms/${room.id}/memories`;
+
+  async function record(content: string) {
+    const created = await mutate(page, path, {
+      requestId: randomUUID(),
+      revision: 0,
+      content,
+      provenance: { kind: 'human_note' },
+    });
+    expect(created.ok()).toBe(true);
+  }
+
+  await record('Previously accepted memory.');
+  await openRoomMore(page, 'Team notes…');
+  const panel = workspace(page).getByRole('region', { name: 'Room memory' });
+  await panel.getByRole('button', { name: 'Revise…', exact: true }).click();
+  const note = panel.getByRole('textbox', { name: 'Note', exact: true });
+  await expect(note).toHaveValue('Previously accepted memory.');
+  await page.route('**/api/me/drafts/conversation', (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: 'Private save unavailable.' },
+    }),
+  );
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (
+        key.startsWith('camp:private:') &&
+        key.includes(':conversation:memory:')
+      )
+        throw new DOMException('Tab storage is full.', 'QuotaExceededError');
+      original.call(this, key, value);
+    };
+  });
+  const draft = 'Unsubmitted memory revision.';
+  await note.fill(draft);
+  await expect(
+    panel.getByText('Private save unavailable.', { exact: true }),
+  ).toBeVisible();
+  await page.route(`**/api${path}?*`, (route) =>
+    route.fulfill({
+      status: 403,
+      json: { error: 'Team notes are no longer available.' },
+    }),
+  );
+  await record('Another writer updated Room notes.');
+  await expect(
+    panel.getByText('Team notes are no longer available.', { exact: false }),
+  ).toHaveCount(1);
+  await panel.screenshot({ path: info.outputPath('denied-note.png') });
+  await expect(note).toHaveCount(0);
+  const retry = panel.getByRole('button', { name: 'Retry notes', exact: true });
+  await page.unroute(`**/api${path}?*`);
+  await retry.click();
+  await expect(note).toHaveValue(draft);
 });

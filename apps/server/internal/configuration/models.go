@@ -4,7 +4,6 @@ package configuration
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -80,23 +79,13 @@ func Defaults() Model {
 
 func Open(directory string, defaults Model, overrides Overrides) (*Models, error) {
 	for _, name := range []string{directory, filepath.Join(directory, "versions")} {
-		if err := os.MkdirAll(name, 0700); err != nil {
-			return nil, err
-		}
-		info, err := os.Lstat(name)
-		if err != nil {
-			return nil, err
-		}
-		if !info.IsDir() {
-			return nil, errors.New("Private settings directories must not be symbolic links")
-		}
-		if err := os.Chmod(name, 0700); err != nil {
+		if err := preparePrivateDirectory(name, "Private settings directories must not be symbolic links"); err != nil {
 			return nil, err
 		}
 	}
 	m := &Models{directory: directory, defaults: defaults, overrides: overrides, versions: map[string]Model{}}
 	m.saved.Managed = map[string]string{}
-	if err := readPrivate(filepath.Join(directory, "models.json"), &m.saved); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := readPrivateJSON(filepath.Join(directory, "models.json"), &m.saved); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	if m.saved.Managed == nil {
@@ -232,20 +221,13 @@ func (m *Models) commit(model Model, metadata map[string]Field, managed map[stri
 			return err
 		}
 		revision = hex.EncodeToString(bytes[:])
-		data, err := json.Marshal(version{Revision: revision, Model: model, APIKey: model.APIKey})
-		if err != nil {
-			return err
-		}
-		if err := writePrivate(filepath.Join(m.directory, "versions", revision+".json"), data); err != nil {
+		record := version{Revision: revision, Model: model, APIKey: model.APIKey}
+		if err := writePrivateJSON(filepath.Join(m.directory, "versions", revision+".json"), record); err != nil {
 			return err
 		}
 	}
 	next := saved{Revision: revision, Managed: managed}
-	data, err := json.Marshal(next)
-	if err != nil {
-		return err
-	}
-	if err := writePrivate(filepath.Join(m.directory, "models.json"), data); err != nil {
+	if err := writePrivateJSON(filepath.Join(m.directory, "models.json"), next); err != nil {
 		return err
 	}
 	m.saved, m.current, m.fields = next, model, metadata
@@ -268,7 +250,7 @@ func (m *Models) readVersion(revision string) (Model, error) {
 		return v, nil
 	}
 	var record version
-	if err := readPrivate(filepath.Join(m.directory, "versions", revision+".json"), &record); err != nil {
+	if err := readPrivateJSON(filepath.Join(m.directory, "versions", revision+".json"), &record); err != nil {
 		return Model{}, &Error{"configuration_missing", "The private model configuration for this request is unavailable. Restore its configuration backup or send a new request."}
 	}
 	record.Model.APIKey = record.APIKey
@@ -287,39 +269,4 @@ func (m *Models) Redact(text string) string {
 		}
 	}
 	return text
-}
-func readPrivate(name string, value any) error {
-	info, err := os.Lstat(name)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 1<<20 {
-		return errors.New("Private settings must be regular files within 1 MiB with owner-only permissions")
-	}
-	data, err := os.ReadFile(name)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, value)
-}
-func writePrivate(name string, data []byte) error {
-	file, err := os.CreateTemp(filepath.Dir(name), ".settings-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, writeErr := file.Write(data)
-	err = errors.Join(writeErr, file.Sync(), file.Close())
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(file.Name(), name); err != nil {
-		return err
-	}
-	dir, err := os.Open(filepath.Dir(name))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
 }

@@ -6,6 +6,7 @@ import {
   useReadStore,
   useReadVisibility,
 } from '../../shared/reads/useRead';
+import { selectVisiblePage } from '../../shared/reads/store';
 import type { Review, ReviewEventPage } from './api';
 
 const actionLabels: Record<string, string> = {
@@ -47,7 +48,7 @@ export function ReviewHistory({
     navigation ? path(navigation.cursor) : null,
     { enabled: active },
   );
-  const page = read.data;
+  const { page } = selectVisiblePage(read, pending);
   const error = pending.error || read.error;
 
   useEffect(() => {
@@ -110,7 +111,7 @@ export function ReviewHistory({
         </p>
       )}
       {(!page || navigation) && !error && <p role="status">Loading history…</p>}
-      {(position.previous.length > 0 || page?.nextCursor) && (
+      {page && (position.previous.length > 0 || page.nextCursor) && (
         <nav
           className="camp-review-history-navigation"
           aria-label="Review history pages"

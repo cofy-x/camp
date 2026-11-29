@@ -89,7 +89,7 @@ func (m *Manager) terminalOperation(r *http.Request, runnerID string) (bool, err
 	if errorCode(err) == "not_found" {
 		return false, nil
 	}
-	return item.RunnerID == runnerID && terminal(item.Status), err
+	return item.RunnerID == runnerID && p.ValidResultStatus(item.Status), err
 }
 func bearer(r *http.Request) string {
 	v := r.Header.Get("Authorization")

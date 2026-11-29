@@ -1,4 +1,4 @@
-import { workspaceApi } from '../workspace/api';
+import { fileURL } from '../../shared/content/fileVersion';
 
 export async function readBoundedText(response: Response, maxBytes: number) {
   const reader = response.body?.getReader();
@@ -39,7 +39,7 @@ export async function readTextFile(
   missingIsEmpty = false,
   signal?: AbortSignal,
 ) {
-  const response = await fetch(workspaceApi.fileURL(resourceId, path, commit), {
+  const response = await fetch(fileURL({ resourceId, path, commit }), {
     signal,
   });
   if (missingIsEmpty && response.status === 404) return '';

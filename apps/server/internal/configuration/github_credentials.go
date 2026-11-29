@@ -1,12 +1,7 @@
 package configuration
 
 import (
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -21,18 +16,13 @@ type GitHubCredential struct {
 	ActorID int64  `json:"actorId"`
 }
 
+type storedGitHubCredential struct {
+	Token   string `json:"token"`
+	ActorID int64  `json:"actorId"`
+}
+
 func OpenGitHubCredentials(directory string) (*GitHubCredentials, error) {
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		return nil, err
-	}
-	info, err := os.Lstat(directory)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, errors.New("GitHub credentials require a private directory")
-	}
-	if err = os.Chmod(directory, 0700); err != nil {
+	if err := preparePrivateDirectory(directory, "GitHub credentials require a private directory"); err != nil {
 		return nil, err
 	}
 	return &GitHubCredentials{directory: directory}, nil
@@ -47,36 +37,16 @@ func (s *GitHubCredentials) Write(token string, actorID int64) (string, error) {
 	if !validGitHubCredential(token, actorID) {
 		return "", &Error{Code: "invalid_credential", Message: "Provide a GitHub token and its positive numeric account ID."}
 	}
-	var identity [24]byte
-	if _, err := rand.Read(identity[:]); err != nil {
-		return "", err
-	}
-	ref := hex.EncodeToString(identity[:])
-	raw, err := json.Marshal(struct {
-		Token   string `json:"token"`
-		ActorID int64  `json:"actorId"`
-	}{token, actorID})
-	if err != nil {
-		return "", err
-	}
-	if err = writePrivate(filepath.Join(s.directory, ref+".json"), raw); err != nil {
-		return "", err
-	}
-	return ref, nil
+	return writeCredential(s.directory, storedGitHubCredential{Token: token, ActorID: actorID})
 }
 
 func (s *GitHubCredentials) Read(ref string) (GitHubCredential, error) {
-	if len(ref) != 48 {
+	name, ok := credentialPath(s.directory, ref)
+	if !ok {
 		return GitHubCredential{}, errors.New("Invalid GitHub credential reference")
 	}
-	if _, err := hex.DecodeString(ref); err != nil {
-		return GitHubCredential{}, errors.New("Invalid GitHub credential reference")
-	}
-	var value struct {
-		Token   string `json:"token"`
-		ActorID int64  `json:"actorId"`
-	}
-	if err := readPrivate(filepath.Join(s.directory, ref+".json"), &value); err != nil {
+	var value storedGitHubCredential
+	if err := readPrivateJSON(name, &value); err != nil {
 		return GitHubCredential{}, errors.New("The private GitHub credential is unavailable")
 	}
 	if !validGitHubCredential(value.Token, value.ActorID) {

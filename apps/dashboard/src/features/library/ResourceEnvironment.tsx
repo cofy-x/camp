@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Select } from '@cofy-x/camp-platinum';
+import projectRuntime from '../../../../../tools/project-runtime/package.json';
 import type { Environment, Resource } from '../workspace/api';
 import { workspaceApi } from '../workspace/api';
 import { APIError } from '../../shared/api/http';
@@ -18,6 +19,8 @@ import {
   type EditableCheck,
 } from './environmentCheckCommands';
 import './ResourceEnvironment.css';
+
+const projectPackageManager = `pnpm@${projectRuntime.dependencies.pnpm}`;
 
 type EnvironmentKind = NonNullable<Environment['kind']>;
 
@@ -45,7 +48,7 @@ export function EnvironmentEditor({
   onChange,
   onClose,
 }: {
-  resource: Resource;
+  resource: Resource | undefined;
   onChange: () => void;
   onClose: () => void;
 }) {
@@ -53,7 +56,7 @@ export function EnvironmentEditor({
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => back.current?.focus({ preventScroll: true }), []);
   const [draft, setDraft] = useState(() =>
-    editEnvironment(resource.environment),
+    editEnvironment(resource?.environment ?? null),
   );
   const { kind, manager } = draft;
   const [pending, setPending] = useState(false);
@@ -65,13 +68,11 @@ export function EnvironmentEditor({
   >();
   const editVersion = useRef(0);
   const [snapshot, setSnapshot] = useState(() =>
-    initialEnvironment(resource.environment, resource.revision),
+    initialEnvironment(resource?.environment ?? null, resource?.revision ?? 0),
   );
-  const observed = observeEnvironment(
-    snapshot,
-    resource.environment,
-    resource.revision,
-  );
+  const observed = resource
+    ? observeEnvironment(snapshot, resource.environment, resource.revision)
+    : snapshot;
   if (observed !== snapshot) setSnapshot(observed);
   const updatedElsewhere = environmentChanged(observed);
   const currentEnvironment = observed.current;
@@ -82,7 +83,10 @@ export function EnvironmentEditor({
           kind,
           checks: configuredChecks(draft.checks[kind]),
           ...(kind === 'node'
-            ? { nodeVersion: '24.16.0', packageManager: manager }
+            ? {
+                nodeVersion: projectRuntime.engines.node,
+                packageManager: manager,
+              }
             : {}),
         };
   const unsaved = !sameEnvironment(draftEnvironment, currentEnvironment);
@@ -94,6 +98,9 @@ export function EnvironmentEditor({
     : observed.saved && !unsaved && !pending && !saveUnconfirmed
       ? 'Environment saved.'
       : '';
+
+  if (!resource) return null;
+  const resourceId = resource.id;
 
   function changeDraft(change: Partial<EnvironmentDraft>) {
     setDraft((current) => ({ ...current, ...change }));
@@ -120,7 +127,7 @@ export function EnvironmentEditor({
     desired?: Environment | null,
     editing = editVersion.current,
   ) {
-    const { resource: latest } = await workspaceApi.resource(resource.id);
+    const { resource: latest } = await workspaceApi.resource(resourceId);
     const matched =
       desired !== undefined && sameEnvironment(latest.environment, desired);
     setSnapshot((current) => {
@@ -168,7 +175,7 @@ export function EnvironmentEditor({
     try {
       const environment = draftEnvironment;
       desired = environment;
-      const result = await workspaceApi.saveResource(resource.id, {
+      const result = await workspaceApi.saveResource(resourceId, {
         expectedRevision: observed.baselineRevision,
         environment,
       });
@@ -298,7 +305,9 @@ export function EnvironmentEditor({
                 >
                   <option value="none">None</option>
                   <option value="command">Commands</option>
-                  <option value="node">Node 24.16.0</option>
+                  <option value="node">
+                    Node {projectRuntime.engines.node}
+                  </option>
                 </Select>
                 {kind === 'node' && (
                   <Select
@@ -310,7 +319,9 @@ export function EnvironmentEditor({
                     }
                   >
                     <option value="node">No dependency installation</option>
-                    <option value="pnpm@12.11.2">pnpm 12.11.2</option>
+                    <option value={projectPackageManager}>
+                      pnpm {projectRuntime.dependencies.pnpm}
+                    </option>
                   </Select>
                 )}
               </div>
@@ -319,7 +330,7 @@ export function EnvironmentEditor({
                   key={kind}
                   checks={draft.checks[kind]}
                   kind={kind}
-                  manager={manager}
+                  usesPnpm={manager === projectPackageManager}
                   onChange={(checks) =>
                     changeDraft({ checks: { ...draft.checks, [kind]: checks } })
                   }
