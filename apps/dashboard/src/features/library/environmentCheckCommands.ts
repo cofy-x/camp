@@ -37,14 +37,14 @@ function displayArgument(argument: string) {
 export function checkCommandSummary(
   check: EditableCheck,
   kind: string,
-  manager: string,
+  usesPnpm: boolean,
 ): string {
   if (kind === 'command')
     return check.arguments[0]
       ? check.arguments.map(displayArgument).join(' ')
       : '';
   if (check.script)
-    return manager === 'pnpm@12.11.2'
+    return usesPnpm
       ? `pnpm run ${displayArgument(check.script)}`
       : `Package script: ${displayArgument(check.script)}`;
   return 'node --test';

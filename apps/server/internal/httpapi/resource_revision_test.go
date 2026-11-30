@@ -27,7 +27,11 @@ func TestPublicationReceiptIsActorAndResourceScoped(t *testing.T) {
 	if drafts, err := f.store.ListDrafts(ctx, "document"); err != nil || len(drafts) != 1 || drafts[0].Path != "copy.md" {
 		t.Fatalf("frozen publication must stay out of editable drafts: %+v %v", drafts, err)
 	}
-	first, err := f.store.Publish(ctx, storage.PublishInput{
+	lease, err := f.store.AcquirePublicationLease(ctx, resource.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := f.store.Publish(ctx, lease, storage.PublishInput{
 		ResourceID: resource.ID, ExpectedCommit: resource.CurrentCommit, Commit: strings.Repeat("b", 40),
 		RequestID: "copy-original", RequestHash: strings.Repeat("a", 64), Kind: "edit", Path: "copy.md",
 	})
@@ -47,7 +51,7 @@ func TestPublicationReceiptIsActorAndResourceScoped(t *testing.T) {
 	if _, err := f.store.SaveDraft(ctx, "document", unsentKey, json.RawMessage(`{"content":"delayed text"}`), 0); err == nil {
 		t.Fatal("late preparation revived an unpublished snapshot tombstone")
 	}
-	if _, err = f.store.Publish(ctx, storage.PublishInput{
+	if _, err = f.store.Publish(ctx, lease, storage.PublishInput{
 		ResourceID: resource.ID, ExpectedCommit: first.Commit, Commit: strings.Repeat("c", 40),
 		RequestID: "restore-earlier", RequestHash: strings.Repeat("b", 64), Kind: "restore",
 	}); err != nil {

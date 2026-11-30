@@ -1,4 +1,11 @@
-import type { WorkspaceEvent } from '../../features/workspace/api';
+export interface WorkspaceEvent {
+  id: number;
+  type: string;
+  roomId: string;
+  entityId: string;
+  workItemId?: string;
+  createdAt: string;
+}
 
 export function affectedRead(path: string, event: WorkspaceEvent): boolean {
   const url = new URL(path, 'http://camp');

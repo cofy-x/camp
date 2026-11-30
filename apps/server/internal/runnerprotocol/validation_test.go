@@ -17,3 +17,16 @@ func TestSourceMachineIdentityBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestResultStatusVocabulary(t *testing.T) {
+	for _, status := range []string{"succeeded", "failed", "cancelled", "interrupted"} {
+		if !ValidResultStatus(status) {
+			t.Errorf("rejected terminal result %q", status)
+		}
+	}
+	for _, status := range []string{"", "running", "cancelling", "uploading", "finished", "completed", "unknown"} {
+		if ValidResultStatus(status) {
+			t.Errorf("accepted non-result state %q", status)
+		}
+	}
+}

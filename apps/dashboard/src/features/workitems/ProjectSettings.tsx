@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button, Checkbox, Select } from '@cofy-x/camp-platinum';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import { useAccount } from '../../team/AuthContext';
-import { DraftRecovery } from '../../shared/drafts/DraftRecovery';
+import { DraftRecovery } from '../../team/DraftRecovery';
 import { request } from '../../shared/api/http';
 import { useRead } from '../../shared/reads/useRead';
-import { useRecordedOperation } from '../../shared/useRecordedOperation';
+import { useRecordedOperation } from '../../team/useRecordedOperation';
 import type { Agent } from '../workspace/api';
 import type { AutomationPolicy } from '../automation/api';
 import type { GitHubSource } from '../github/api';
@@ -26,7 +26,7 @@ const service = {
   cancelReceipt: (id: string) =>
     request<Receipt>(`/project-setting-requests/${id}/cancel`, {
       method: 'POST',
-      body: '{}',
+      json: {},
     }),
 };
 
@@ -202,7 +202,7 @@ export function ProjectSettings({
         void operation.run((requestId) =>
           request<Receipt>(`/rooms/${roomId}/project-settings`, {
             method: 'POST',
-            body: JSON.stringify({ ...frozen, requestId }),
+            json: { ...frozen, requestId },
           }),
         );
       }}

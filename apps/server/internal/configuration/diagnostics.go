@@ -1,7 +1,6 @@
 package configuration
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -35,7 +34,7 @@ const maxConnectionDiagnostics = 64
 
 func OpenDiagnostics(directory string) (*Diagnostics, error) {
 	result := &Diagnostics{path: filepath.Join(directory, "readiness.json"), records: map[string]Diagnostic{}}
-	if err := readPrivate(result.path, &result.records); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := readPrivateJSON(result.path, &result.records); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	if result.records == nil {
@@ -80,11 +79,7 @@ func (d *Diagnostics) Record(id, status, detail string) error {
 			delete(next, key)
 		}
 	}
-	encoded, err := json.Marshal(next)
-	if err != nil {
-		return err
-	}
-	if err := writePrivate(d.path, encoded); err != nil {
+	if err := writePrivateJSON(d.path, next); err != nil {
 		return err
 	}
 	d.records = next

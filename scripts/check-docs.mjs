@@ -153,6 +153,38 @@ export function checkDocs(directory) {
       );
     }
   };
+  compare('.go-version', 1, 'Go', read('.go-version').trim(), pins.go);
+  compare('.nvmrc', 1, 'Node', read('.nvmrc').trim(), pins.node);
+  for (const file of files) {
+    if (
+      file !== 'Dockerfile' &&
+      file !== 'Makefile' &&
+      !/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)
+    )
+      continue;
+    const lines = read(file).split('\n');
+    for (const [index, line] of lines.entries()) {
+      for (const command of line.matchAll(
+        /\bnpx\s+(?:(?:--yes|-y)\s+)?pnpm(?:@([^\s;&|]+))?(?=\s|[;&|]|$)/g,
+      ))
+        compare(file, index + 1, 'pnpm', command[1] ?? 'unpinned', pins.pnpm);
+      if (file !== 'Dockerfile') continue;
+      const base =
+        /^\s*FROM\s+(?:--platform=\S+\s+)?(node|golang)(?::([^\s@]+))?(?:@[^\s]+)?(?:\s|$)/i.exec(
+          line,
+        );
+      if (base) {
+        const label = base[1].toLowerCase() === 'golang' ? 'go' : 'node';
+        compare(
+          file,
+          index + 1,
+          label,
+          base[2]?.split('-')[0] ?? 'unpinned',
+          pins[label],
+        );
+      }
+    }
+  }
   const dshVersionFile = 'apps/server/internal/dsh/version.go';
   const dshVersions = read(dshVersionFile);
   compare(
@@ -214,12 +246,30 @@ export function checkDocs(directory) {
       pins[label],
     );
   }
+  const projectManifest = 'tools/project-runtime/package.json';
+  const project = json(projectManifest);
   compare(
-    'tools/project-runtime/package.json',
+    projectManifest,
     1,
     'dependencies.pnpm',
-    json('tools/project-runtime/package.json').dependencies.pnpm,
+    project.dependencies.pnpm,
     pins.pnpm,
+  );
+  const profileFile = 'apps/server/internal/projectenv/profile.go';
+  const profile = read(profileFile);
+  compare(
+    profileFile,
+    1,
+    'Project Node',
+    profile.match(/\bNodeVersion\s*=\s*"([^"]+)"/)?.[1],
+    { version: project.engines.node, owner: projectManifest },
+  );
+  compare(
+    profileFile,
+    1,
+    'Project pnpm',
+    profile.match(/\bpnpmVersion\s*=\s*"([^"]+)"/)?.[1],
+    { version: project.dependencies.pnpm, owner: projectManifest },
   );
   return { errors, documents: markdown.length, links };
 }

@@ -49,10 +49,21 @@ SELECT * FROM automation_requests WHERE user_id=? AND request_id=?;
 INSERT INTO automation_requests(user_id,request_id,request_hash,result) VALUES(?,?,?,?);
 -- name: ListAutomationTaskSubscriptions :many
 SELECT * FROM automation_subscriptions WHERE task_id=? ORDER BY id;
--- name: ListAutomationThreadSubscriptions :many
-SELECT * FROM automation_subscriptions WHERE source_id=? AND thread_key=? AND enabled=1 ORDER BY id;
+-- name: TaskSubscriptionsByThread :many
+SELECT * FROM automation_subscriptions WHERE task_id=? ORDER BY source_id,thread_key;
+-- name: GetTaskSubscription :one
+SELECT * FROM automation_subscriptions WHERE task_id=? AND source_id=? AND thread_key=?;
+-- name: SubscribedAutomationTaskIDs :many
+SELECT s.task_id FROM automation_subscriptions s JOIN collaboration_tasks t ON t.id=s.task_id
+WHERE s.enabled=1 AND s.source_id=? AND s.thread_key=? AND t.room_id=? ORDER BY s.task_id;
+-- name: AutomationConversationObserved :one
+SELECT CAST(EXISTS(SELECT 1 FROM automation_events WHERE room_id=? AND source_id=? AND thread_key=?) AS INTEGER);
 -- name: InsertAutomationSubscription :exec
 INSERT INTO automation_subscriptions(id,task_id,source_id,thread_key,enabled,revision) VALUES(?,?,?,?,1,1) ON CONFLICT(task_id,source_id,thread_key) DO NOTHING;
+-- name: SetTaskSubscription :one
+INSERT INTO automation_subscriptions(id,task_id,source_id,thread_key,enabled,revision) VALUES(?,?,?,?,?,1)
+ON CONFLICT(task_id,source_id,thread_key) DO UPDATE SET enabled=excluded.enabled,revision=automation_subscriptions.revision+1
+RETURNING *;
 -- name: InsertAutomationDelivery :exec
 INSERT INTO automation_deliveries(id,task_id,source_id,policy_id,revision,status,value,credential_ref,created_at) VALUES(?,?,?,?,1,'pending',?,?,?) ON CONFLICT(id) DO NOTHING;
 -- name: GetAutomationDelivery :one

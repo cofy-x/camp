@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useWindowVisibility } from './desktop/WindowVisibility';
 import type { ReactNode, SelectHTMLAttributes } from 'react';
 
 interface Choice {
@@ -40,7 +41,10 @@ export function Select({
   const native = useRef<HTMLSelectElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const search = useRef({ value: '', time: 0 });
+  const visible = useWindowVisibility();
   const [popup, setPopup] = useState<Popup | null>(null);
+  // A popup in document.body follows the visibility of its owning control.
+  if (!visible && popup) setPopup(null);
   const custom = !props.multiple && (props.size ?? 1) <= 1;
 
   useEffect(() => {

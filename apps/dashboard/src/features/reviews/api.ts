@@ -109,10 +109,6 @@ export interface ReviewActionInput {
   reviewerUserId?: string;
 }
 
-const json = (value: unknown) => ({
-  method: 'POST',
-  body: JSON.stringify(value),
-});
 export const reviewsApi = {
   get: (id: string, signal?: AbortSignal) =>
     request<ReviewResult>(reviewPath(id), { signal }),
@@ -129,11 +125,11 @@ export const reviewsApi = {
   ) =>
     request<ReviewResult>(
       `/rooms/${encodeURIComponent(roomId)}/reviews?view=summary`,
-      json(input),
+      { method: 'POST', json: input },
     ),
   act: (id: string, input: ReviewActionInput) =>
     request<ReviewResult>(
       `/reviews/${encodeURIComponent(id)}/actions?view=summary`,
-      json(input),
+      { method: 'POST', json: input },
     ),
 };

@@ -135,6 +135,7 @@ export function GitHubSources({
           ? 'Connect GitHub…'
           : 'GitHub sources'}
       </summary>
+      {user.role === 'admin' && operation.feedback}
       {sources.length > 0 && (
         <ul>
           {sources.map((source) => (
@@ -202,7 +203,6 @@ export function GitHubSources({
           <Button type="submit" disabled={operation.blocked}>
             {operation.busy ? 'Saving…' : 'Add Source'}
           </Button>
-          {operation.feedback}
         </form>
       ) : (
         !sources.length && (

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
 func failedCapturedTaskRound(t *testing.T, s *Store, actor context.Context, task CollaborationTask, commit string, cleanup bool) (Run, CollaborationTask) {
@@ -24,7 +26,7 @@ func failedCapturedTaskRound(t *testing.T, s *Store, actor context.Context, task
 	run.Status = "failed"
 	run.Error = "Execution reached its observed step limit."
 	run.ResultCommit = commit
-	run.Files = []RunFile{{Path: "src/app.ts", Status: "added", After: "partial implementation"}}
+	run.Files = []runfiles.File{{Path: "src/app.ts", Status: "added", After: "partial implementation"}}
 	run.Checks = json.RawMessage(`[{"name":"build","status":"failed"}]`)
 	run, err = s.FinishRemoteRun(actor, attempt.ID, run.RunnerID, "captured-"+attempt.ID, strings.Repeat("f", 64), run, "Partial files were captured.", false, cleanup)
 	if err != nil {

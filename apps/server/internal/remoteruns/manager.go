@@ -190,18 +190,6 @@ func (m *Manager) AgentStates(ctx context.Context) (map[string]string, error) {
 	}
 	return states, nil
 }
-func (m *Manager) WithResourceWriter(ctx context.Context, id string, apply func() error) error {
-	return m.WithResourceLeaseWriter(ctx, id, func(context.Context) error { return apply() })
-}
-func (m *Manager) WithResourceLeaseWriter(ctx context.Context, id string, apply func(context.Context) error) error {
-	lease, err := m.store.AcquireResourceLease(ctx, id, "human:"+newID(), time.Now().Add(time.Minute))
-	if err != nil {
-		return err
-	}
-	defer m.store.ReleaseResourceLease(context.WithoutCancel(ctx), lease)
-	return apply(storage.WithResourceLease(ctx, lease))
-}
-
 func (m *Manager) ModelSettings() configuration.View { return m.models.View() }
 
 // ModelConfiguration shares the single private configuration owner with trusted
@@ -216,7 +204,13 @@ func (m *Manager) UpdateModelSettings(ctx context.Context, input configuration.U
 	return value, err
 }
 func (m *Manager) EnvironmentSettings() configuration.EnvironmentSettings {
-	return configuration.EnvironmentSettings{Platform: "Remote Runners", NodeVersion: "Runner capability", PackageManager: "Runner capability", CommandNetwork: false, Concurrency: m.config.Concurrency, Checks: "Resource-specific checks on the assigned runner.", Limits: map[string]int{"maxFiles": 10000, "maxFileBytes": 8 << 20, "maxProjectBytes": 128 << 20}}
+	return configuration.EnvironmentSettings{
+		Platform: "Remote Runners", NodeVersion: "Runner capability", PackageManager: "Runner capability",
+		CommandNetwork: false, Concurrency: m.config.Concurrency, Checks: "Resource-specific checks on the assigned runner.",
+		Limits: map[string]int{
+			"maxFiles": resources.MaxFiles, "maxFileBytes": resources.MaxFileBytes, "maxProjectBytes": resources.MaxProjectBytes,
+		},
+	}
 }
 func (m *Manager) MaxConcurrent() int { return m.config.Concurrency }
 func (m *Manager) StorageSettings() configuration.StorageSettings {
@@ -382,9 +376,6 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 }
 func (m *Manager) redact(value string) string {
 	return m.models.Redact(value)
-}
-func terminal(status string) bool {
-	return status == "succeeded" || status == "failed" || status == "cancelled" || status == "interrupted"
 }
 func expired(value string) bool {
 	t, err := time.Parse(time.RFC3339Nano, value)

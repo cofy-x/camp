@@ -32,22 +32,27 @@ function AccountReads({ children }: { children: ReactNode }) {
   const [store] = useState(() => new ReadStore());
   useEffect(() => {
     let pageActive = true;
-    const sync = () =>
-      store.setActive(pageActive && document.visibilityState !== 'hidden');
+    const sync = (revalidate = false) => {
+      const active = pageActive && document.visibilityState !== 'hidden';
+      // Reactivation already revalidates subscribed reads.
+      if (active && store.isActive() && revalidate) store.invalidateAll();
+      else store.setActive(active);
+    };
+    const visibilityChanged = () => sync(true);
     const hide = () => {
       pageActive = false;
       sync();
     };
-    const show = () => {
+    const show = (event: PageTransitionEvent) => {
       pageActive = true;
-      sync();
+      sync(event.persisted);
     };
-    document.addEventListener('visibilitychange', sync);
+    document.addEventListener('visibilitychange', visibilityChanged);
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', show);
     sync();
     return () => {
-      document.removeEventListener('visibilitychange', sync);
+      document.removeEventListener('visibilitychange', visibilityChanged);
       window.removeEventListener('pagehide', hide);
       window.removeEventListener('pageshow', show);
       store.dispose();
@@ -96,4 +101,33 @@ export function useRead<T>(
     [path, store],
   );
   return { ...state, refresh };
+}
+
+// Paging keeps the previous cursor on screen until the next cursor is ready.
+// A different collection or an access denial must never inherit that fallback.
+export function useReadPage<T>(
+  path: string | null,
+  collection: string,
+  options?: { enabled?: boolean },
+) {
+  const read = useRead<T>(path, options);
+  const [previous, setPrevious] = useState<{
+    path: string;
+    collection: string;
+    data: T;
+  }>();
+  useEffect(() => {
+    if (read.accessDenied) setPrevious(undefined);
+    else if (path && read.data !== undefined)
+      setPrevious({ path, collection, data: read.data });
+  }, [collection, path, read.data, read.accessDenied]);
+  const displayed =
+    !path || read.accessDenied
+      ? undefined
+      : read.data !== undefined
+        ? { path, data: read.data }
+        : previous?.collection === collection
+          ? previous
+          : undefined;
+  return { ...read, displayed };
 }

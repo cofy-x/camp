@@ -115,15 +115,14 @@ func verifyPinnedRuntimeContext(ctx context.Context, directory string, pin runti
 	if err := ctx.Err(); err != nil {
 		return bundleManifest{}, err
 	}
-	data, err := os.ReadFile(filepath.Join(directory, "manifest.json"))
+	file, err := readBundleManifest(directory)
 	if err != nil {
 		return bundleManifest{}, err
 	}
-	digest := sha256.Sum256(data)
-	if hex.EncodeToString(digest[:]) != pin.ManifestSHA256 {
+	if file.digest != pin.ManifestSHA256 {
 		return bundleManifest{}, errors.New("The installed runtime manifest differs from this installer’s fixed release")
 	}
-	manifest, err := verifyRunnerBundleContext(ctx, directory, progress)
+	manifest, err := verifyRunnerBundleIO(ctx, directory, file, progress, runtimeIOConcurrency)
 	if err == nil && (manifest.Role != "runner-runtime" || manifest.Platform != pin.Platform) {
 		err = errors.New("The pinned artifact is not a Camp execution runtime")
 	}

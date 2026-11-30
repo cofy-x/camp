@@ -16,8 +16,7 @@ import (
 
 // createAutomationTask uses an explicitly delegated sponsor without attributing
 // external text or the system's actions to that sponsor as an authored message.
-func createAutomationTask(ctx context.Context, tx *sql.Tx, c orchestration.Candidate, a orchestration.Assessment, matters ...*orchestration.WorkItem) (CollaborationTask, error) {
-	q := sqlgen.New(tx)
+func createAutomationTask(ctx context.Context, q *sqlgen.Queries, c orchestration.Candidate, a orchestration.Assessment, matters ...*orchestration.WorkItem) (CollaborationTask, error) {
 	p := c.Policy
 	if (a.Outcome != "accept" && a.Outcome != "execute") || !p.Enabled || p.Mode != "auto" {
 		return CollaborationTask{}, problem("invalid_task", "An automatic task requires an accepted automatic policy decision.")
@@ -57,7 +56,7 @@ func createAutomationTask(ctx context.Context, tx *sql.Tx, c orchestration.Candi
 		if event.WorkItemID != "" {
 			continue
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO automation_subscriptions(id,task_id,source_id,thread_key,enabled,revision) VALUES(?,?,?,?,1,1) ON CONFLICT(task_id,source_id,thread_key) DO NOTHING`, newID(), t.ID, event.SourceID, event.ThreadKey); err != nil {
+		if err = q.InsertAutomationSubscription(ctx, sqlgen.InsertAutomationSubscriptionParams{ID: newID(), TaskID: t.ID, SourceID: event.SourceID, ThreadKey: event.ThreadKey}); err != nil {
 			return t, err
 		}
 	}
@@ -75,42 +74,19 @@ func createAutomationTask(ctx context.Context, tx *sql.Tx, c orchestration.Candi
 	return t, recordAutomationTaskAdmission(ctx, q, t, c)
 }
 
-func taskReceivesEvents(t CollaborationTask) bool {
-	switch t.Status {
-	case "completed", "cancelled", "interrupted", "cancelling":
-		return false
-	default:
-		return true
-	}
-}
-
 // deliverAutomationEvent is called in the source event's transaction. An input
 // delivered to several tasks has independent IDs and task-local sequence numbers.
-func deliverAutomationEvent(ctx context.Context, tx *sql.Tx, event orchestration.SourceEvent) error {
-	rows, err := tx.QueryContext(ctx, `SELECT s.task_id FROM automation_subscriptions s JOIN collaboration_tasks t ON t.id=s.task_id WHERE s.enabled=1 AND s.source_id=? AND s.thread_key=? AND t.room_id=? ORDER BY s.task_id`, event.SourceID, event.ThreadKey, event.RoomID)
+func deliverAutomationEvent(ctx context.Context, q *sqlgen.Queries, event orchestration.SourceEvent) error {
+	ids, err := q.SubscribedAutomationTaskIDs(ctx, sqlgen.SubscribedAutomationTaskIDsParams{SourceID: event.SourceID, ThreadKey: event.ThreadKey, RoomID: event.RoomID})
 	if err != nil {
 		return err
 	}
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	err = errors.Join(rows.Err(), rows.Close())
-	if err != nil {
-		return err
-	}
-	q := sqlgen.New(tx)
 	for _, id := range ids {
 		t, err := getTask(ctx, q, id)
 		if err != nil {
 			return err
 		}
-		if !taskReceivesEvents(t) {
+		if t.stoppingOrFinished() {
 			continue
 		}
 		if t.AutomationPolicyID != "" {
@@ -268,6 +244,10 @@ func answerAutomationEvent(ctx context.Context, tx *sql.Tx, event orchestration.
 	return true, saveTask(ctx, q, target)
 }
 
+func taskSubscription(row sqlgen.AutomationSubscription) orchestration.Subscription {
+	return orchestration.Subscription{ID: row.ID, TaskID: row.TaskID, SourceID: row.SourceID, ThreadKey: row.ThreadKey, Enabled: row.Enabled != 0, Revision: row.Revision}
+}
+
 func (s *Store) TaskSubscriptions(ctx context.Context, id string) (out []orchestration.Subscription, err error) {
 	out = []orchestration.Subscription{}
 	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
@@ -278,19 +258,14 @@ func (s *Store) TaskSubscriptions(ctx context.Context, id string) (out []orchest
 		if _, err := getTask(ctx, q, id); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT id,task_id,source_id,thread_key,enabled,revision FROM automation_subscriptions WHERE task_id=? ORDER BY source_id,thread_key`, id)
+		rows, err := q.TaskSubscriptionsByThread(ctx, id)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var item orchestration.Subscription
-			if err = rows.Scan(&item.ID, &item.TaskID, &item.SourceID, &item.ThreadKey, &item.Enabled, &item.Revision); err != nil {
-				return err
-			}
-			out = append(out, item)
+		for _, row := range rows {
+			out = append(out, taskSubscription(row))
 		}
-		return rows.Err()
+		return nil
 	})
 	return out, err
 }
@@ -319,13 +294,13 @@ func (s *Store) SetTaskSubscription(ctx context.Context, id string, in orchestra
 		if e = taskManage(ctx, q, t); e != nil {
 			return e
 		}
-		if in.Enabled && !taskReceivesEvents(t) {
+		if in.Enabled && t.stoppingOrFinished() {
 			return problem("task_finished", "A finished collaboration cannot receive new subscribed inputs.")
 		}
-		if e = validateTaskSubscription(ctx, tx, t, in); e != nil {
+		if e = validateTaskSubscription(ctx, q, t, in); e != nil {
 			return e
 		}
-		e = tx.QueryRowContext(ctx, `SELECT id,task_id,source_id,thread_key,enabled,revision FROM automation_subscriptions WHERE task_id=? AND source_id=? AND thread_key=?`, id, in.SourceID, in.ThreadKey).Scan(&out.ID, &out.TaskID, &out.SourceID, &out.ThreadKey, &out.Enabled, &out.Revision)
+		sub, e := q.GetTaskSubscription(ctx, sqlgen.GetTaskSubscriptionParams{TaskID: id, SourceID: in.SourceID, ThreadKey: in.ThreadKey})
 		if errors.Is(e, sql.ErrNoRows) {
 			if in.Revision != 0 {
 				return problem("revision_conflict", "The subscription changed. Refresh before saving.")
@@ -337,16 +312,17 @@ func (s *Store) SetTaskSubscription(ctx context.Context, id string, in orchestra
 			if len(existing) >= 32 {
 				return problem("invalid_subscription", "A collaboration supports at most 32 followed conversations.")
 			}
-			out = orchestration.Subscription{ID: newID(), TaskID: id, SourceID: in.SourceID, ThreadKey: in.ThreadKey}
+			sub.ID = newID()
 		} else if e != nil {
 			return e
-		} else if in.Revision != out.Revision {
+		} else if in.Revision != sub.Revision {
 			return problem("revision_conflict", "The subscription changed. Refresh before saving.")
 		}
-		out.Enabled, out.Revision = in.Enabled, out.Revision+1
-		if _, e = tx.ExecContext(ctx, `INSERT INTO automation_subscriptions(id,task_id,source_id,thread_key,enabled,revision) VALUES(?,?,?,?,?,?) ON CONFLICT(task_id,source_id,thread_key) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision`, out.ID, id, out.SourceID, out.ThreadKey, out.Enabled, out.Revision); e != nil {
+		sub, e = q.SetTaskSubscription(ctx, sqlgen.SetTaskSubscriptionParams{ID: sub.ID, TaskID: id, SourceID: in.SourceID, ThreadKey: in.ThreadKey, Enabled: boolInt(in.Enabled)})
+		if e != nil {
 			return e
 		}
+		out = taskSubscription(sub)
 		if in.Enabled && t.InputProtocol != 1 {
 			t.InputProtocol = 1
 		}
@@ -358,7 +334,7 @@ func (s *Store) SetTaskSubscription(ctx context.Context, id string, in orchestra
 	return out, err
 }
 
-func validateTaskSubscription(ctx context.Context, tx *sql.Tx, t CollaborationTask, in orchestration.SubscriptionInput) error {
+func validateTaskSubscription(ctx context.Context, q *sqlgen.Queries, t CollaborationTask, in orchestration.SubscriptionInput) error {
 	if in.SourceID == "room" {
 		prefix := t.RoomID + ":"
 		if !strings.HasPrefix(in.ThreadKey, prefix) {
@@ -366,21 +342,21 @@ func validateTaskSubscription(ctx context.Context, tx *sql.Tx, t CollaborationTa
 		}
 		root := strings.TrimPrefix(in.ThreadKey, prefix)
 		if root != "room" {
-			m, err := sqlgen.New(tx).GetMessage(ctx, root)
+			m, err := q.GetMessage(ctx, root)
 			if err != nil || m.RoomID != t.RoomID || m.ThreadRootID.Valid {
 				return problem("invalid_subscription", "Choose a top-level message in this Room.")
 			}
 		}
 		return nil
 	}
-	if _, err := automationSourceKind(ctx, sqlgen.New(tx), t.RoomID, in.SourceID, in.Enabled); err != nil {
+	if _, err := automationSourceKind(ctx, q, t.RoomID, in.SourceID, in.Enabled); err != nil {
 		return problem("invalid_subscription", "Choose an available event source in this Room.")
 	}
-	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM automation_events WHERE room_id=? AND source_id=? AND thread_key=?`, t.RoomID, in.SourceID, in.ThreadKey).Scan(&count); err != nil {
+	observed, err := q.AutomationConversationObserved(ctx, sqlgen.AutomationConversationObservedParams{RoomID: t.RoomID, SourceID: in.SourceID, ThreadKey: in.ThreadKey})
+	if err != nil {
 		return err
 	}
-	if count == 0 {
+	if observed == 0 {
 		return problem("invalid_subscription", fmt.Sprintf("The source Thread %q has not been observed in this Room.", in.ThreadKey))
 	}
 	return nil

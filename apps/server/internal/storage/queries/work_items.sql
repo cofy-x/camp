@@ -114,6 +114,3 @@ SELECT count(*) FROM work_item_evidence WHERE work_item_id=? AND event_id=?;
 SELECT CAST(EXISTS(SELECT 1 FROM work_item_evidence w JOIN automation_events e ON e.id=w.event_id WHERE w.work_item_id=sqlc.arg(work_item_id) AND e.source_id=sqlc.arg(source_id) AND e.thread_key=sqlc.arg(thread_key)) AS INTEGER);
 -- name: GetWorkWatch :one
 SELECT * FROM work_item_watches WHERE work_item_id=? AND source_id=? AND thread_key=?;
--- name: SetWorkTaskWatch :exec
-INSERT INTO automation_subscriptions(id,task_id,source_id,thread_key,enabled,revision) VALUES(?,?,?,?,?,1)
-ON CONFLICT(task_id,source_id,thread_key) DO UPDATE SET enabled=excluded.enabled,revision=automation_subscriptions.revision+1;

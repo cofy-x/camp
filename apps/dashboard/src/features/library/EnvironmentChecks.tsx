@@ -16,7 +16,7 @@ function CheckEditor({
   check,
   index,
   kind,
-  manager,
+  usesPnpm,
   onChange,
   onRemove,
   onControl,
@@ -24,7 +24,7 @@ function CheckEditor({
   check: EditableCheck;
   index: number;
   kind: string;
-  manager: string;
+  usesPnpm: boolean;
   onChange: (value: Partial<EditableCheck>) => void;
   onRemove: () => void;
   onControl: (control: HTMLButtonElement | null) => void;
@@ -38,7 +38,7 @@ function CheckEditor({
   const argumentFields = useRef(new Map<number, HTMLTextAreaElement>());
   const addArgument = useRef<HTMLButtonElement>(null);
   const argumentFocus = useRef<number | null | undefined>(undefined);
-  const command = checkCommandSummary(check, kind, manager);
+  const command = checkCommandSummary(check, kind, usesPnpm);
 
   useLayoutEffect(() => {
     if (editing && focusOnOpen.current) {
@@ -144,7 +144,7 @@ function CheckEditor({
                 }
               />
             </label>
-          ) : manager === 'pnpm@12.11.2' || check.script ? (
+          ) : usesPnpm || check.script ? (
             <label>
               Package script
               <input
@@ -228,7 +228,7 @@ function CheckEditor({
               Add argument
             </Button>
           </div>
-        ) : manager !== 'pnpm@12.11.2' && !check.script ? (
+        ) : !usesPnpm && !check.script ? (
           <code>node --test</code>
         ) : null}
         <label className="library-check-directory">
@@ -243,7 +243,7 @@ function CheckEditor({
         </label>
         {kind === 'node' && (
           <p className="library-environment-hint">
-            {manager === 'pnpm@12.11.2'
+            {usesPnpm
               ? 'An empty package script runs node --test.'
               : 'Checks run node --test without installing dependencies.'}
           </p>
@@ -280,12 +280,12 @@ function CheckEditor({
 export function EnvironmentChecks({
   checks,
   kind,
-  manager,
+  usesPnpm,
   onChange,
 }: {
   checks: EditableCheck[];
   kind: string;
-  manager: string;
+  usesPnpm: boolean;
   onChange: (checks: EditableCheck[]) => void;
 }) {
   const controls = useRef(new Map<string, HTMLButtonElement>());
@@ -326,7 +326,7 @@ export function EnvironmentChecks({
               check={check}
               index={index}
               kind={kind}
-              manager={manager}
+              usesPnpm={usesPnpm}
               onControl={(control) => {
                 if (control) controls.current.set(check.id, control);
                 else controls.current.delete(check.id);

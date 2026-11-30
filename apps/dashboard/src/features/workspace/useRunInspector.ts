@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { isActiveRun } from './api';
-import { useRead } from '../../shared/reads/useRead';
+import { useRead, useReadPage } from '../../shared/reads/useRead';
 import type { Run, RunActivityWindow, RunTimeline } from './api';
 
-export function newerRun<T extends Pick<Run, 'status' | 'updatedAt'>>(
+function newerRun<T extends Pick<Run, 'status' | 'updatedAt'>>(
   current: T | null,
   incoming: T,
 ): T {
@@ -20,18 +20,15 @@ export function newerRun<T extends Pick<Run, 'status' | 'updatedAt'>>(
 }
 
 export function useRunInspector(id: string) {
-  const [run, setRun] = useState<RunTimeline | null>(null);
+  const [acceptedRun, setRun] = useState<RunTimeline | null>(null);
   const [tab, setTab] = useState('');
   const [requestOpen, setRequestOpen] = useState(false);
   const [details, setDetails] = useState<Run | null>(null);
   const [position, setPosition] = useState('');
-  const [acceptedActivity, setAcceptedActivity] = useState<{
-    id: string;
-    page: RunActivityWindow;
-  }>();
   const summary = useRead<{ run: RunTimeline }>(
     `/runs/${encodeURIComponent(id)}?view=summary`,
   );
+  const run = summary.data ? acceptedRun : null;
   const active = !run || isActiveRun(run);
   const wantsDetails =
     Boolean(run) &&
@@ -41,26 +38,28 @@ export function useRunInspector(id: string) {
   const full = useRead<{ run: Run }>(`/runs/${encodeURIComponent(id)}`, {
     enabled: wantsDetails,
   });
-  const activity = useRead<RunActivityWindow>(
+  const activity = useReadPage<RunActivityWindow>(
     `/runs/${encodeURIComponent(id)}/activity?limit=50${position ? `&${position}` : ''}`,
+    id,
     { enabled: Boolean(run) && tab === 'activity' },
   );
   useEffect(() => {
-    if (!summary.data) return;
+    if (!summary.data) {
+      if (summary.accessDenied) setRun(null);
+      return;
+    }
     const incoming = summary.data.run;
     setRun((current) => newerRun(current, incoming));
     setTab(
       (current) => current || (isActiveRun(incoming) ? 'activity' : 'overview'),
     );
-  }, [summary.data]);
+  }, [summary.data, summary.accessDenied]);
   useEffect(() => {
     const incoming = full.data?.run;
     if (incoming) setDetails((current) => newerRun(current, incoming));
-  }, [full.data]);
-  useEffect(() => {
-    if (activity.data) setAcceptedActivity({ id, page: activity.data });
-  }, [activity.data, id]);
-  const page = acceptedActivity?.id === id ? acceptedActivity.page : undefined;
+    else if (full.accessDenied) setDetails(null);
+  }, [full.data, full.accessDenied]);
+  const page = activity.displayed?.data;
 
   function activityPage(direction: 'earlier' | 'later') {
     const edge = direction === 'earlier' ? page?.items[0] : page?.items.at(-1);
@@ -74,6 +73,7 @@ export function useRunInspector(id: string) {
   }
 
   const detailsReady = Boolean(
+    full.data &&
     details?.id === id &&
     run &&
     (active ||
@@ -84,7 +84,9 @@ export function useRunInspector(id: string) {
   );
   return {
     run,
-    setRun,
+    stopped(next: RunTimeline) {
+      setRun((current) => current && newerRun(current, next));
+    },
     error: summary.error,
     tab,
     setTab,
@@ -95,7 +97,7 @@ export function useRunInspector(id: string) {
     detailsPending: wantsDetails && (full.loading || full.refreshing),
     events: page?.items ?? [],
     activityWindow: page,
-    activityAnchored: Boolean(position),
+    activityAnchored: Boolean(page && position),
     activityPage,
     pinActivity() {
       const last = page?.items.at(-1);

@@ -108,7 +108,7 @@ func TestAutomationTaskScopeDistinguishesSourceReplacement(t *testing.T) {
 	}
 	candidate := orchestration.Candidate{ID: newID(), Policy: policy, Events: []orchestration.SourceEvent{{ID: "github:" + original.ID, ExternalEventID: original.ID, RoomID: room.ID, SourceID: oldSource.ID, ThreadKey: "123:3", Content: original.Context(), ActorID: "7", ActorKind: "user", OccurredAt: now()}}, Budget: orchestration.ExecutionBudget{Model: roomBudget.Model, RuntimeKey: roomBudget.RuntimeKey, MaxTokens: roomBudget.MaxTokens, MaxSteps: roomBudget.MaxSteps, TimeoutSeconds: roomBudget.TimeoutSeconds}}
 	if err = s.transaction(ctx, func(tx *sql.Tx) error {
-		_, err := createAutomationTask(ctx, tx, candidate, orchestration.Assessment{Outcome: "accept", Goal: "Handle the original request."})
+		_, err := createAutomationTask(ctx, sqlgen.New(tx), candidate, orchestration.Assessment{Outcome: "accept", Goal: "Handle the original request."})
 		return err
 	}); err != nil {
 		t.Fatal(err)

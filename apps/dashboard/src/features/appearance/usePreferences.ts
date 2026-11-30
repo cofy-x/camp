@@ -9,7 +9,7 @@ export function usePreferences() {
     createPreferenceQueue((patch) =>
       request<Preferences>('/preferences', {
         method: 'PATCH',
-        body: JSON.stringify(patch),
+        json: patch,
       }),
     ),
   );

@@ -1,18 +1,16 @@
 package storage
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
-	"io"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
 const workListPageBytes = 320 << 10
+const workListCursorBytes = 2048
 
 // WorkListItem contains current navigation facts, never a grant or audit history.
 type WorkListItem struct {
@@ -64,32 +62,14 @@ type workListCursor struct {
 	Before   int64  `json:"b"`
 }
 
-func encodeWorkListCursor(cursor workListCursor) string {
-	raw, _ := json.Marshal(cursor)
-	return base64.RawURLEncoding.EncodeToString(raw)
-}
-
 func decodeWorkListCursor(raw string, expected workListCursor) (workListCursor, error) {
-	invalid := func() (workListCursor, error) {
-		return workListCursor{}, problem("invalid_page", "Carry the original Work cursor with the same account and filters.")
-	}
-	if len(raw) > 2048 {
-		return invalid()
-	}
-	decoded, err := base64.RawURLEncoding.DecodeString(raw)
-	if err != nil {
-		return invalid()
-	}
+	invalid := problem("invalid_page", "Carry the original Work cursor with the same account and filters.")
 	var out workListCursor
-	decoder := json.NewDecoder(bytes.NewReader(decoded))
-	decoder.DisallowUnknownFields()
-	var extra any
-	if decoder.Decode(&out) != nil || decoder.Decode(&extra) != io.EOF {
-		return invalid()
+	if !canonicalCursorJSON.decode(raw, workListCursorBytes, &out) {
+		return workListCursor{}, invalid
 	}
-	canonical, _ := json.Marshal(out)
-	if !bytes.Equal(canonical, decoded) || out.Version != 1 || out.Actor != expected.Actor || out.Scope != expected.Scope || out.View != expected.View || out.RoomID != expected.RoomID || out.Before <= 0 || out.Through < out.Before || out.Priority < 0 || out.Priority > 1 {
-		return invalid()
+	if out.Version != 1 || out.Actor != expected.Actor || out.Scope != expected.Scope || out.View != expected.View || out.RoomID != expected.RoomID || out.Before <= 0 || out.Through < out.Before || out.Priority < 0 || out.Priority > 1 {
+		return workListCursor{}, invalid
 	}
 	return out, nil
 }
@@ -163,7 +143,7 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 				return err
 			}
 			// Reserve the bounded cursor's encoded size as well as the newline.
-			if len(encoded)+2049 > workListPageBytes {
+			if len(encoded)+workListCursorBytes+1 > workListPageBytes {
 				out.Items = out.Items[:len(out.Items)-1]
 				if len(out.Items) == 0 {
 					return problem("invalid_page", "This Work summary exceeds the bounded response.")
@@ -174,7 +154,7 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 			page.Before, page.Priority = item.Seq, row.NeedsYou
 		}
 		if out.HasMore {
-			out.NextCursor = encodeWorkListCursor(page)
+			out.NextCursor = encodePageCursor(page)
 		}
 		return nil
 	})

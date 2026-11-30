@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, PixelIcon } from '@cofy-x/camp-platinum';
 import { useRead, useReadStore } from '../shared/reads/useRead';
+import { selectVisiblePage } from '../shared/reads/store';
 import type { InboxItem, InboxPage } from './api';
 import { inboxItemDetail, inboxItemTitle } from './inboxPresentation';
 
@@ -42,9 +43,9 @@ export function InboxActivity({
   );
   const store = useReadStore();
   const error = pending.error || read.error;
-  const accessDenied = pending.accessDenied || read.accessDenied;
-  const items = accessDenied ? [] : (read.data?.items ?? []);
-  const nextCursor = read.data?.nextCursor;
+  const { page, accessDenied } = selectVisiblePage(read, pending);
+  const items = page?.items ?? [];
+  const nextCursor = page?.nextCursor;
 
   useEffect(() => {
     if (navigation && pending.data && !pending.refreshing && !pending.error) {
@@ -94,7 +95,7 @@ export function InboxActivity({
         {(read.loading || moving) && !error && (
           <p role="status">Loading activity…</p>
         )}
-        {read.data && !items.length && !error && !moving && (
+        {page && !items.length && !error && !moving && (
           <p className="camp-inbox-empty">No activity yet.</p>
         )}
         <ul className="camp-inbox-activity" aria-label="Activity">

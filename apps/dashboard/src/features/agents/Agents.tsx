@@ -90,11 +90,14 @@ export function Agents({ desktop, window }: AppWindowProps) {
       selectFromNavigation(team.navigation.agentId);
   }, [team.navigation]);
   const agent = agents.find((item) => item.id === selected);
-  const location = creating
-    ? 'New Agent'
-    : editor
-      ? `Edit ${editor.name}`
-      : agent?.name;
+  const catalogDenied = Boolean(agentsRead.accessDenied);
+  const location = catalogDenied
+    ? undefined
+    : creating
+      ? 'New Agent'
+      : editor
+        ? `Edit ${editor.name}`
+        : agent?.name;
   useEffect(() => {
     setTitle(window.id, location ? `${location} — Agents` : 'Agents');
   }, [setTitle, window.id, location]);
@@ -150,7 +153,7 @@ export function Agents({ desktop, window }: AppWindowProps) {
           </div>
         )}
         <Button
-          disabled={pending}
+          disabled={pending || catalogDenied}
           onClick={() => {
             if (creating || !canLeave()) return;
             setError('');
@@ -190,7 +193,12 @@ export function Agents({ desktop, window }: AppWindowProps) {
         >
           {bodyError && (
             <p className="app-error" role="alert">
-              {bodyError}
+              {bodyError}{' '}
+              {catalogDenied && (
+                <Button onClick={() => void agentsRead.refresh()}>
+                  Retry Agents
+                </Button>
+              )}
             </p>
           )}
           {editor ? (
@@ -198,6 +206,7 @@ export function Agents({ desktop, window }: AppWindowProps) {
               key={editor === 'new' ? editor : editor.id}
               agent={editor === 'new' ? undefined : editor}
               agents={agents}
+              catalogDenied={catalogDenied}
               showHeading={false}
               navigationError={error}
               onSave={(saved) => {

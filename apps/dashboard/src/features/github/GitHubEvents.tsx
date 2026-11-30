@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, PixelIcon, Select } from '@cofy-x/camp-platinum';
 import { useRead } from '../../shared/reads/useRead';
 import type { Agent, Room, WorkspaceStatus } from '../workspace/api';
 import { StartCollaboration } from '../collaboration/StartCollaboration';
 import {
   githubApi,
+  githubEventsPath,
   type GitHubEvent,
   type GitHubEventPage,
   type GitHubSource,
@@ -191,67 +192,65 @@ export function GitHubEvents({
   const [state, setState] = useState('pending');
   const [selected, setSelected] = useState(initialEventId);
   const [preparing, setPreparing] = useState<GitHubEvent | null>(null);
-  const [moreLoading, setMoreLoading] = useState(false);
-  const [moreError, setMoreError] = useState('');
   const [expanded, setExpanded] = useState<{
     first: GitHubEventPage;
     page: GitHubEventPage;
+    requestedMore: boolean;
   } | null>(null);
   const sourceRead = useRead<{ sources: GitHubSource[] }>(
     `/rooms/${encodeURIComponent(room.id)}/github-sources`,
     { enabled: !preparing },
   );
   const eventsRead = useRead<GitHubEventPage>(
-    `/rooms/${encodeURIComponent(room.id)}/github-events?${new URLSearchParams({ state, after: '0' })}`,
+    githubEventsPath(room.id, state),
     { enabled: !selected && !preparing },
   );
   const sources = sourceRead.data?.sources ?? [];
   const sourcesReady = sourceRead.data !== undefined;
   const sourcesError = sourceRead.error;
   const first = eventsRead.data;
-  const page = first && expanded?.first === first ? expanded.page : first;
+  // Appended rows belong to this exact first response and frozen frontier.
+  const current = first && expanded?.first === first ? expanded : null;
+  const pending = current?.requestedMore ? current.page : null;
+  const more = useRead<GitHubEventPage>(
+    pending && pending.nextAfter !== null
+      ? githubEventsPath(room.id, state, pending.nextAfter, pending.through)
+      : null,
+    { enabled: !selected && !preparing },
+  );
+  const page = more.accessDenied ? undefined : (current?.page ?? first);
+  const error = eventsRead.error || more.error;
   const loading = eventsRead.loading;
-  const error = eventsRead.error || moreError;
-  const generation = useRef(0);
   useEffect(() => {
-    generation.current++;
-    setMoreLoading(false);
-    setMoreError('');
-  }, [room.id, state, first]);
+    if (
+      selected ||
+      preparing ||
+      !first ||
+      !pending ||
+      !more.data ||
+      more.refreshing ||
+      more.error
+    )
+      return;
+    const received = more.data;
+    setExpanded({
+      first,
+      page: { ...received, items: [...pending.items, ...received.items] },
+      requestedMore: false,
+    });
+  }, [
+    selected,
+    preparing,
+    first,
+    pending,
+    more.data,
+    more.refreshing,
+    more.error,
+  ]);
 
   function refreshEvents() {
     void sourceRead.refresh();
     void eventsRead.refresh();
-  }
-
-  async function more() {
-    if (!page?.hasMore || page.nextAfter === null || moreLoading) return;
-    const expected = generation.current;
-    setMoreLoading(true);
-    try {
-      const next = await githubApi.events(
-        room.id,
-        state,
-        page.nextAfter,
-        page.through,
-      );
-      if (expected !== generation.current) return;
-      if (first)
-        setExpanded({
-          first,
-          page: { ...next, items: [...page.items, ...next.items] },
-        });
-      setMoreError('');
-    } catch (error) {
-      if (expected === generation.current)
-        setMoreError(
-          error instanceof Error
-            ? error.message
-            : 'Could not load more events.',
-        );
-    } finally {
-      if (expected === generation.current) setMoreLoading(false);
-    }
   }
 
   if (preparing)
@@ -322,7 +321,12 @@ export function GitHubEvents({
           </div>
           {error && (
             <p className="app-error" role="alert">
-              {error} <Button onClick={refreshEvents}>Retry Events</Button>
+              {error}{' '}
+              <Button
+                onClick={pending ? () => void more.refresh() : refreshEvents}
+              >
+                Retry Events
+              </Button>
             </p>
           )}
           {loading && !page && <p role="status">Loading events…</p>}
@@ -355,12 +359,14 @@ export function GitHubEvents({
               </li>
             ))}
           </ul>
-          {page?.hasMore && (
+          {page?.hasMore && page.nextAfter !== null && (
             <Button
-              disabled={moreLoading || loading}
-              onClick={() => void more()}
+              disabled={Boolean(pending) || loading}
+              onClick={() => {
+                if (first) setExpanded({ first, page, requestedMore: true });
+              }}
             >
-              {moreLoading ? 'Loading…' : 'More Events'}
+              {pending && !more.error ? 'Loading…' : 'More Events'}
             </Button>
           )}
         </>

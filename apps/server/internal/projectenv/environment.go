@@ -131,7 +131,7 @@ func Prepare(ctx context.Context, options Options) (*Environment, error) {
 	if err := toolVersion(ctx, options.NodePath, "v"+NodeVersion); err != nil {
 		return nil, err
 	}
-	if err := toolVersion(ctx, options.PnpmPath, strings.TrimPrefix(PackageManager, "pnpm@")); err != nil {
+	if err := toolVersion(ctx, options.PnpmPath, pnpmVersion); err != nil {
 		return nil, err
 	}
 	environment.PnpmPath = options.PnpmPath
@@ -179,7 +179,7 @@ func Prepare(ctx context.Context, options Options) (*Environment, error) {
 	if err := os.MkdirAll(store, 0700); err != nil {
 		return nil, err
 	}
-	if err := emit(options, "Installing locked dependencies with pnpm 12.11.2; package install scripts are disabled.\n"); err != nil {
+	if err := emit(options, "Installing locked dependencies with pnpm "+pnpmVersion+"; package install scripts are disabled.\n"); err != nil {
 		return nil, err
 	}
 	installContext, cancel := context.WithTimeout(ctx, 180*time.Second)

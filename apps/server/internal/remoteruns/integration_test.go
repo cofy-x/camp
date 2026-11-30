@@ -257,7 +257,7 @@ func (h *remoteHarness) send(t *testing.T, room storage.Room, agent storage.Agen
 func (h *remoteHarness) finished(t *testing.T, id string) storage.Run {
 	t.Helper()
 	var run storage.Run
-	remoteEventually(t, 25*time.Second, "run did not finish: "+id, func() bool { run, _ = h.store.GetRun(h.ctx, id); return terminal(run.Status) })
+	remoteEventually(t, 25*time.Second, "run did not finish: "+id, func() bool { run, _ = h.store.GetRun(h.ctx, id); return p.ValidResultStatus(run.Status) })
 	return run
 }
 func (h *remoteHarness) barrier(t *testing.T, id string) storage.Run {
@@ -474,7 +474,7 @@ func TestRemoteReconnectAndServerRestartKeepAttemptAndCancellation(t *testing.T)
 	h.manager.Store(fresh)
 	remoteEventually(t, 12*time.Second, "runner did not reconnect to restarted server", func() bool { return fresh.IsOnline(a.config.RunnerID) && fresh.IsOnline(b.config.RunnerID) })
 	current, err := h.store.GetRun(h.ctx, waiting.ID)
-	if err != nil || current.AttemptID != waiting.AttemptID || terminal(current.Status) {
+	if err != nil || current.AttemptID != waiting.AttemptID || p.ValidResultStatus(current.Status) {
 		t.Fatal("server restart replayed or lost task", current, err)
 	}
 	other := h.finished(t, h.send(t, otherRoom, otherAgent, "Independent work.").ID)
@@ -603,7 +603,10 @@ func TestRemoteSourceImportExecutesOnAnotherRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.manager.Load().Wake()
-	remoteEventually(t, 20*time.Second, "source capture did not finish", func() bool { item, _ = h.store.GetSourceImport(h.ctx, item.ID); return terminal(item.Status) })
+	remoteEventually(t, 20*time.Second, "source capture did not finish", func() bool {
+		item, _ = h.store.GetSourceImport(h.ctx, item.ID)
+		return p.ValidResultStatus(item.Status)
+	})
 	if item.Status != "succeeded" {
 		t.Fatal(item)
 	}

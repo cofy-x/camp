@@ -236,7 +236,7 @@ func TestRuntimeIOVerificationMeasurements(t *testing.T) {
 		}
 		for _, concurrency := range order {
 			start := time.Now()
-			if _, err := verifyRunnerBundleIO(context.Background(), root, nil, concurrency); err != nil {
+			if _, err := verifyRunnerBundleIO(context.Background(), root, nil, nil, concurrency); err != nil {
 				t.Fatal(err)
 			}
 			samples = append(samples, sample{round, concurrency, float64(time.Since(start)) / float64(time.Millisecond), len(names)})
@@ -247,7 +247,7 @@ func TestRuntimeIOVerificationMeasurements(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(names[len(names)-1])), []byte("corrupt"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifyRunnerBundleIO(context.Background(), root, nil, runtimeIOConcurrency); err == nil {
+	if _, err := verifyRunnerBundleIO(context.Background(), root, nil, nil, runtimeIOConcurrency); err == nil {
 		t.Fatal("reused old verification after content changed")
 	}
 	report, err := json.Marshal(struct {

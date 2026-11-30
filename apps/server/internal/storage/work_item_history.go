@@ -59,11 +59,6 @@ func decodeWorkHistoryCursor(raw, id, kind string) (workHistoryCursor, error) {
 	return out, nil
 }
 
-func encodeWorkHistoryCursor(cursor workHistoryCursor) string {
-	raw, _ := json.Marshal(cursor)
-	return base64.RawURLEncoding.EncodeToString(raw)
-}
-
 // WorkItemHistory allows audit access beyond the bounded detail preview. Reads
 // use current enabled-member visibility and never admit work or model requests.
 func (s *Store) WorkItemHistory(ctx context.Context, id, kind, cursor string, limit int) (out WorkHistoryPage, err error) {
@@ -99,7 +94,7 @@ func (s *Store) WorkItemHistory(ctx context.Context, id, kind, cursor string, li
 		if page.Through > frontier {
 			return problem("invalid_page", "The history cursor exceeds its retained frontier.")
 		}
-		out.Cursor = encodeWorkHistoryCursor(page)
+		out.Cursor = encodePageCursor(page)
 		rows, err := workHistoryRows(ctx, q, id, kind, page.After, page.Through, int64(limit+1))
 		if err != nil {
 			return err
@@ -116,7 +111,7 @@ func (s *Store) WorkItemHistory(ctx context.Context, id, kind, cursor string, li
 			candidate.After = row.Seq
 			out.NextCursor = ""
 			if index+1 < len(rows) {
-				out.NextCursor = encodeWorkHistoryCursor(candidate)
+				out.NextCursor = encodePageCursor(candidate)
 			}
 			encoded, err := json.Marshal(out)
 			if err != nil {
@@ -127,7 +122,7 @@ func (s *Store) WorkItemHistory(ctx context.Context, id, kind, cursor string, li
 				if len(out.Items) == 0 {
 					return problem("invalid_page", "This retained record exceeds the bounded history response.")
 				}
-				out.NextCursor = encodeWorkHistoryCursor(page)
+				out.NextCursor = encodePageCursor(page)
 				break
 			}
 			page.After = row.Seq

@@ -20,8 +20,10 @@ import { root } from './lib.mjs';
 import { homebrewFormula, verifyPublishedFormula } from './homebrew.mjs';
 import { setupPhases } from './setup-progress.mjs';
 import {
+  archiveTree,
   hashFile,
   mergeRunnerReleases,
+  publicReleaseArchives,
   serverPlatforms,
   runnerPlatforms,
   validVersion,
@@ -78,6 +80,31 @@ test('Runner packaging checks its staged DSH, providers and Node against their p
     `#!/bin/sh\nprintf "v${node}\\n"\n`,
   );
   assert.equal(await verifyRunnerDSHRuntime(directory), version);
+});
+
+test('a digest-named runtime retains the same archive and unpacked byte count', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'camp-runtime-package-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const tree = join(directory, 'camp-runtime-linux-amd64');
+  await mkdir(join(tree, 'bin'), { recursive: true });
+  await writeFile(join(tree, 'bin', 'tool'), 'tool', { mode: 0o755 });
+  await symlink('bin/tool', join(tree, 'link'));
+  await writeFile(join(tree, 'manifest.json'), '{}');
+  const plain = await archiveTree(tree);
+  const bytes = await readFile(join(directory, plain.filename));
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const runtime = await archiveTree(tree, { contentAddressed: true });
+  assert.equal(plain.filename, 'camp-runtime-linux-amd64.tar.gz');
+  assert.deepEqual(runtime, {
+    filename: `camp-runtime-linux-amd64-${sha256}.tar.gz`,
+    sha256,
+    bytes: bytes.length,
+    unpackedBytes: 6,
+  });
+  assert.deepEqual(await readFile(join(directory, runtime.filename)), bytes);
+  await assert.rejects(readFile(join(directory, plain.filename)), {
+    code: 'ENOENT',
+  });
 });
 
 test('setup phase evidence retains durations without private diagnostics', () => {
@@ -285,6 +312,40 @@ test('release transfer rejects changed archives, checksums, identities and unsaf
             : await make(`camp-server-${platform}`),
         ]),
       ),
+    );
+    const catalog = structuredClone({
+      runners: runner.runners,
+      servers: server.servers,
+    });
+    // Other published metadata is outside the nine archive lookups.
+    catalog.runners.legacy = { note: 'additional publication metadata' };
+    catalog.runners['linux-amd64'].extra = 'additional platform metadata';
+    const archives = publicReleaseArchives(catalog, runner, server);
+    assert.deepEqual(archives, [
+      ...Object.values(runner.runners['linux-amd64']),
+      ...Object.values(runner.runners['darwin-arm64']),
+      ...Object.values(server.servers),
+    ]);
+    const reversed = Object.fromEntries(
+      Object.entries(runner.runners).reverse(),
+    );
+    assert.deepEqual(
+      publicReleaseArchives(catalog, { ...runner, runners: reversed }, server),
+      archives,
+    );
+    const changed = structuredClone(catalog);
+    changed.runners['linux-amd64'].runtime.manifestSHA256 = 'b'.repeat(64);
+    assert.throws(() => publicReleaseArchives(changed, runner, server));
+    const badArchive = structuredClone(runner);
+    badArchive.runners['darwin-arm64'].offline.bytes = 2 ** 31;
+    assert.throws(
+      () =>
+        publicReleaseArchives(
+          { ...catalog, runners: badArchive.runners },
+          badArchive,
+          server,
+        ),
+      /Invalid release artifact/,
     );
     const descriptors = async () => {
       await writeFile(

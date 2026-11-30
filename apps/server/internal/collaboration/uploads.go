@@ -20,7 +20,7 @@ func (s *Service) Upload(ctx context.Context, room, requestID, name string, cont
 		return storage.Reference{}, err
 	}
 	if len(content) > resources.MaxFileBytes {
-		return storage.Reference{}, &storage.Error{Code: "file_too_large", Message: "Attachments must be no larger than 8 MiB."}
+		return storage.Reference{}, resources.ErrUploadSize
 	}
 	if _, err := s.store.GetRoom(ctx, room); err != nil {
 		return storage.Reference{}, err

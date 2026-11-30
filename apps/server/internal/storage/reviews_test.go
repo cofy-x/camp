@@ -52,7 +52,7 @@ func publishReviewVersion(t *testing.T, f reviewFixture, commit string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.store.Publish(f.owner, PublishInput{ResourceID: current.ID, ExpectedCommit: current.CurrentCommit, Commit: commit, Kind: "edit", Path: "proposal.md", RequestID: "save-" + commit, RequestHash: strings.Repeat("a", 64)})
+	_, err = publishTestVersion(t, f.store, f.owner, PublishInput{ResourceID: current.ID, ExpectedCommit: current.CurrentCommit, Commit: commit, Kind: "edit", Path: "proposal.md", RequestID: "save-" + commit, RequestHash: strings.Repeat("a", 64)})
 	if err != nil {
 		t.Fatal(err)
 	}

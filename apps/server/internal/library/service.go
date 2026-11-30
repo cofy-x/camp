@@ -14,20 +14,13 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
-type Writer interface {
-	WithResourceWriter(context.Context, string, func() error) error
-}
-type ContextWriter interface {
-	WithResourceLeaseWriter(context.Context, string, func(context.Context) error) error
-}
 type Service struct {
-	store  *storage.Store
-	files  *resources.Manager
-	writer Writer
+	store *storage.Store
+	files *resources.Manager
 }
 
-func New(store *storage.Store, files *resources.Manager, writer Writer) *Service {
-	return &Service{store, files, writer}
+func New(store *storage.Store, files *resources.Manager) *Service {
+	return &Service{store, files}
 }
 
 type Edit struct {
@@ -132,41 +125,35 @@ func (s *Service) publish(ctx context.Context, id, request, expected, kind, path
 		resource.CurrentCommit, resource.UpdatedAt = old.Commit, old.CreatedAt
 		return Result{resource, old}, err
 	}
-	var result Result
-	apply := func(ctx context.Context) error {
-		old, found, err := s.store.FindPublication(ctx, id, request, hash)
-		if err != nil {
-			return err
-		}
-		resource, err := s.store.WorkingResource(ctx, id)
-		if err != nil {
-			return err
-		}
-		if found {
-			resource.CurrentCommit, resource.UpdatedAt = old.Commit, old.CreatedAt
-			result = Result{resource, old}
-			return nil
-		}
-		if resource.CurrentCommit != expected {
-			return &storage.Error{Code: "revision_conflict", Message: "Room files changed. Compare the latest version with your draft before saving."}
-		}
-		commit, err := save()
-		if err != nil {
-			return err
-		}
-		publication, err := s.store.Publish(ctx, storage.PublishInput{ResourceID: id, ExpectedCommit: expected, Commit: commit, Kind: kind, Path: path, RequestID: request, RequestHash: hash})
-		if err != nil {
-			return err
-		}
-		resource.CurrentCommit = publication.Commit
-		resource.UpdatedAt = publication.CreatedAt
-		result = Result{resource, publication}
-		return nil
+	lease, err := s.store.AcquirePublicationLease(ctx, id)
+	if err != nil {
+		return Result{}, err
 	}
-	if writer, ok := s.writer.(ContextWriter); ok {
-		err = writer.WithResourceLeaseWriter(ctx, id, apply)
-	} else {
-		err = s.writer.WithResourceWriter(ctx, id, func() error { return apply(ctx) })
+	defer s.store.ReleaseResourceLease(context.WithoutCancel(ctx), lease)
+
+	old, found, err = s.store.FindPublication(ctx, id, request, hash)
+	if err != nil {
+		return Result{}, err
 	}
-	return result, err
+	resource, err := s.store.WorkingResource(ctx, id)
+	if err != nil {
+		return Result{}, err
+	}
+	if found {
+		resource.CurrentCommit, resource.UpdatedAt = old.Commit, old.CreatedAt
+		return Result{resource, old}, nil
+	}
+	if resource.CurrentCommit != expected {
+		return Result{}, &storage.Error{Code: "revision_conflict", Message: "Room files changed. Compare the latest version with your draft before saving."}
+	}
+	commit, err := save()
+	if err != nil {
+		return Result{}, err
+	}
+	publication, err := s.store.Publish(ctx, lease, storage.PublishInput{ResourceID: id, ExpectedCommit: expected, Commit: commit, Kind: kind, Path: path, RequestID: request, RequestHash: hash})
+	if err != nil {
+		return Result{}, err
+	}
+	resource.CurrentCommit, resource.UpdatedAt = publication.Commit, publication.CreatedAt
+	return Result{resource, publication}, nil
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -20,7 +21,7 @@ func TestRunSummaryAndReplyKeepOriginalDetailsExplicit(t *testing.T) {
 	}
 	run := result.Runs[0]
 	run.Output = strings.Repeat("PRIVATE_OUTPUT", 18000)
-	run.Files = []storage.RunFile{{Path: "app.txt", Status: "added", After: strings.Repeat("PRIVATE_FILE", 50000)}}
+	run.Files = []runfiles.File{{Path: "app.txt", Status: "added", After: strings.Repeat("PRIVATE_FILE", 50000)}}
 	var err error
 	if run, err = store.UpdateRun(context.Background(), run); err != nil {
 		t.Fatal(err)

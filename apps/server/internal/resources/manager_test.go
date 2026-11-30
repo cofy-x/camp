@@ -427,3 +427,18 @@ func TestNewIgnoreRuleDoesNotDeleteSavedSource(t *testing.T) {
 		t.Fatalf("New ignores removed saved source: %+v %v", files, err)
 	}
 }
+
+// Measure preview construction separately from Git I/O and full Run persistence.
+func BenchmarkPreviewProjection(b *testing.B) {
+	before, after := snapshot{}, snapshot{}
+	for index := 0; index < 2000; index++ {
+		after[fmt.Sprintf("file-%04d.md", index)] = file{content: []byte("a short change")}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		files, err := differences(before, after)
+		if err != nil || len(files) != len(after) {
+			b.Fatal(len(files), err)
+		}
+	}
+}

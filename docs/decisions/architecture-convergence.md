@@ -1,0 +1,272 @@
+# Architecture convergence
+
+## Scope and progress
+
+The audit starts at `fc550a3`. The [architecture](../architecture.md#package-boundaries) maps package responsibilities and the [lifecycle map](../lifecycles.md) identifies the authority for each transition. This log records migration decisions, their evidence and the remaining audit work.
+
+| Area | Evidence to inspect | Initial finding |
+| --- | --- | --- |
+| Desktop components and styling | [Platinum](../../packages/platinum/src), [design ownership](../design.md#sources-of-truth), [Dashboard features](../../apps/dashboard/src/features) | Platinum supplies the window system and shared controls. Feature views and scoped styles own application-specific interactions. Check imports at the public package boundary. |
+| Browser data and state | [Read store](../../apps/dashboard/src/shared/reads), [desktop providers](../../apps/dashboard/src/app), [browser lifecycles](../lifecycles.md#account-and-browser-state) | Reads have scoped identities and accepted snapshots. Some feature adapters also expose unused direct fetches for these paths. |
+| API and error handling | [Wire contract](../api.md), [shared HTTP](../../apps/dashboard/src/shared/api/http.ts), [HTTP responses](../../apps/server/internal/httpapi/response.go) | JSON encoding is repeated across feature adapters. The layout writer measures already-encoded bytes for keepalive. Multipart upload, event streams and binary downloads have distinct browser contracts. |
+| Domain, permissions and storage | [Admission](../architecture.md#event-admission-and-orchestration), [storage](../../apps/server/internal/storage), [review and delivery](../architecture.md#human-review-and-delivery) | Storage rechecks current permissions and revisions inside transactions. Ten page shapes independently encode continuation positions. Some readers require a canonical token spelling, others compare decoded JSON or accept older forms. |
+| Runner and file contracts | [Native execution](../native-runner.md), [resource manager](../../apps/server/internal/resources), [Runner protocol](../../apps/server/internal/runnerprotocol) | The native executor transitively imports team storage through resource upload errors and Run file summaries. The daemon also legitimately imports SQLite for its own journal. |
+| Configuration and credentials | [Configuration](../../apps/server/internal/configuration), [source bootstrap](../dsh.md#configuration-and-budgets) | Three credential managers repeat directory preparation and immutable private file handling. Their validation and persisted JSON fields differ. |
+| Logging and recovery | [Service logs](../../apps/server/internal/servicelog), [execution and process state](../lifecycles.md#execution-and-process-state), [diagnostics](../../apps/server/internal/configuration/diagnostics.go) | Rotating service logs, durable Runner events and model diagnostics have different retention, failure and replay contracts. |
+| Build, test and distribution | [Contribution checks](../../CONTRIBUTING.md#checks), [release ownership](../releasing.md), [change policy](../../scripts/change-policy.mjs) | Go, Node and pnpm are pinned. Source, browser, host-native and package checks exercise different inputs. |
+
+## Dependency inventory
+
+For the active Go target, `go list -f '{{.ImportPath}} {{join .Imports " "}}' ./...` prints all production packages and direct imports. Use `GOOS=darwin GOARCH=arm64` for Mac-only edges. The CLI composes Server and Runner commands. Server composes HTTP, event processing, scheduling and storage. The outbound daemon composes journal, protocol and native execution. Git bytes and SQLite publication pointers have independent commit points. The launcher and release tools use separate entry points. The [execution diagram](../architecture.md) includes process and network edges outside the Go graph.
+
+The Dashboard entry point composes the app registry, team/session and feature modules. The browser uses Platinum through its [workspace exports](../../packages/platinum/package.json). The [performance contract](../performance.md#source-and-regression-map) identifies scoped read and invalidation owners. The [workspace manifest](../../pnpm-workspace.yaml), Go package lists and runtime tool manifests describe build dependencies independently of process and state ownership.
+
+## Decisions and verification
+
+### Dashboard request bodies
+
+The shared HTTP request now accepts a JSON object, a multipart form or no payload. All production JSON writers use it. A standalone encoding helper would still allow pre-serialized strings and split keepalive sizing from the actual encoding. Tests exercise DELETE with and without a payload, empty objects, original file uploads, cancellation signals and multibyte layout bytes at the keepalive boundary. All 256 Vitest tests, TypeScript and changed-file lint and formatting passed.
+
+### Private configuration files
+
+Configuration owns private directory preparation, atomic JSON replacement and immutable credential references. Each provider owns the persisted record fields, validation and outward representation. Keeping these operations inside configuration preserves its fsync, rename and directory-sync sequence without coupling the Runner journal to model settings. Handwritten historical records for all three credential formats passed against the old and new readers. Configuration, GitHub comment and delivery, and event processing race tests passed.
+
+### Human publication leases
+
+Library acquires the durable human writer lease from storage and passes it explicitly when committing publication. The former scheduler callbacks had one production implementation and one lease-free test implementation. Removing the optional interface exposed contention to the tests. They now exercise exact receipt replay during contention, new writes returning `resource_busy`, retry after release and rejection of stale fences. The Go build, affected vet and focused race tests passed.
+
+### Scoped read adapters
+
+Room policies and collaboration summaries now use the same endpoint builders at each subscriber. The Runner installation read keeps its selected-platform key. Four unused request methods were removed after tracing value references, type references and service injection. The shared read store still controls fetching and invalidation. Regression cases assert encoded identities, policy invalidation and the exact Run reply request. All 257 Vitest tests and TypeScript passed.
+
+### Storage page cursors
+
+Ten typed positions share the raw URL-base64 JSON writer. Each reader still owns its filters, frontier and error. Five require canonical decoded JSON, and two of those also require the original base64 spelling. A uniform strict decoder would have invalidated previously accepted tokens. Historical fixtures passed against the old and new readers, including embedded line breaks in the base64 spelling and extra JSON fields. Room, task and Work history readers retain their own compatibility rules.
+
+### Automation subscriptions
+
+Task subscription commands and Work watches share one SQL upsert. It returns the stored identity, revision and closure boundary. Admission retains its insert-if-absent semantics. Delivery and display queries have separate sort orders. Generated queries now run on the existing transaction. The historical receipt and cutoff fixture passed on both implementations, the affected automation/watch tests passed and sqlc regeneration matched. The separate streaming answer selector still depends on examining waiting task snapshots incrementally.
+
+### Environment limits
+
+The administrator settings response reads its file count, per-file byte limit and aggregate byte limit from the ingestion constants. Its HTTP contract test compares all three keys and units with the resource package. The endpoint test passed before migration and under the race detector after migration.
+
+### Runner file handling and retained previews
+
+`runfiles` owns the preview JSON shape, size and path checks, and omission of previews when the array reaches its byte limit. Resource capture detects changed paths and SQLite revalidates the retained projection. Upload failures belong to resources and HTTP maps them to their existing status, code and message. Making storage import the Git manager would have coupled persistence to filesystem I/O. The production import test failed on the original tree for both supported Runner targets and passed after migration. Resource, preview and upload race tests passed.
+
+The former projection re-encoded the accepted prefix for every change. `BenchmarkPreviewProjection` measures 2,000 added files with 14-byte contents. Three Linux amd64 samples with three iterations each took 413–419 ms and allocated 166–168 MB per operation on the original tree, compared with 1.08–1.34 ms and 0.87 MB after incremental accounting. This measures preview construction in memory. The exact encoded ceiling, omitted sides and retained prefix are covered separately.
+
+### Runner archive identity
+
+The Runner packager consumes the archive builder's filename, SHA-256, compressed size and unpacked byte count for the installer pin and offline catalog. The staging manifest supplies its digest once. The previous packager repeated the hash and tree walk. Verification still reads transferred bytes and validates the descriptor. The archive test checks identical tar bytes, content-addressed naming, byte counts and link handling. The release/worker tests and Go archive tool tests passed. Host-native package qualification requires its separately installed runtimes.
+
+### File mode fixtures
+
+A full source run under umask 077 exposed two checkpoint tests that requested exact modes only during file creation. Their synthetic source now explicitly sets the modes whose restoration is under test. The managed runtime install check now compares the extracted executable with a file created with its archive mode under the same umask, and also requires owner execute permission. This retains the installer’s private runtime semantics. The previous tests failed under 077. The checkpoint suite passed under 077 and 022, and the CLI install test passed under 077, 027 and 022.
+
+### Workspace read ownership
+
+The Workspace catalog, members, readiness and errors now come from the account-scoped read store. Removing nine mirrored state values lets a denied read clear its rows immediately. Conversation navigation still retains its displayed page during a transient failure and clears it on denial. The private draft survives both. On the old implementation a former member and an accepted message remained visible after a 403. Two browser regressions reproduced the fault at 1440×900, 390×844 touch and 1024×480. All six viewport cases passed after migration, along with 17 Chromium read/lifecycle cases. Screenshots used synthetic data.
+
+### Browser import graph and live event ownership
+
+`node scripts/frontend-dependencies.mjs` prints the production TypeScript file graph for Dashboard and Platinum with workspace packages resolved, including type-only edges and literal lazy imports. The ordinary script suite checks cycles and selected ownership boundaries. The initial graph had no file-level cycle, but both the read store and invalidation rule depended on the Workspace feature for a team-wide event. The guard failed on that edge before migration. Moving the event contract to the invalidation owner removed it without introducing a parallel wire model. TypeScript, the graph check and all 35 focused read-store tests passed.
+
+Grouping files by feature still yields mutual imports. Team composes Workspace state cleanup and Workspace consumes Team identity. Work composes delivery views that operate on the current Work. Directory-level dependencies and file initialization are tracked separately.
+
+### Release catalog verification
+
+Public downloads and staged verification enumerate the same nine Server, installer, runtime and offline archives. Public download compares the supported component records with the aggregate catalog before transfer. Staged verification rehashes disk bytes, checks exact sidecars and validates provenance and unpacked sizes. Treating the entire aggregate catalog as an exact component record would reject ancillary metadata. Six offline scenarios compared old and new downloader traces, including mismatches and truncated or oversized data. All 15 release tests passed.
+
+### Terminal Runner results and transfer retention
+
+The Runner protocol owns the four allowed result outcomes shared by remote results and stored Runs and source captures. Transfer inspection additionally recognizes the Attempt phase `finished`. Storage returns one cleanup decision per transfer ID, protecting an ID while any retained owner remains active. Historical stopped database copies cover distinct phases and shared IDs. Focused race tests in protocol, storage, remote execution and offline maintenance passed, as did affected Go vet.
+
+### Collaboration task state
+
+The stored task owns its finished predicate and its stopping-or-finished predicate. Command admission and parent accounting use the former. Subscription fan-out and reconciliation exclude cancelling tasks as well. Keeping these two predicates separate preserves in-flight cancellation. A nine-status fixture compares the Go classification with the open-task, reconciliation and event-routing SQL queries. The baseline and migrated focused race tests passed.
+
+### Test executable ownership
+
+The Linux test harness copies its own binary into a temporary directory for a separate test account. A restrictive umask made the copy inaccessible before the helper started. The fixture now writes the bytes privately and sets the required execute mode after the copy completes. The normal streaming case passed with umask 077. Sandbox execution policy and native qualification retain their existing owners.
+
+### Project runtime pins
+
+The project-runtime manifest owns the Node and pnpm pair used by the project toolchain. Packaging reads the manifest, and the repository pin check verifies the Go constants against it. This keeps validation and cache keys usable in a standalone Go binary. DSH's Node remains independently pinned. Project environment race tests, vet, formatter and 20 documentation/release tests passed. Historical values and diagnostic text are preserved.
+
+### Project environment editor
+
+The editor reads the project manifest for both displayed and submitted versions. Command controls receive the resolved package-script capability. The Docker Dashboard stage copies the same manifest. Fifteen focused unit tests passed. The Node editor passed before and after at desktop, touch and short sizes. An expanded run passed 23 of 24 cases. The long Commands form reproduced the same offscreen Save assertion before this change at 900 × 480. Scrolling the short single pane to Save preserved every literal argument on readback.
+
+### Work detail and delivery recovery
+
+The Work detail binds the current Work ID, expected revision, scoped read and recorded operation. The delivery view presents recovery for the current delivery and supplies its revision to the selected action. This removes the view's reverse imports of Work API and operation internals. A direct dependency check protects the boundary. All 257 Dashboard unit tests and 18 targeted browser cases across three viewport sizes passed.
+
+### Concurrent first use of an empty resource
+
+A human save and an authorized task draft capture can use different managers for the same Git directory. In an isolated race run the original implementation failed 12 of 24 concurrent pairs. A lock on the existing resource marker now serializes lazy initialization and rechecks the canonical revision after acquisition. Both writes then retain independent Git objects and publication checks. A process-wide manager would also serialize unrelated resources. The regression covers cancellation, incomplete initialization, marker identity and the initialized fast path. Repeated paired writes, four package race suites, remote publication and recovery cases, vet and Darwin arm64 compilation passed.
+
+### Library access and mounted drafts
+
+The resource catalog and Room list now come directly from the account-scoped read. A denied or filtered resource hides the selected document, environment and review controls. Current draft state and frozen revisions survive while access is rechecked. The previous editor remained visible in all three denied viewport snapshots. The new cases verify recovery even when private draft persistence is unavailable. Thirty Chromium Library and environment cases and all 257 Dashboard unit tests passed. The before/after screenshots are retained in the local review evidence.
+
+### Source tool selection
+
+The source pin check covers the Go and Node tool-manager files, the direct Node and Go base images in the root Dockerfile and explicit pnpm bootstrap commands used in Make, Docker and workflow jobs. Independent tools can still read their required native configuration. The browser policy check reads the pnpm expectation from the package manifest. A mismatched checkout fixture failed on the old checker and passed the new diagnostics. The 21 documentation and CI policy tests passed, as did lint and the repository documentation check.
+
+### Runner manifest identity
+
+The installer pin and runtime sidecar each validate the same manifest bytes before decoding. The legacy standalone bundle and the inexpensive installed-status path retain their separate checks. A system-call trace of a real stage changed from two read opens to one for the installed manifest. Pin and sidecar error ordering, Linux and Mac roles, the installation barrier and ten focused race tests passed, including six verification passes over 10,004 declared files.
+
+### Run summary metadata
+
+Migration 47 creates a read-only SQLite view used by both the Room timeline and the single-Run summary. It changes no stored row. Handwritten older and malformed values, Unicode, nulls, integer and boolean fields produced identical JSON bytes before and after migration. Both generated queries kept their index lookups without a temporary sort. The new plan regression observes actual generated SQL. sqlc regeneration, migration, storage, collaboration, HTTP and remote Run cases passed under the race detector.
+
+### Run inspector scopes
+
+The summary, full details and paged Activity each gate their retained data on the corresponding read scope. A stale Stop response cannot restore a cleared Run. Three browser regressions on the original view displayed an agent identity, a file outside the summary, or a prior Activity entry after its read was denied. Each passed at desktop, touch and short sizes after migration. The full nine-case Chromium inspector suite passed, including Stop, frozen Activity and diagnostics.
+
+### Stopped Runner configuration
+
+Workspace selection, tool grants and source aliases use one private update path. It holds the stopped-owner lock, reloads disk state, checks Runner, storage and registration identities and saves a single selected change. Each caller retains its validation order and field-specific error. Installation metadata uses a different identity contract. The stale-snapshot fixture exercises independent edits without losing unrelated fields. The six targeted cases, full daemon race suite and vet passed.
+
+### Pinned review and private decision
+
+A denied review detail hid neither its previously inspected document nor its decision controls at the three tested viewport sizes. The view now requires a current scoped read, resets the accepted baseline on denial and guards asynchronous decision and navigation completions. The original decision writer stays mounted and the next allowed read re-establishes the baseline. The review regression preserves the unfinished comment with both private persistence paths unavailable, retains the authorized content during a transient error, then hides it after denial until retry succeeds. All three sizes and the adjacent Chromium review flows passed.
+
+### Review list and decision history
+
+Both pagers used their accepted rows while an earlier-page read was pending. A 403 on that read left 20 rows visible on the original revision at desktop, narrow and short sizes. Each pager now checks both read scopes. A 503 before denial retains the page, a 503 after denial keeps the page hidden, and an authorized retry shows the correct older row. All 27 review-history browser cases passed across the three sizes, including focus, scroll and return navigation.
+
+### Work history navigation
+
+The Work history page now applies the current and destination read authority before displaying retained records or navigation. The original view showed a prior record after a denied Earlier request. The updated transient and denied navigation cases passed at desktop, touch and short sizes while retaining the independent Work answer draft.
+
+### Retained pages and collaboration reads
+
+Conversation, Run Activity and collaboration lists use one hook to show the last accepted page while another cursor in the same collection is pending. A denied read clears that fallback. Room, thread and attention filters define different collections. Collaboration details match recovery to the observed task revision and read member choices directly from the current member scope. Separate tests on the original UI exposed retained goals, task details, members and paging controls. Eighteen denial cases passed across three viewport sizes and the 37-case Chromium Workspace, Inspector and collaboration run passed.
+
+### Shared Dashboard dependencies
+
+Three imports made the shared source layer depend on Team. Recorded-operation recovery needs the current actor and Team refresh. Private-draft comparison consumes the Team draft writer's contract. Both existing modules now live beside their owners. All nine feature callers use them there and no forwarding files remain. Their implementation bodies are unchanged. The graph guard failed before migration and now covers every shared source import, including type-only imports. The graph checks, TypeScript and 257 unit tests passed.
+
+### Authority across two page reads
+
+Inbox, Work history, the Review list and Review history now use the same typed selector while both their current and destination reads are active. A transient destination error retains the current page, including an authorized empty result. Denial on either read hides it. Only the individual navigation owner can commit the destination. Eight table cases, all 43 read-store tests and 15 targeted browser cases across three viewport sizes passed.
+
+### GitHub source submission and recovery
+
+A tab-storage failure previously displayed receipt recovery for a request that had never been sent. A synchronous submission guard now preserves the distinction between storage failure, an in-flight write and an uncertain response. The same retained ID is available to check after a lost response. Source creation shows recovery above the source list and disabled fields, making it reachable immediately on short windows. The former code failed the storage case at each of three viewport sizes and the post-reload viewport check at 900 × 480. All six corrected cases passed, including two submissions in one event turn producing a single POST.
+
+### LayerFS image tool versions
+
+The LayerFS installer supplies the Node and pnpm versions from its runtime pin to the generated image build. The build still checks the installed Node version, checks pnpm as the runtime UID and runs Node's exporter syntax check as that UID. The root source toolchain and DSH remain separate authorities. Old and new Dockerfiles built with the same 190 MiB staged context, including the real binaries, and independently mismatched Node and pnpm arguments each failed the build. Direct rebuilds of an already staged context now require the two version arguments supplied by the installer.
+
+### Conversation Run and task lookups
+
+The conversation query now starts from the visible message identities, uses indexed seeks for direct, originating and thread Runs, and fetches metadata in groups of 16. One query retrieves the linked tasks. The existing single-summary bound runs before the whole response bound. The 20-pair legacy fixture dropped from 43 SQL reads to five with identical ordered projections, malformed checks and missing-link handling. On a local fixture with 10,000 messages and 1,000 Runs, 50 warm reads of a 50-message window returned the same six Runs and 4,450 bytes. Median latency fell from 15.168 ms to 0.782 ms and p95 from 15.579 ms to 1.245 ms. The regression checks indexed seeks and query count. Storage, collaboration and remote execution race tests, sqlc regeneration and storage vet passed.
+
+### Automation event cursor
+
+Explicit refresh previously read the latest and frozen cursors imperatively while the view continued to subscribe to its old cursor. A denied latest read left the old event visible and retry refreshed the wrong page. The history now selects the live cursor, lets the scoped store own the request and freezes the accepted frontier. Source filters, pending reads and transient errors retain their existing behavior. The original denial case failed and the corrected recovery and frozen-filter cases passed at three viewport sizes.
+
+### Room note editing
+
+The selected note provides a frozen editing baseline, but a denied list read can no longer expose its content or edit controls. The local draft writer stays mounted and the user can retry the Room memory read. The browser case denied both private persistence mechanisms and verified the unsaved edit survived. It failed on the original view and passed at desktop, touch and short sizes.
+
+### Import status and request identity
+
+Selecting a Runner import from history previously left its status and Cancel control visible when the selected import read was denied. The exact selected status now remains subscribed while visible, including after completion. Denial hides the shared result and controls while retaining the request identity for retry. There is no polling. The original denial reproduced and the corrected case passed at desktop, touch and short sizes. The combined Chromium Automation, Workspace navigation and remote Runner suites passed all 52 cases.
+
+### Account changes and Workspace drafts
+
+The application now supplies the single synchronous owner-change callback to the authentication gate. It suspends uploads and switches the conversation owner before publishing the accepted session. Sign Out still waits for private writers and logout. This removed two reverse feature imports from the authentication gate. A graph rule rejects their return. The 23 upload and conversation unit cases, 15 auth and draft scenarios, and three real sign-out and sign-in round trips at different viewport sizes passed. The latter recovered the same Room and unsent text.
+
+### Runner connection code
+
+The connection view drops the issued plaintext when it observes consumption or revocation. A denied history read hides the code and registration details. A later allowed read can restore the known terminal status even when the bounded history has dropped that row. The former fallback showed the consumed credential again after denial. Nine connection cases across three viewport sizes covered issuance, consumption, denial and history eviction.
+
+### Agent instructions and catalog authority
+
+Both the standalone and Room Agent editors retained their initial instruction text on a denied Agent catalog read. They now hide the form and catalog-derived identity while keeping the editor mounted. The same authorized retry restores the unfinished responsibilities. All 12 Agent editor browser cases passed across desktop, touch and short windows.
+
+### GitHub inbox pagination
+
+The inbox uses the same URL builder and scoped read store for its first and requested pages. The old imperative loader tracked separate cancellation, generation and error state and kept the first issue visible when the next read was denied. Appended rows now belong to the exact accepted first response. All three viewport sizes retained the first page through a transient error, hid the rows on denial and retried the original frozen cursor. All nine Chromium GitHub observation cases passed.
+
+### Immutable file previews and original references
+
+Library, Workspace and Reviews now share the resource, path and commit contract, URL construction, bounded reader and preview. Each caller still owns the original reference it sends. A saved reference missing its commit previously displayed the current file and offered those bytes as the original download. The card now preserves its historical metadata and reports the exact version unavailable. The old behavior reproduced against a real Server at three sizes. Original Run provenance, downloadable bytes and incomplete reference recovery passed at the same sizes. A source rule prevents the former Reviews dependency on Workspace. The reader and its low-level tests moved unchanged.
+
+### Work start fixture ordering
+
+One case in the first full Firefox run loaded the real unavailable workspace status before its ready fixture was installed. The retained trace showed this disabled the Start action. Installing the fixture before sign-in preserves the scenario's explicit precondition. Firefox passed the full 288-case rerun. Chromium, touch Chromium and WebKit each passed all 288 cases on the same application snapshot.
+
+### Project command editor height
+
+The source profile accepts structured command arguments. Its Library browser check assumed the Save button always stayed in view after focus returned to the first check. The existing short-window layout scrolls the entire Environment pane. The test now checks the fixed footer at standard sizes and the reachable footer in that scrolling pane. The normal, narrow and 900 × 480 runs all recovered the eight exact argument values after save.
+
+### Page restoration and foreground reads
+
+The account read provider owns document visibility and page restoration. Team owns SSE events, reconnect and its disconnection fallback. Workspace previously invalidated the whole account a second time after a persisted page restore. On a real Server with the notification stream closed, restoring a hidden page now makes one Room catalog GET and one members GET, down from two of each. Hidden pages stayed quiet. Visible signals, including an already-active persisted restore, recovered the latest Room name. Twenty targeted cases passed across Chromium, touch Chromium, Firefox and WebKit, together with the 43 read-store tests.
+
+### Reproducible browser owner graph
+
+The existing graph command accepts `--owners` to group file imports by feature or layer and `--runtime` to inspect imports retained in emitted JavaScript before bundling. This includes conditional and lazy loaders. An independent file-by-file comparison confirmed the default graph was unchanged and that grouping either file graph yielded exactly its reported owner edges. The pre-migration snapshot had 195 TypeScript files with 790 distinct source edges and 659 emitted edges. The 22 owners had 101 and 94 edges respectively. The file graph was acyclic. The emitted graph grouped by directory has mutual reachability among Automation, Collaboration, GitHub, Memory, Runners, Work and Workspace. These groups compose each other's views and consume domain APIs. The file-level cycle check remains in force.
+
+### Type-only imports and runtime boundaries
+
+With verbatim module syntax, three declarations that contained only inline type bindings still emitted side-effect imports. All three destination API modules expose declarations without setup side effects. Moving the type marker to the import declaration removed the three emitted edges, including Automation's runtime dependency on the Workspace API. The source types and lazy loaders remain available. The pinned ESLint rule reported all three old declarations. Full lint, TypeScript and the three source-graph tests passed after migration.
+
+### File preview position in short windows
+
+Opening Review history in a short Library switched the same scrolling pane away from the preview. Returning reset its measured 180-pixel offset to zero on the original and migrated views. The controller now restores the outer pane before paint only when resource, path and commit still match. The regression also opens history twice, resizes an existing window and verifies focus restoration. All 42 adjacent browser cases across three sizes and six independent repetitions of the reading case passed.
+
+### Camp as an imported project
+
+The full checkout test command uses repository metadata and the Go toolchain. The opt-in real Camp regression failed on the original commit after successfully installing its locked dependencies because the disposable verification copy has no `.git` directory. The full checkout command now invokes the same named frontend suite as the explicit Camp project profile. The configured copy passed all 265 frontend tests, typecheck and the Vite build. The full checkout passed documentation, 284 Node cases and the frontend suite. Automatic detection and previously frozen script names retain their original meaning.
+
+### Feature-level runtime cycles
+
+The same emitted graph reporter on the starting and current source found 22 owners in both. Inter-owner edges fell from 98 to 93. The only mutually reachable group shrank from 13 owners to seven. Workspace composes Automation, collaboration and memory views. Work renders Run inspection and collaboration. GitHub opens the collaboration form for a selected event. Automation reads task, memory and Work evidence. Runners consumes Room and Run APIs while Workspace reads Runner readiness. The regression prints a concrete return path if an owner outside that group enters any emitted cycle. Remove an owner from the reviewed set when its last cycle disappears. It allows edges to disappear, the group to split and unrelated one-way dependencies to be added. Temporary test graphs independently verified all three failure patterns and both allowed changes.
+
+### Reusing Markdown after a desktop update
+
+Moving the account-change imports to App caused the pinned bundler to fold an already eager Markdown chunk into the entry. The same 311 modules still loaded on first access. An isolated shell-copy change on a warm Chromium origin served 150,634 Brotli JavaScript bytes through Camp’s asset handler, up from 110,758 at the audit baseline. An explicit group rooted at MarkdownContent now needs 111,249 bytes for that update. The corrected cold page served 192,985 JavaScript and CSS bytes, 1,499 more than the combined entry and 379 fewer than the starting version. An unchanged repeat visit transferred zero script or stylesheet bytes. Reordering imports would tie cache reuse to file order. Lazy rendering would change the first Room read. The compiled-output check builds two in-memory releases, checks their entry changes and verifies the same independent, synchronous renderer and dependency hashes.
+
+## Ownership decisions retained after review
+
+| Boundary | Decision and evidence |
+| --- | --- |
+| Mutation receipts | [Task commands](../../apps/server/internal/storage/tasks.go) replay a scoped request. [GitHub sources](../../apps/server/internal/storage/github.go) compare the body hash before decoding a saved outcome. [Memory](../../apps/server/internal/storage/memories.go), [Automation](../../apps/server/internal/storage/automation.go) and [Feishu](../../apps/server/internal/storage/feishu.go) recognize a cancellation tombstone before reporting changed-content reuse. [Work](../../apps/server/internal/storage/work_items.go) also reconstructs accepted decisions from legacy receipts. A single hash-first replay function would change results for existing requests. |
+| Browser recovery | The shared session receipt encodes its historical version and key. The Room composer, [private draft writer](../../apps/dashboard/src/team/usePrivateDraft.ts), [source import](../../apps/dashboard/src/features/library/sourceImportState.ts) and [Work operation](../../apps/dashboard/src/features/workitems/useWorkItemOperation.tsx) have distinct keys, persisted payloads and behavior when tab storage fails. Preserve those inputs and the authorization required to resume. |
+| Git and SQLite | A Git directory owns immutable objects. SQLite compares authority and the expected pointer before publication. Coordinating first use on an existing resource marker solves the demonstrated initialization race. One shared manager mutex would also serialize unrelated resource captures and human saves. |
+| Service logs and diagnostics | [Service logs](../../apps/server/internal/servicelog) own private bounded byte streams and rotation. The Server owns model-key redaction, controlled readiness labels and [private diagnostic retention](../../apps/server/internal/configuration/diagnostics.go). The Runner owns durable protocol events and cleanup evidence. A byte writer cannot infer actor, credential or receipt semantics. |
+| Toolchains | The source manifests, project runtime, DSH, LayerFS and separately qualified Mac worker have distinct consumers. Release checks validate staged artifacts, installer pins bind incoming bytes and an installed-status receipt serves inexpensive local status. Substituting a prior stage's success for a fresh transfer check would lose evidence. |
+| File and directory dependencies | The Go compiler checks package cycles. The production frontend graph checks both runtime and type-only file edges. Grouping by feature still shows mutual dependencies. Work renders Attention, whose projection includes a Work decision; Workspace composes review and collaboration views. Features share several typed navigation payloads. Keep the owning wire type when reorganizing a view. |
+
+## Local qualification
+
+The full application matrix below ran at `ad3fea9` on Linux amd64. The subsequent Room catalog review has separate results below. The audit followed all 38 Dashboard consumers of shared reads. The [package map](../architecture.md#package-boundaries), [state ownership map](../lifecycles.md) and [performance contracts](../performance.md) describe the resulting system. The direct Go graphs contain 47 packages and 115 internal edges on Linux amd64 and 121 on Darwin ARM64. The Dashboard and Platinum have 195 production source files, 791 distinct source edges and 656 emitted JavaScript edges before bundling.
+
+| Scope | Qualification |
+| --- | --- |
+| Source and data | TypeScript, ESLint, Prettier, Go vet, gofmt, sqlc generation, documentation links and pinned versions passed. The checkout suite passed all 286 Node cases and 265 frontend cases. The Go race suite reported 1,536 passing tests and subtests, 23 conditional skips and six packages with no tests. The opt-in project environment ran the configured frontend tests, typecheck and Vite build in a disposable copy of the captured source. Separate Linux runs also passed the fixed-runtime archive and I/O measurements, input preparation and streamed-storage cases. |
+| Browser | Chromium, Firefox, WebKit and touch Chromium each passed 308 cases with zero failures, skips or retries. An additional 28 cases passed at 900 × 480. The Work follow-through gate passed its storage case, 43 read-store cases and 16 Chromium scenarios. A full Chromium native history navigation verified the back/forward cache request counts separately. |
+| Server upgrades | Separate Linux installations from the public `v0.1.0-alpha.2`, `v0.1.0-alpha.8` and `v0.1.0-alpha.16` packages upgraded with their data, authentication, write receipts and original file bytes intact. The embedded Server at `ad3fea9` passed its production smoke and Linux archive verification. |
+| Remote and native execution | The two-Runner TLS Compose fixture passed restart, cancellation, collaboration, handoff and reconnection. Installed DSH, LayerFS, the Linux sandbox and native remote Runner tests passed. The local Linux Runner and Server packages built from clean `c324352` passed online and offline installation. All three public Runner upgrades retained the journal and source receipts. The two newer baselines also recovered a lost completion reply. Protocol-1 work waited for the incompatible alpha.8 Runner to upgrade and stayed queued while the compatible alpha.16 Runner was offline. Subsequent product changes affect the Dashboard and Platinum. |
+| Host and provider coverage | Native execution used local synthetic model responses. The Darwin dependency checks and cross-built Server binaries cover source compatibility. Native Mac execution, the Mac checkpoint worker on its qualified host, paid model providers and live external delivery require their respective acceptance environments. |
+
+### Room catalog review
+
+At `bf12842`, denying the Room catalog during an edit discarded the Agent instructions or in-memory comment credential when the user retried. The selected Room now keeps its private editors and outstanding write receipts mounted while its pane is detached. A successful catalog response that omits the Room retires the pane. An open membership confirmation or message menu also follows the lifetime of the Room that opened it. Returning to the Room requires a new confirmation before changing membership. An interrupted rename keeps the typed value, original Room ID and expected revision. When an authorized catalog removes the Room, Workspace retires its pending navigation and opens the fallback discussion without carrying over a task, review or message-seeded note.
+
+At `4b83f2e`, the production browser graph contains 196 source files, 794 source edges and 658 emitted edges. The 22 owners have 93 emitted edges between them. Desktop, touch and short-window regressions cover the dirty-editor close guard, removal of a Room from the catalog, withdrawal of an open confirmation and retention of the original policy revision for a credential edit.
+
+The final application passed 286 Node tests, 267 frontend unit tests, typecheck, lint, formatting and the embedded Server smoke. Its broader Chromium regression passed 53 cases. The Work follow-through gate passed its storage case, 43 read-store tests and 16 Chromium cases. A Firefox run exposed a test race when a background read restored the catalog before the test clicked Retry. At `c8c458d`, the fixture controls the permission transition directly. All eight targeted scenarios then passed in Chromium, Firefox, WebKit and touch Chromium, and at 900 × 480, with zero retries.
+
+## Remaining work
+
+- Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.
+- Reconsider mutation locking across Resources after measuring overlapping writes, peak memory and the age of the acquired publication lease. The four role-specific managers can already overlap. Read and streaming archive paths do not take the mutation lock. A concurrency change must account for simultaneous old and new file snapshots and preserve the stopped maintenance contract.

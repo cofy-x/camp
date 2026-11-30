@@ -63,26 +63,24 @@ describe('structured environment checks', () => {
       ],
     };
     const draft = editableCheck(source);
-    expect(checkCommandSummary(draft, 'command', 'node')).toBe(
+    expect(checkCommandSummary(draft, 'command', false)).toBe(
       'node --test "test folder/a.test.mjs" "" "\\"quoted\\"" "$HOME; echo nope" "first\\nsecond" " leading and trailing "',
     );
     expect(configuredChecks([draft])).toEqual([source]);
-    expect(checkCommandSummary(editableCheck(), 'command', 'node')).toBe('');
+    expect(checkCommandSummary(editableCheck(), 'command', false)).toBe('');
   });
 
   it('distinguishes Node defaults, named scripts and an incompatible script draft', () => {
     const defaultCheck = editableCheck({ name: 'unit' });
-    expect(checkCommandSummary(defaultCheck, 'node', 'node')).toBe(
+    expect(checkCommandSummary(defaultCheck, 'node', false)).toBe(
       'node --test',
     );
-    expect(checkCommandSummary(defaultCheck, 'node', 'pnpm@12.11.2')).toBe(
-      'node --test',
-    );
+    expect(checkCommandSummary(defaultCheck, 'node', true)).toBe('node --test');
     const script = editableCheck({ name: 'unit', script: 'test:unit' });
-    expect(checkCommandSummary(script, 'node', 'pnpm@12.11.2')).toBe(
+    expect(checkCommandSummary(script, 'node', true)).toBe(
       'pnpm run test:unit',
     );
-    expect(checkCommandSummary(script, 'node', 'node')).toBe(
+    expect(checkCommandSummary(script, 'node', false)).toBe(
       'Package script: test:unit',
     );
   });

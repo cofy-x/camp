@@ -72,8 +72,7 @@ func (s *Store) TaskAutomationDeliveriesPage(ctx context.Context, id, cursor str
 			page.Deliveries = append(page.Deliveries, delivery)
 			page.NextCursor = ""
 			if index+1 < len(rows) {
-				next, _ := json.Marshal(automationDeliveryCursor{Task: id, At: row.CreatedAt, ID: row.ID})
-				page.NextCursor = base64.RawURLEncoding.EncodeToString(next)
+				page.NextCursor = encodePageCursor(automationDeliveryCursor{Task: id, At: row.CreatedAt, ID: row.ID})
 			}
 			encoded, e := json.Marshal(page)
 			if e != nil {

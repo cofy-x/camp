@@ -6,6 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/gofrs/flock"
 )
 
 // EmptyRevision is the Git object ID of emptyCommitBody. Every automatic empty
@@ -35,12 +38,26 @@ func checkEmptyResource(repository string) error {
 
 // Reinitializing a partial bare repository is intentional: a crash may occur
 // after any plumbing command. No previously saved objects or refs are removed.
-func materializeEmptyResource(ctx context.Context, repository string) error {
+func materializeEmptyResource(ctx context.Context, repository string) (err error) {
 	if err := checkEmptyResource(repository); err != nil {
 		return err
 	}
-	if err := checkCommit(ctx, repository, EmptyRevision); err == nil {
-		return nil
+	if err := checkCommit(ctx, repository, EmptyRevision); err == nil || ctx.Err() != nil {
+		return err
+	}
+	// A human edit and a task capture can reach this point through independent
+	// managers. Lock the marker installed when this resource was created.
+	lock := flock.New(filepath.Join(repository, emptyResourceMarker), flock.SetFlag(os.O_RDONLY))
+	locked, err := lock.TryLockContext(ctx, 25*time.Millisecond)
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return errors.New("The empty resource initialization lock was not acquired")
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
+	if err := checkCommit(ctx, repository, EmptyRevision); err == nil || ctx.Err() != nil {
+		return err
 	}
 	if _, err := git(ctx, repository, nil, "init", "--bare", "--template=", "--object-format=sha1", "--initial-branch=main", repository); err != nil {
 		return err

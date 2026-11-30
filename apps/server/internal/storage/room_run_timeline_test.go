@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
 func TestRoomRunTimelineProjectsBoundedMetadataAndPagesCompleteHistory(t *testing.T) {
@@ -26,7 +29,7 @@ func TestRoomRunTimelineProjectsBoundedMetadataAndPagesCompleteHistory(t *testin
 	run.Environment = json.RawMessage(`{"kind":"command","checks":[{"name":"unit","arguments":["PRIVATE_COMMAND"]}]}`)
 	run.TestExitCode = new(int)
 	for index := 0; index < 25; index++ {
-		run.Files = append(run.Files, RunFile{Path: fmt.Sprintf("src/file-%d.txt", index), Status: "added", Before: "PRIVATE_BEFORE", After: "PRIVATE_AFTER"})
+		run.Files = append(run.Files, runfiles.File{Path: fmt.Sprintf("src/file-%d.txt", index), Status: "added", Before: "PRIVATE_BEFORE", After: "PRIVATE_AFTER"})
 	}
 	if err = saveRun(ctx, s.queries(), run); err != nil {
 		t.Fatal(err)
@@ -106,7 +109,7 @@ func TestRunSummaryKeepsHeavyOriginalsLazyAndEventsUseOnlyIdentity(t *testing.T)
 	}
 	run.Output = strings.Repeat("PRIVATE_OUTPUT", 18000)
 	run.AgentSnapshot.Instructions = strings.Repeat("PRIVATE_INSTRUCTIONS", 4000)
-	run.Files = []RunFile{{Path: "app.txt", Status: "added", After: strings.Repeat("PRIVATE_FILE", 50000)}}
+	run.Files = []runfiles.File{{Path: "app.txt", Status: "added", After: strings.Repeat("PRIVATE_FILE", 50000)}}
 	if err = saveRun(ctx, s.queries(), run); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +175,7 @@ func TestRoomRunTimelineMalformedChecksAndOversizedPreviewStaySafe(t *testing.T)
 	}
 	run.Checks = json.RawMessage(`["opaque",{"name":3,"status":"passed","exitCode":0}]`)
 	run.Environment = json.RawMessage(`{"checks":["opaque",{"name":3}]}`)
-	run.Files = []RunFile{{Path: strings.Repeat("p", RoomRunTimelineBytes+1), Status: "added", After: "retained"}}
+	run.Files = []runfiles.File{{Path: strings.Repeat("p", RoomRunTimelineBytes+1), Status: "added", After: "retained"}}
 	if err = saveRun(ctx, s.queries(), run); err != nil {
 		t.Fatal(err)
 	}
@@ -191,5 +194,55 @@ func TestRoomRunTimelineMalformedChecksAndOversizedPreviewStaySafe(t *testing.T)
 	summary, err := s.GetRunSummary(ctx, run.ID)
 	if err != nil || !reflect.DeepEqual(summary, item) {
 		t.Fatal("single summary lost the timeline's malformed-check or file-preview bounds", summary, err)
+	}
+}
+
+func TestRunSummaryReadsSeekByRoomOrID(t *testing.T) {
+	var queries []string
+	s := observedReadStore(t, func(query string) { queries = append(queries, query) })
+	room, err := s.SeedRoom(ctx, Resource{ID: "plan-files", Name: "Files", CurrentCommit: strings.Repeat("a", 40)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := sendRoom(t, s, room, "plan").Runs[0]
+	if _, err := s.GetRunSummary(ctx, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RoomRunTimeline(ctx, room.ID, "", 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, index string
+		args        []any
+	}{
+		{"GetRunSummary", "sqlite_autoindex_runs_1", []any{run.ID}},
+		{"RoomRunTimelinePage", "runs_room", []any{room.ID, "", "", run.CreatedAt, run.ID, 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			i := slices.IndexFunc(queries, func(query string) bool { return strings.HasPrefix(query, "-- name: "+tc.name+" ") })
+			if i < 0 {
+				t.Fatalf("query %s was not observed", tc.name)
+			}
+			rows, err := s.db.Query("EXPLAIN QUERY PLAN "+queries[i], tc.args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			var details []string
+			for rows.Next() {
+				var id, parent, unused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+					t.Fatal(err)
+				}
+				details = append(details, detail)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if len(details) == 0 || !strings.Contains(details[0], "USING INDEX "+tc.index+" ") || strings.Contains(strings.Join(details, "\n"), "TEMP B-TREE") {
+				t.Fatal("summary lost its indexed lookup", details)
+			}
+		})
 	}
 }

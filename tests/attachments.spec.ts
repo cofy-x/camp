@@ -327,3 +327,87 @@ test('a failed original-file read keeps the draft and exact download while retry
     composer.getByRole('textbox', { name: `Message ${room.name}` }),
   ).toHaveValue('Keep the original source.');
 });
+
+test('an incomplete saved file reference keeps the draft without reading the current version', async ({
+  page,
+}, testInfo) => {
+  const room = await createRoom(
+    page,
+    `incomplete-file-${testInfo.project.name}`,
+  );
+  const filesPath = `/resources/${room.resourceId}/files`;
+  const { commit } = await (await page.request.get(`/api${filesPath}`)).json();
+  const path = 'plan.md';
+  const publication = await mutate(
+    page,
+    filesPath,
+    {
+      requestId: randomUUID(),
+      expectedCommit: commit,
+      path,
+      content: 'Current bytes from a different version.',
+    },
+    'PUT',
+  );
+  expect(publication.ok()).toBeTruthy();
+  const key = room.id + ':room';
+  const { draft } = await (
+    await page.request.get(`/api/me/drafts/conversation?key=${key}`)
+  ).json();
+  const reference = {
+    kind: 'file',
+    title: 'Earlier plan',
+    resourceId: room.resourceId,
+    path,
+    commit: '',
+  };
+  const restored = await mutate(
+    page,
+    '/me/drafts/conversation',
+    {
+      key,
+      revision: draft.revision,
+      value: {
+        draft: 'Keep my unsent question.',
+        references: JSON.stringify([reference]),
+      },
+    },
+    'PUT',
+  );
+  expect(restored.ok()).toBeTruthy();
+  const fileReads: string[] = [];
+  page.on('request', (request) => {
+    if (
+      new URL(request.url()).pathname ===
+      `/api/resources/${room.resourceId}/file`
+    )
+      fileReads.push(request.url());
+  });
+  await errors.get(page)!.reload();
+  const composer = workspace(page).getByRole('form', { name: 'Room composer' });
+  const card = composer.getByRole('region', { name: 'Draft references' });
+  await card.locator('summary').filter({ hasText: reference.title }).click();
+  await expect(card.getByRole('alert')).toHaveText(
+    'The exact file version is unavailable.',
+  );
+  await expect(
+    card.getByText('Current bytes from a different version.'),
+  ).toHaveCount(0);
+  expect(fileReads).toEqual([]);
+  await expect(card.getByRole('link', { name: /^Download/ })).toHaveCount(0);
+  await expect(
+    composer.getByLabel('Message ' + room.name, { exact: true }),
+  ).toHaveValue('Keep my unsent question.');
+  await page.screenshot({
+    path: testInfo.outputPath('incomplete-file-preview.png'),
+  });
+  await card
+    .getByRole('button', {
+      name: 'Remove reference ' + reference.title,
+      exact: true,
+    })
+    .click();
+  await expect(
+    composer.getByRole('region', { name: 'Draft references' }),
+  ).toHaveCount(0);
+});

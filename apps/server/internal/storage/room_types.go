@@ -3,12 +3,12 @@ package storage
 import (
 	"encoding/json"
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
 const (
 	MaxRunPromptSize      = 8192
 	MaxRunOutputSize      = 256 << 10
-	MaxRunFilesSize       = 1 << 20
 	MaxRunErrorSize       = 8192
 	MaxRunEventSize       = 64 << 10
 	MaxReferences         = 8
@@ -150,7 +150,7 @@ type Run struct {
 	SessionGeneration   int64                  `json:"sessionGeneration"`
 	BaselineCommit      string                 `json:"baselineCommit"`
 	ResultCommit        string                 `json:"resultCommit"`
-	Files               []RunFile              `json:"files"`
+	Files               []runfiles.File        `json:"files"`
 	Checks              json.RawMessage        `json:"checks"`
 	ExitCode            *int                   `json:"exitCode"`
 	TestExitCode        *int                   `json:"testExitCode"`
@@ -158,12 +158,6 @@ type Run struct {
 	MaxSteps            int                    `json:"maxSteps"`
 	TimeoutSeconds      int                    `json:"timeoutSeconds"`
 	Published           bool                   `json:"published"`
-}
-type RunFile struct {
-	Path   string `json:"path"`
-	Status string `json:"status"`
-	Before string `json:"before"`
-	After  string `json:"after"`
 }
 type RunEvent struct {
 	RunID     string `json:"runId"`

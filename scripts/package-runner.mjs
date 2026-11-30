@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import {
   chmod,
   cp,
@@ -15,11 +13,13 @@ import {
 } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
+import projectRuntime from '../tools/project-runtime/package.json' with { type: 'json' };
 import { command, go, root } from './lib.mjs';
 import { collectLicenses } from './licenses.mjs';
 import { verifyWorkerArtifact } from './worker-release.mjs';
 import {
   archiveTree,
+  hashFile,
   releaseIdentity,
   installationNotes,
   mergeRunnerReleases,
@@ -37,7 +37,8 @@ if (process.argv.slice(2).some((arg) => arg !== '--checkpoint-worker'))
   throw new Error(
     'Usage: node scripts/package-runner.mjs [--checkpoint-worker]',
   );
-if (process.versions.node !== '24.16.0') throw new Error('Use Node 24.16.0.');
+if (process.versions.node !== projectRuntime.engines.node)
+  throw new Error(`Use Node ${projectRuntime.engines.node}.`);
 const destination = path.join(root, `dist/camp-runtime-${target}`);
 const staging = `${destination}.staging`;
 await rm(staging, { recursive: true, force: true });
@@ -51,12 +52,6 @@ const copy = async (from, to) => {
 };
 const json = async (name, value) =>
   writeFile(path.join(staging, name), `${JSON.stringify(value, null, 2)}\n`);
-
-async function hash(filename) {
-  const digest = createHash('sha256');
-  for await (const chunk of createReadStream(filename)) digest.update(chunk);
-  return digest.digest('hex');
-}
 
 try {
   const identity = await releaseIdentity();
@@ -144,10 +139,7 @@ try {
     );
     if (
       descriptor.image !== installed.image ||
-      descriptor.sourceCommit !== installed.commit ||
-      descriptor.platform !== 'linux/arm64' ||
-      (await hash(path.join(root, 'dist', descriptor.artifact.filename))) !==
-        descriptor.artifact.sha256
+      descriptor.sourceCommit !== installed.commit
     )
       throw new Error(
         'Package the matching fixed optional ARM64 worker artifact first.',
@@ -205,7 +197,7 @@ try {
       [installed.native, installed.nativeSha256],
       [await realpath(process.execPath), installed.nodeSha256],
     ]) {
-      if ((await hash(filename)) !== expected)
+      if ((await hashFile(filename)) !== expected)
         throw new Error(
           'Installed runtime integrity differs from its recorded build. Reinstall before packaging.',
         );
@@ -269,7 +261,7 @@ try {
     platform: runtimePlatform,
     target: linux ? 'Ubuntu 24.04 amd64' : 'macOS 15+ Apple Silicon',
     node: process.versions.node,
-    pnpm: '12.11.2',
+    pnpm: projectRuntime.dependencies.pnpm,
     ...licenses,
     ...linuxMetadata,
     dsh,
@@ -309,7 +301,7 @@ try {
         manifest.symlinks[relative] = target;
       } else if (entry.isDirectory()) await inventory(filename);
       else if (entry.isFile()) {
-        const digest = await hash(filename);
+        const digest = await hashFile(filename);
         manifest.files[relative] = {
           sha256: digest,
           bytes: (await lstat(filename)).size,
@@ -321,33 +313,19 @@ try {
 
   await inventory(staging);
   await json('manifest.json', manifest);
-  checksums.push(
-    `${await hash(path.join(staging, 'manifest.json'))}  manifest.json`,
-  );
+  const manifestSHA256 = await hashFile(path.join(staging, 'manifest.json'));
+  checksums.push(`${manifestSHA256}  manifest.json`);
   await writeFile(
     path.join(staging, 'SHA256SUMS'),
     `${checksums.join('\n')}\n`,
   );
   await rm(destination, { recursive: true, force: true });
   await rename(staging, destination);
-  await archiveTree(destination, {
+  const runtime = await archiveTree(destination, {
     cacheDirectory: process.env.CAMP_RUNTIME_ARCHIVE_CACHE,
+    contentAddressed: true,
   });
-  const archive = `${destination}.tar.gz`;
-  const runtimeSHA = await hash(archive);
-  const runtimeName = `camp-runtime-${target}-${runtimeSHA}.tar.gz`;
-  const runtimeArchive = path.join(root, 'dist', runtimeName);
-  await rename(archive, runtimeArchive);
-
-  async function treeBytes(directory) {
-    let bytes = 0;
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const filename = path.join(directory, entry.name);
-      if (entry.isDirectory()) bytes += await treeBytes(filename);
-      else if (entry.isFile()) bytes += (await lstat(filename)).size;
-    }
-    return bytes;
-  }
+  const runtimeArchive = path.join(root, 'dist', runtime.filename);
 
   const protocol = await readFile(
     path.join(root, 'apps/server/internal/runnerprotocol/protocol.go'),
@@ -366,10 +344,10 @@ try {
           sourceCommit: identity.sourceCommit,
         }
       : {}),
-    sha256: runtimeSHA,
-    manifestSHA256: await hash(path.join(destination, 'manifest.json')),
-    bytes: (await lstat(runtimeArchive)).size,
-    unpackedBytes: await treeBytes(destination),
+    sha256: runtime.sha256,
+    manifestSHA256,
+    bytes: runtime.bytes,
+    unpackedBytes: runtime.unpackedBytes,
   };
   const installer = path.join(root, `dist/camp-runner-${target}`);
   const installerStage = `${installer}.staging`;
@@ -412,15 +390,9 @@ try {
   const offline = path.join(root, `dist/camp-runner-offline-${target}`);
   await rm(offline, { recursive: true, force: true });
   await cp(installer, offline, { recursive: true });
-  await cp(runtimeArchive, path.join(offline, runtimeName));
+  await cp(runtimeArchive, path.join(offline, runtime.filename));
   const offlineInfo = await archiveTree(offline);
-  const runtimeInfo = {
-    filename: runtimeName,
-    sha256: pin.sha256,
-    bytes: pin.bytes,
-    unpackedBytes: pin.unpackedBytes,
-    manifestSHA256: pin.manifestSHA256,
-  };
+  const runtimeInfo = { ...runtime, manifestSHA256 };
   for (const artifact of [installerInfo, runtimeInfo, offlineInfo]) {
     await writeFile(
       path.join(root, 'dist', `${artifact.filename}.sha256`),

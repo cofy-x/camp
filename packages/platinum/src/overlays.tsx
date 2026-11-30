@@ -8,6 +8,7 @@ export interface MenuRequest {
   items: MenuItem[];
   point: Point;
   opener: HTMLElement | null;
+  signal?: AbortSignal;
   menuBarId?: string;
   initialSelection?: 'first' | 'last';
 }
@@ -59,7 +60,8 @@ export function MenuOverlay({
   latest.current = levels;
   const dismiss = () => {
     close();
-    request.opener?.focus({ preventScroll: true });
+    if (!request.signal?.aborted)
+      request.opener?.focus({ preventScroll: true });
   };
 
   useLayoutEffect(() => {
@@ -147,7 +149,7 @@ export function MenuOverlay({
   };
   const activate = (levelIndex: number, itemIndex: number) => {
     const item = latest.current[levelIndex]?.items[itemIndex];
-    if (!item || item.separator) return;
+    if (!item || item.separator || request.signal?.aborted) return;
     if (item.disabled || item.children) {
       openSubmenu(levelIndex, itemIndex);
       return;
@@ -163,7 +165,7 @@ export function MenuOverlay({
       return;
     }
     dismiss();
-    item.action?.();
+    if (!request.signal?.aborted) item.action?.();
   };
   return (
     <div
@@ -300,6 +302,10 @@ export function MenuOverlay({
                     openSubmenu(levelIndex, index);
                 }}
                 onClick={(event) => {
+                  if (request.signal?.aborted) {
+                    event.preventDefault();
+                    return;
+                  }
                   if (!link) {
                     activate(levelIndex, index);
                     return;
@@ -309,7 +315,11 @@ export function MenuOverlay({
                     return;
                   }
                   dismiss();
-                  item.action?.();
+                  if (request.signal?.aborted) event.preventDefault();
+                  else item.action?.();
+                }}
+                onAuxClick={(event) => {
+                  if (request.signal?.aborted) event.preventDefault();
                 }}
               >
                 <span aria-hidden="true" className="p9-menu-mark">
@@ -448,7 +458,11 @@ export function DialogOverlay({
               <Field
                 label={options.input.label}
                 value={value}
-                onChange={(event) => setValue(event.target.value)}
+                onChange={(event) => {
+                  const next = event.currentTarget.value;
+                  setValue(next);
+                  options.input?.onChange?.(next);
+                }}
               />
             )}
           </div>

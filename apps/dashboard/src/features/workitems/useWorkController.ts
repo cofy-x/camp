@@ -3,7 +3,7 @@ import type { AppWindowProps } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
-import { type AttentionItem, type AttentionPage } from '../attention/api';
+import type { AttentionItem, AttentionPage } from '../attention/api';
 import {
   workspaceApi,
   type Agent,
@@ -14,8 +14,12 @@ import {
   type WorkspaceStatus,
 } from '../workspace/api';
 import { findRunReply } from '../workspace/runMessages';
-import type { tasksApi } from '../collaboration/api';
-import { type AutomationPolicy, type SourceEvent } from '../automation/api';
+import { taskSummaryPath, type TaskSummary } from '../collaboration/api';
+import {
+  roomPoliciesPath,
+  type RoomPolicies,
+  type SourceEvent,
+} from '../automation/api';
 import {
   workItemDetailPath,
   type WorkItem,
@@ -85,10 +89,8 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   const availability = statusRead.error
     ? { available: false, reason: statusRead.error, retry: statusRead.refresh }
     : statusRead.data;
-  const taskRead = useRead<Awaited<ReturnType<typeof tasksApi.get>>>(
-    inspection.taskId
-      ? `/tasks/${encodeURIComponent(inspection.taskId)}?view=summary`
-      : null,
+  const taskRead = useRead<TaskSummary>(
+    inspection.taskId ? taskSummaryPath(inspection.taskId) : null,
   );
   const task = taskRead.data?.task;
   const activeRoomId =
@@ -104,10 +106,8 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   const membersRead = useRead<{ members: Agent[] }>(
     activeRoomId ? `/rooms/${encodeURIComponent(activeRoomId)}/members` : null,
   );
-  const policiesRead = useRead<{ policies: AutomationPolicy[] }>(
-    activeRoomId
-      ? `/rooms/${encodeURIComponent(activeRoomId)}/automation-policies`
-      : null,
+  const policiesRead = useRead<RoomPolicies>(
+    activeRoomId ? roomPoliciesPath(activeRoomId) : null,
   );
   const context =
     membersRead.data && policiesRead.data

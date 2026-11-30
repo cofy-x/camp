@@ -70,20 +70,16 @@ export interface Invitation {
   revokedAt: string;
 }
 
-const json = (method: string, body: unknown) => ({
-  method,
-  body: JSON.stringify(body),
-});
 export const teamApi = {
   avatars: (signal?: AbortSignal) =>
     request<{
       avatars: { id: string; name: string; kind: 'member' | 'agent' }[];
     }>('/avatars', { signal }),
   saveAvatar: (avatar: string, expectedAvatar: string) =>
-    request<{ user: User }>(
-      '/me/avatar',
-      json('PATCH', { avatar, expectedAvatar }),
-    ),
+    request<{ user: User }>('/me/avatar', {
+      method: 'PATCH',
+      json: { avatar, expectedAvatar },
+    }),
   status: () =>
     request<{
       setupRequired: boolean;
@@ -99,44 +95,49 @@ export const teamApi = {
       token?: string;
       teamName?: string;
     },
-  ) => request<{ user: User }>(`/auth/${mode}`, json('POST', value)),
-  renameTeam: (name: string) => request('/team', json('PATCH', { name })),
-  logout: () => request('/auth/logout', json('POST', {})),
+  ) =>
+    request<{ user: User }>(`/auth/${mode}`, { method: 'POST', json: value }),
+  renameTeam: (name: string) =>
+    request('/team', { method: 'PATCH', json: { name } }),
+  logout: () => request('/auth/logout', { method: 'POST', json: {} }),
   updateMember: (
     id: string,
     value: { role?: User['role']; enabled?: boolean },
   ) =>
-    request<{ member: User }>(
-      `/team/members/${encodeURIComponent(id)}`,
-      json('PATCH', value),
-    ),
+    request<{ member: User }>(`/team/members/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      json: value,
+    }),
   invite: () =>
-    request<{ invite: Invitation; token: string }>(
-      '/team/invites',
-      json('POST', { expiresInHours: 48 }),
-    ),
+    request<{ invite: Invitation; token: string }>('/team/invites', {
+      method: 'POST',
+      json: { expiresInHours: 48 },
+    }),
   revokeInvite: (id: string) =>
     request(`/team/invites/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   readInbox: (id: string) =>
-    request(`/me/inbox/${encodeURIComponent(id)}/read`, json('POST', {})),
+    request(`/me/inbox/${encodeURIComponent(id)}/read`, {
+      method: 'POST',
+      json: {},
+    }),
   readRoom: (roomId: string, seq: number) =>
-    request(
-      `/me/room-reads/${encodeURIComponent(roomId)}`,
-      json('PUT', { seq }),
-    ),
+    request(`/me/room-reads/${encodeURIComponent(roomId)}`, {
+      method: 'PUT',
+      json: { seq },
+    }),
   draft: <T>(kind: string, key: string, signal?: AbortSignal) =>
     request<{ draft: PrivateDraft<T> }>(
       `/me/drafts/${kind}?key=${encodeURIComponent(key)}`,
       { signal },
     ),
   saveDraft: <T>(kind: string, key: string, value: T, revision: number) =>
-    request<{ draft: PrivateDraft<T> }>(
-      `/me/drafts/${kind}`,
-      json('PUT', { key, value, revision }),
-    ),
+    request<{ draft: PrivateDraft<T> }>(`/me/drafts/${kind}`, {
+      method: 'PUT',
+      json: { key, value, revision },
+    }),
   deleteDraft: (kind: string, key: string, revision: number) =>
-    request<{ draft: PrivateDraft }>(
-      `/me/drafts/${kind}`,
-      json('DELETE', { key, revision }),
-    ),
+    request<{ draft: PrivateDraft }>(`/me/drafts/${kind}`, {
+      method: 'DELETE',
+      json: { key, revision },
+    }),
 };

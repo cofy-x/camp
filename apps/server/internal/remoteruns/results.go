@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cofy-x/camp/apps/server/internal/projectenv"
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
@@ -69,7 +70,7 @@ func (m *Manager) complete(w http.ResponseWriter, r *http.Request, runner storag
 		result.Checks[i].Output = m.redact(result.Checks[i].Output)
 	}
 	run.Checks, _ = json.Marshal(result.Checks)
-	run.Files = []storage.RunFile{}
+	run.Files = []runfiles.File{}
 	if !result.CleanupConfirmed {
 		run.Status = "interrupted"
 		run.Error = "Runner could not confirm execution cleanup. Its execution capability is suspended."
@@ -160,7 +161,7 @@ func validateResult(run storage.Run, result p.Result) error {
 	if run.TaskID == "" && result.Intent != nil {
 		return problem("invalid_result", "Ordinary work cannot create a collaboration intent.")
 	}
-	if !validResultText(result.CompletionID, 128, false) || !terminal(result.Status) || !validResultText(result.Error, storage.MaxRunErrorSize, true) || !validResultText(result.Summary, 32<<10, true) {
+	if !validResultText(result.CompletionID, 128, false) || !p.ValidResultStatus(result.Status) || !validResultText(result.Error, storage.MaxRunErrorSize, true) || !validResultText(result.Summary, 32<<10, true) {
 		return problem("invalid_result", "The terminal result is invalid.")
 	}
 	checks, err := json.Marshal(result.Checks)

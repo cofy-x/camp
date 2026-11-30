@@ -43,10 +43,7 @@ interface MemoryReceipt {
 }
 
 const id = encodeURIComponent;
-const json = (method: string, body: unknown) => ({
-  method,
-  body: JSON.stringify(body),
-});
+
 export const memoryApi = {
   get: (memory: string, revision?: number, signal?: AbortSignal) =>
     request<{ memory: Memory }>(
@@ -56,18 +53,18 @@ export const memoryApi = {
   save: (room: string, memory: string, input: MemoryInput) =>
     request<{ memory: Memory }>(
       memory ? `/memories/${id(memory)}` : `/rooms/${id(room)}/memories`,
-      json(memory ? 'PUT' : 'POST', input),
+      { method: memory ? 'PUT' : 'POST', json: input },
     ).then(({ memory }) => ({ kind: 'memory', memory })),
   retract: (memory: string, revision: number, requestId: string) =>
-    request<{ memory: Memory }>(
-      `/memories/${id(memory)}/retract`,
-      json('POST', { revision, requestId }),
-    ).then(({ memory }) => ({ kind: 'retract', memory })),
+    request<{ memory: Memory }>(`/memories/${id(memory)}/retract`, {
+      method: 'POST',
+      json: { revision, requestId },
+    }).then(({ memory }) => ({ kind: 'retract', memory })),
   receipt: (requestId: string) =>
     request<MemoryReceipt>(`/memory-requests/${id(requestId)}`),
   cancelReceipt: (requestId: string) =>
-    request<MemoryReceipt>(
-      `/memory-requests/${id(requestId)}/cancel`,
-      json('POST', {}),
-    ),
+    request<MemoryReceipt>(`/memory-requests/${id(requestId)}/cancel`, {
+      method: 'POST',
+      json: {},
+    }),
 };

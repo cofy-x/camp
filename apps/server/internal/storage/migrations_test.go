@@ -345,3 +345,28 @@ func TestDatabaseFilenameIsNotInterpretedAsURIOptions(t *testing.T) {
 		t.Fatal("preferences did not persist", err)
 	}
 }
+
+func TestBothVersion47HistoriesUpgrade(t *testing.T) {
+	for _, baseline := range []string{"main", "work-branch"} {
+		t.Run(baseline, func(t *testing.T) {
+			s := unmigratedStore(t)
+			sources := migrationSourcesThrough(t, 47)
+			if baseline == "work-branch" {
+				delete(sources, "00047_run_summary_metadata.sql")
+				sources["00047_work_evidence_history_index.sql"] = &fstest.MapFile{Data: []byte("-- +goose Up\nCREATE INDEX work_item_evidence_history ON work_item_evidence(work_item_id,seq);\n")}
+			}
+			if err := s.applyMigrations(ctx, sources); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec("INSERT INTO resources(id,name,current_commit,created_at,updated_at) VALUES('retained','Original files','original','before','before')"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			assertScalar(t, s, "SELECT count(*) FROM resources WHERE id='retained' AND current_commit='original' AND updated_at='before'", 1)
+			assertScalar(t, s, "SELECT count(*) FROM run_summary_metadata", 0)
+			assertScalar(t, s, "SELECT count(*) FROM pragma_index_info('work_item_evidence_history') WHERE (seqno=0 AND name='work_item_id') OR (seqno=1 AND name='seq')", 2)
+		})
+	}
+}

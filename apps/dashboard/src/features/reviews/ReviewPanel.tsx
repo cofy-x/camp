@@ -3,7 +3,7 @@ import { Button, type DesktopAPI } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
-import { FilePreview } from '../workspace/FilePreview';
+import { FilePreview } from '../../shared/content/FilePreview';
 import { ReviewActions } from './ReviewActions';
 import { reviewLabels, reviewPath, type ReviewResult } from './api';
 import { ReviewHistory } from './ReviewHistory';
@@ -65,6 +65,7 @@ export function ReviewPanel({
   }
 
   function applyDecision(value: ReviewResult) {
+    if (store.snapshot(path).accessDenied) return;
     if (
       displayed.current &&
       displayed.current.review.revision > value.review.revision
@@ -88,6 +89,12 @@ export function ReviewPanel({
 
   useEffect(() => {
     const accepted = store.snapshot<ReviewResult>(path);
+    if (accepted.accessDenied) {
+      displayed.current = null;
+      requestedBaseline.current = false;
+      setIncoming(null);
+      return;
+    }
     const value = accepted.data;
     const current = displayed.current;
     // Reopening establishes a current baseline before offering actions;
@@ -116,6 +123,7 @@ export function ReviewPanel({
     path,
     pinnedCommit,
     read.data,
+    read.accessDenied,
     read.error,
     read.refreshing,
     store,
@@ -137,6 +145,7 @@ export function ReviewPanel({
         expected !== navigation.current ||
         activation !== desktop.getActivationRevision() ||
         !next ||
+        store.snapshot(path).accessDenied ||
         (changedCommit(next, pinnedCommit) && !acceptCurrentVersion)
       )
         return;
@@ -148,7 +157,8 @@ export function ReviewPanel({
     });
   }
 
-  const review = result?.review;
+  const review =
+    read.data && result === displayed.current ? result?.review : undefined;
   const feedback = result?.feedback;
   return (
     <section className="camp-review-panel" aria-label="Document review">
@@ -178,7 +188,7 @@ export function ReviewPanel({
             ) : (
               <p role="status">Loading review…</p>
             ))}
-          {incoming && (
+          {read.data && incoming && (
             <div className="camp-review-notice" role="status">
               {obsoleteLink
                 ? 'This review now covers a different file version. Read the current review before acting.'
@@ -278,15 +288,20 @@ export function ReviewPanel({
                   </div>
                 </section>
               )}
-              <div className="camp-review-decision-layout">
-                <div className="camp-review-decision">
-                  <ReviewActions
-                    key={review.id}
-                    review={review}
-                    changed={Boolean(incoming)}
-                    onChange={applyDecision}
-                  />
-                </div>
+            </>
+          )}
+          {result && (
+            <div className="camp-review-decision-layout" hidden={!review}>
+              {/* Keep the private writer mounted while the shared review is unavailable. */}
+              <div className="camp-review-decision">
+                <ReviewActions
+                  key={result.review.id}
+                  review={result.review}
+                  changed={!review || Boolean(incoming)}
+                  onChange={applyDecision}
+                />
+              </div>
+              {review && (
                 <details className="camp-reviewed-document" open>
                   <summary>
                     {review.status === 'delivered'
@@ -294,28 +309,28 @@ export function ReviewPanel({
                       : 'Submitted document'}
                   </summary>
                   <FilePreview
-                    reference={{
-                      kind: 'file',
+                    file={{
                       resourceId: review.resourceId,
                       path: review.path,
                       commit: review.deliveredCommit || review.submittedCommit,
-                      title: review.path,
                     }}
                   />
                 </details>
-              </div>
-              <details
-                className="camp-review-history"
-                onToggle={(event) => setHistoryOpen(event.currentTarget.open)}
-              >
-                <summary>Review history</summary>
-                <ReviewHistory
-                  key={`${review.id}:${review.revision}`}
-                  review={review}
-                  active={historyOpen}
-                />
-              </details>
-            </>
+              )}
+            </div>
+          )}
+          {review && (
+            <details
+              className="camp-review-history"
+              onToggle={(event) => setHistoryOpen(event.currentTarget.open)}
+            >
+              <summary>Review history</summary>
+              <ReviewHistory
+                key={`${review.id}:${review.revision}`}
+                review={review}
+                active={historyOpen}
+              />
+            </details>
           )}
         </div>
       </div>

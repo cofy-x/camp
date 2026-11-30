@@ -327,55 +327,55 @@ func validRuntimeSource(value string) bool {
 	return value == "" || value == "github" || value == "server"
 }
 
+// Each explicit change reloads the same registration under the stopped-owner
+// lock, so edits made since setup read its configuration remain intact.
+func updateStoppedConfig(expected Config, operation string, update func(*Config) error) error {
+	lock, err := execution.AcquireLock(expected.DataDir)
+	if err != nil {
+		return err
+	}
+	if lock != nil {
+		defer lock.Close()
+	}
+	current, err := LoadConfig(expected.DataDir)
+	if err != nil {
+		return err
+	}
+	if current.RunnerID != expected.RunnerID || current.StorageID != expected.StorageID || current.RegistrationID != expected.RegistrationID {
+		return fmt.Errorf("Runner identity changed while %s", operation)
+	}
+	if err := update(&current); err != nil {
+		return err
+	}
+	return saveConfig(current)
+}
+
 // SaveWorkspaceBackend is a stopped-Runner installation change. Enrollment,
 // sources, authorization grants, journals and retained captures remain intact.
 func SaveWorkspaceBackend(config Config, backend string) error {
 	if err := nativeexecutor.ValidateWorkspaceBackend(backend); err != nil {
 		return err
 	}
-	lock, err := execution.AcquireLock(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if lock != nil {
-		defer lock.Close()
-	}
-	current, err := LoadConfig(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if current.RunnerID != config.RunnerID || current.StorageID != config.StorageID || current.RegistrationID != config.RegistrationID {
-		return errors.New("Runner identity changed while selecting the workspace backend")
-	}
-	if current.Executor != "native" {
-		return errors.New("Workspace selection requires the native executor")
-	}
-	current.WorkspaceBackend = backend
-	return saveConfig(current)
+	return updateStoppedConfig(config, "selecting the workspace backend", func(current *Config) error {
+		if current.Executor != "native" {
+			return errors.New("Workspace selection requires the native executor")
+		}
+		current.WorkspaceBackend = backend
+		return nil
+	})
 }
 
 // SaveToolRoots changes explicit local grants while retaining enrollment and
 // journal identity. A running Runner must be stopped before changing authority.
 func SaveToolRoots(config Config, roots []string) error {
-	lock, err := execution.AcquireLock(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if lock != nil {
-		defer lock.Close()
-	}
-	current, err := LoadConfig(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if current.RunnerID != config.RunnerID || current.StorageID != config.StorageID || current.RegistrationID != config.RegistrationID {
-		return errors.New("Runner identity changed while updating tool grants")
-	}
-	current.ToolRoots, err = nativeexecutor.ResolveToolRoots(current.DataDir, roots)
-	if err != nil {
-		return err
-	}
-	return saveConfig(current)
+	return updateStoppedConfig(config, "updating tool grants", func(current *Config) error {
+		resolved, err := nativeexecutor.ResolveToolRoots(current.DataDir, roots)
+		if err != nil {
+			return err
+		}
+		current.ToolRoots = resolved
+		return nil
+	})
 }
 
 // SaveSources replaces only an explicitly selected source map while execution
@@ -384,26 +384,14 @@ func SaveSources(config Config, sources map[string]string) error {
 	if err := validateSources(sources); err != nil {
 		return err
 	}
-	lock, err := execution.AcquireLock(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if lock != nil {
-		defer lock.Close()
-	}
-	current, err := LoadConfig(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if current.RunnerID != config.RunnerID || current.StorageID != config.StorageID || current.RegistrationID != config.RegistrationID {
-		return errors.New("Runner identity changed while updating source aliases")
-	}
-	canonical, err := ResolveSources(current.DataDir, sources)
-	if err != nil {
-		return err
-	}
-	current.Sources = canonical
-	return saveConfig(current)
+	return updateStoppedConfig(config, "updating source aliases", func(current *Config) error {
+		resolved, err := ResolveSources(current.DataDir, sources)
+		if err != nil {
+			return err
+		}
+		current.Sources = resolved
+		return nil
+	})
 }
 
 // ResolveSources validates an explicit replacement before setup writes any

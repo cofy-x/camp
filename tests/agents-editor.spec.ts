@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import type { Agent } from '../apps/dashboard/src/features/workspace/api';
-import { createRoom, mutate, openApp, signIn, workspace } from './team-helpers';
+import {
+  createRoom,
+  mutate,
+  openApp,
+  openRoomMore,
+  signIn,
+  workspace,
+} from './team-helpers';
 
 async function createAgent(page: Page, name: string) {
   const stamp = randomUUID().slice(0, 8);
@@ -189,3 +196,106 @@ test('a short Agent editor scrolls its fields above the save footer', async ({
   await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(editor).toHaveCount(0);
 });
+
+for (const [view, catalog] of [
+  ['application', 'agents'],
+  ['room', 'agents'],
+  ['room', 'rooms'],
+] as const)
+  test(`the ${view} Agent editor retains unsaved instructions while the ${catalog} catalog is revoked`, async ({
+    page,
+  }, info) => {
+    await signIn(page);
+    const room = await createRoom(
+      page,
+      `Denied agents ${randomUUID().slice(0, 8)}`,
+    );
+    const agent = await createAgent(page, 'Selected Agent');
+    let win = workspace(page);
+    if (view === 'room') {
+      await openRoomMore(page, 'Agents…');
+      const row = win.getByRole('listitem').filter({ hasText: agent.name });
+      await row.getByRole('button', { name: 'Edit', exact: true }).click();
+    } else {
+      await openApp(page, 'Agents');
+      win = page.locator('[data-window-id="agents:main"]');
+      await expect(win.locator('.panel-heading')).toBeVisible();
+      const chooser = win.getByLabel('Agent', { exact: true });
+      if (await chooser.isVisible()) await chooser.selectOption(agent.id);
+      else
+        await win
+          .getByRole('navigation', { name: 'Agents', exact: true })
+          .getByRole('button', { name: new RegExp(agent.name) })
+          .click();
+      await win
+        .getByRole('button', { name: 'Edit Agent…', exact: true })
+        .click();
+    }
+    const instructions = win.getByRole('textbox', {
+      name: 'Responsibilities',
+      exact: true,
+    });
+    await expect(instructions).toHaveValue('Review the requested file.');
+    const draft = 'An unsubmitted change to the Agent responsibilities.';
+    await instructions.fill(draft);
+    if (catalog === 'rooms') {
+      const access = win.getByRole('combobox', { name: 'File access' });
+      await access.scrollIntoViewIfNeeded();
+      await access.click();
+      await expect(page.getByRole('listbox')).toBeVisible();
+    }
+    const routePattern = `**/api/${catalog}`;
+    const error = `The ${catalog} catalog is unavailable.`;
+    await page.route(routePattern, (route) =>
+      route.fulfill({
+        status: 403,
+        json: { error },
+      }),
+    );
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange')),
+    );
+    const alert = win.getByRole('alert').filter({ hasText: error });
+    await expect(alert).toBeVisible();
+    await win.screenshot({ path: info.outputPath('denied-agent-editor.png') });
+    await expect(instructions).toHaveCount(0);
+    if (view === 'application')
+      await expect(win.locator('.p9-window-title')).toHaveText('Agents');
+    if (catalog === 'rooms') {
+      await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expect(win.locator('.workspace-agent-editor')).toHaveCount(0);
+      await expect(win.locator('.p9-window-title')).toHaveText('Workspace');
+      await win
+        .getByRole('button', { name: 'Close Workspace', exact: true })
+        .click();
+      await expect(alert).toBeVisible();
+    }
+    await page.unroute(routePattern);
+    await alert.getByRole('button', { name: /Retry/ }).click();
+    await expect(instructions).toHaveValue(draft);
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    if (catalog === 'rooms') {
+      await page.route(routePattern, async (route) => {
+        const response = await route.fetch();
+        const result = await response.json();
+        await route.fulfill({
+          response,
+          json: {
+            rooms: result.rooms.filter(
+              (entry: { id: string }) => entry.id !== room.id,
+            ),
+          },
+        });
+      });
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event('visibilitychange')),
+      );
+      await expect(instructions).toHaveCount(0);
+      await expect(win.locator('.p9-window-title')).not.toContainText(
+        room.name,
+      );
+      await expect(
+        win.getByRole('form', { name: 'Room composer', exact: true }),
+      ).toBeVisible();
+    }
+  });

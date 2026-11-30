@@ -1937,7 +1937,7 @@ test('cancelling an unconfirmed operation preserves its draft and fences a late 
   expect(errors.errors).toEqual([]);
 });
 
-test('credential edits retain their policy baseline until the newer policy is reviewed', async ({
+test('credential edits retain their policy baseline across Room catalog denial until the newer policy is reviewed', async ({
   page,
   browserName,
 }) => {
@@ -1988,10 +1988,32 @@ test('credential edits retain their policy baseline until the newer policy is re
     .getByText('Comment credential · Not configured', { exact: true })
     .click();
   const token = 'camp-synthetic-reviewed-comment-token-only';
+  let submittedRevision = 0;
+  await page.route(
+    `**/api/github-sources/${source.id}/comment-credential`,
+    (route) => {
+      submittedRevision = (
+        route.request().postDataJSON() as { revision: number }
+      ).revision;
+      return route.fallback();
+    },
+  );
   await panel(page).getByLabel('GitHub account ID', { exact: true }).fill('7');
   await panel(page)
     .getByLabel('GitHub comment token', { exact: true })
     .fill(token);
+  const denied = 'The Room catalog is unavailable.';
+  await page.route('**/api/rooms', (route) =>
+    route.fulfill({ status: 403, json: { error: denied } }),
+  );
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event('visibilitychange')),
+  );
+  const alert = workspace(page).getByRole('alert').filter({ hasText: denied });
+  await expect(alert).toBeVisible();
+  await expect(workspace(page).locator('.automation-credential')).toHaveCount(
+    0,
+  );
   expect(
     (
       await mutate(
@@ -2007,6 +2029,11 @@ test('credential edits retain their policy baseline until the newer policy is re
       )
     ).ok(),
   ).toBe(true);
+  await page.unroute('**/api/rooms');
+  await alert.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(
+    panel(page).getByLabel('GitHub account ID', { exact: true }),
+  ).toHaveValue('7');
   await panel(page).getByRole('button', { name: 'Refresh Policies' }).click();
   await expect(
     panel(page).getByText(
@@ -2019,16 +2046,6 @@ test('credential edits retain their policy baseline until the newer policy is re
   await expect(
     panel(page).getByRole('button', { name: 'Save Comment Credential' }),
   ).toBeDisabled();
-  let submittedRevision = 0;
-  await page.route(
-    `**/api/github-sources/${source.id}/comment-credential`,
-    (route) => {
-      submittedRevision = (
-        route.request().postDataJSON() as { revision: number }
-      ).revision;
-      return route.fallback();
-    },
-  );
   await panel(page).getByRole('button', { name: 'Use Current Policy' }).click();
   expect(submittedRevision).toBe(0);
   await panel(page)
@@ -2039,4 +2056,51 @@ test('credential edits retain their policy baseline until the newer policy is re
   ).toHaveValue('');
   expect(submittedRevision).toBe(2);
   expect(errors.errors).toEqual([]);
+});
+
+test('refreshing Room Activity hides a frozen page when access to the latest events is denied', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const room = await createRoom(
+    page,
+    `Denied events ${randomUUID().slice(0, 8)}`,
+  );
+  const message = 'The accepted discussion event.';
+  await post(page, room.name, message);
+  await openActivity(page);
+  const events = panel(page).getByRole('region', { name: 'Automation events' });
+  const row = events.getByText(message, { exact: true });
+  await expect(row).toBeVisible();
+  const path = `**/api/rooms/${room.id}/automation-events?*`;
+  const latest = (url: URL) => !url.searchParams.has('through');
+  const seen: string[] = [];
+  let denied = true;
+  await page.route(path, (route) => {
+    const url = new URL(route.request().url());
+    seen.push(url.search);
+    if (denied && latest(url))
+      return route.fulfill({
+        status: 403,
+        json: { error: 'Activity is unavailable to this account.' },
+      });
+    return route.continue();
+  });
+  await events
+    .getByRole('button', { name: 'Refresh Events', exact: true })
+    .click();
+  const alert = events.getByRole('alert');
+  await expect(alert).toContainText('Activity is unavailable to this account.');
+  await events.screenshot({
+    path: info.outputPath('denied-activity-head.png'),
+  });
+  await expect(row).toHaveCount(0);
+  denied = false;
+  seen.length = 0;
+  await alert
+    .getByRole('button', { name: 'Retry Events', exact: true })
+    .click();
+  await expect(row).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  expect(latest(new URL(seen[0], page.url()))).toBe(true);
 });

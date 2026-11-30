@@ -50,10 +50,6 @@ export interface CopyFileInput {
   sourcePath: string;
 }
 
-const json = (method: string, body: unknown) => ({
-  method,
-  body: JSON.stringify(body),
-});
 export const libraryApi = {
   archiveURL: (resourceId: string, commit: string) =>
     `/api/resources/${encodeURIComponent(resourceId)}/archive?commit=${encodeURIComponent(commit)}`,
@@ -70,7 +66,7 @@ export const libraryApi = {
   ) =>
     request<{ resource: Resource; publication: Publication }>(
       `/resources/${encodeURIComponent(resourceId)}/files`,
-      json('PUT', value),
+      { method: 'PUT', json: value },
     ),
   restore: (
     resourceId: string,
@@ -78,12 +74,12 @@ export const libraryApi = {
   ) =>
     request<{ resource: Resource; publication: Publication }>(
       `/resources/${encodeURIComponent(resourceId)}/restore`,
-      json('POST', value),
+      { method: 'POST', json: value },
     ),
   copy: (resourceId: string, value: CopyFileInput & { requestId: string }) =>
     request<{ resource: Resource; publication: Publication }>(
       `/resources/${encodeURIComponent(resourceId)}/copy-file`,
-      json('POST', value),
+      { method: 'POST', json: value },
     ),
   publicationReceipt: (resourceId: string, requestId: string) =>
     request<{ publication: Publication }>(

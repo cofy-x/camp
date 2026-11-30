@@ -57,7 +57,10 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	helperExecutable = filepath.Join(helperDirectory, "helper.test")
-	if err = os.WriteFile(helperExecutable, data, 0755); err != nil {
+	if err = os.WriteFile(helperExecutable, data, 0600); err != nil {
+		panic(err)
+	}
+	if err = os.Chmod(helperExecutable, 0755); err != nil {
 		panic(err)
 	}
 	code := m.Run()

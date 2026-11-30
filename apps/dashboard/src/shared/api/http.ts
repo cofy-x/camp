@@ -8,21 +8,28 @@ export class APIError extends Error {
   }
 }
 
+type RequestOptions = Omit<RequestInit, 'body'> &
+  ({ json?: object; body?: never } | { body: FormData; json?: never });
+
 export async function request<T>(
   path: string,
-  init: RequestInit = {},
+  { json, ...init }: RequestOptions = {},
 ): Promise<T> {
+  const options: RequestInit = init;
+  if (json !== undefined) {
+    const body = JSON.stringify(json);
+    const headers = new Headers(init.headers);
+    if (!headers.has('Content-Type'))
+      headers.set('Content-Type', 'application/json');
+    options.headers = headers;
+    options.body = body;
+    // Browsers cap the shared keepalive request budget at 64 KiB.
+    if (options.keepalive && new TextEncoder().encode(body).byteLength > 60_000)
+      options.keepalive = false;
+  }
   let response: Response;
   try {
-    response = await fetch(`/api${path}`, {
-      ...init,
-      headers: {
-        ...(init.body && !(init.body instanceof FormData)
-          ? { 'Content-Type': 'application/json' }
-          : {}),
-        ...init.headers,
-      },
-    });
+    response = await fetch(`/api${path}`, options);
   } catch (error) {
     if (
       init.signal?.aborted ||

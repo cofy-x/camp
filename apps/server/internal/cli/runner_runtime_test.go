@@ -191,9 +191,22 @@ func TestManagedRuntimeInstallsOnceAndKeepsIdentity(t *testing.T) {
 	if got, _ := os.ReadFile(identity); string(got) != "existing-private-identity" {
 		t.Fatal("Installation replaced saved identity")
 	}
+	// The archive stores 0755. Compare with a local creation under the same
+	// umask without changing the process-wide permissions of concurrent tests.
+	reference := filepath.Join(directory, "executable-mode")
+	if err := os.WriteFile(reference, nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+	expected, err := os.Stat(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
 	info, err := os.Stat(filepath.Join(pin.cache(directory), "bin/node"))
-	if err != nil || info.Mode().Perm() != 0755 {
-		t.Fatal("Executable mode was lost", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := info.Mode().Perm(), expected.Mode().Perm(); got != want || got&0100 == 0 {
+		t.Fatalf("installed executable mode = %04o, want %04o with owner execute permission", got, want)
 	}
 	if _, err := os.Stat(filepath.Join(pin.cache(directory), "bin/node-link")); err != nil {
 		t.Fatal("Relative runtime link was lost", err)

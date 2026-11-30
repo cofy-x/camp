@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
-import { APIError } from './api/http';
+import { APIError } from '../shared/api/http';
 import {
   clearSessionReceipt,
   readSessionReceipt,
   receiptKey,
   writeSessionReceipt,
-} from './sessionReceipt';
-import { useAccount } from '../team/AuthContext';
-import { useTeam } from '../team/TeamContext';
+} from '../shared/sessionReceipt';
+import { useAccount } from './AuthContext';
+import { useTeam } from './TeamContext';
 
 export interface RecordedOperationService<T> {
   receipt: (id: string) => Promise<T>;
