@@ -733,6 +733,11 @@ test('policy controls retain Off intent, first participant and folded allowance 
     expect(created.ok()).toBe(true);
     agents.push((await created.json()).agent);
   }
+  // Both API writes invalidate the Room header. Open its menu once the
+  // browser has observed the participants used by this policy.
+  const members = workspace(page).getByLabel('Room members');
+  for (const agent of agents)
+    await expect(members.getByText(agent.name, { exact: true })).toBeVisible();
   const writes: Record<string, unknown>[] = [];
   await page.route(
     `**/api/rooms/${room.id}/automation-policies/room`,
