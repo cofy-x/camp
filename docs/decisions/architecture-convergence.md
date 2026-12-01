@@ -306,7 +306,7 @@ Managed preflight and the final self-test previously accepted stale configuratio
 
 ### Concurrent browser builds
 
-Two builds in the same checkout could both compile the second build's dashboard bytes. Browser qualification now uses a fresh private Go module and asset destination per invocation. It copies the checked-in and untracked working Go inputs from the same source boundary used by the Server image, preserves source deletions and excludes ignored configuration. Vite reads the installed frontend from the checkout. Normal production builds still stage assets for direct Go and cross-platform packaging. A gated two-compiler fixture verified distinct embedded bytes, including a working-tree edit. Simultaneous production Chromium and Firefox runs, a normal build, a direct production-tagged Go build and the embedded Server smoke passed.
+Two builds in the same checkout could both compile the second build's dashboard bytes. Browser qualification now uses a fresh private Go module and asset destination per invocation. It copies the checked-in and untracked working Go inputs from the same source boundary used by the Server image, preserves source deletions and excludes ignored configuration. Vite reads the installed frontend from the checkout. Normal production builds still stage assets for direct Go and cross-platform packaging. A gated two-compiler fixture verified distinct embedded bytes, including a working-tree edit. Simultaneous production Chromium and Firefox runs, a normal build, a direct production-tagged Go build and the embedded Server smoke passed. The [local browser commands](../../CONTRIBUTING.md#checks) give concurrent processes separate result paths and console reporters.
 
 ### Registration basis for setup
 
