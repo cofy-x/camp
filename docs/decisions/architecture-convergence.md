@@ -284,6 +284,10 @@ Work creation, Work actions and Room memory use the same evidence chooser. Autom
 
 The Work and memory context panels now read each frozen page by evaluation, kind and offset. The parent supplies its initial projection only on the first offset while access permits it. The earlier view reused that projection after a denied read and while loading later pages. Baseline Chromium retained the goal and its Work navigation control after denial. The corrected case covered both kinds, transient errors, denials and authorized retries on Chromium, Firefox, WebKit, touch and short-window Chromium. Eleven related Chromium scenarios passed.
 
+### Runner startup and stopped configuration changes
+
+Foreground and service startup now open the registration under the journal directory lock before loading settings, resolving the bundle or opening logs. The same descriptor remains owned while the daemon drains its workers and closes the journal. Acquiring it only after reading settings let startup use an older source or tool grant. A contender presented with a partially prepared synthetic record previously returned a JSON parse error while setup held the lock. It now reports contention. Linux CLI, daemon and remote execution race tests covered startup, receipt recovery and reconnect.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

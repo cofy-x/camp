@@ -188,7 +188,16 @@ func (h *remoteHarness) start(t *testing.T, config daemon.Config) *remoteTestDae
 	ctx, cancel := context.WithCancel(h.ctx)
 	d := &remoteTestDaemon{config: config, cancel: cancel, done: make(chan error, 1)}
 	h.runners = append(h.runners, d)
-	go func() { d.done <- daemon.Run(ctx, config, io.Discard) }()
+	runner, err := daemon.OpenRegistration(config.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner.Config.Native = config.Native
+	go func() {
+		err := runner.Run(ctx, io.Discard)
+		runner.Close()
+		d.done <- err
+	}()
 	var registered storage.Runner
 	remoteEventually(t, 90*time.Second, "runner did not establish a fresh connection", func() bool {
 		select {

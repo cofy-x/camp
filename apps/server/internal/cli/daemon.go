@@ -209,10 +209,12 @@ On Mac use service enable-login / disable-login to choose login startup.
 		return runRunnerStatus(ctx, directory, output, jsonOutput)
 	}
 	if action == "run" {
-		config, err := daemon.LoadConfig(directory)
+		runner, err := daemon.OpenRegistration(directory)
 		if err != nil {
 			return err
 		}
+		defer runner.Close()
+		config := &runner.Config
 		bundle = runnerBundleDirectory()
 		if bundle == "" {
 			bundle = config.BundleDir
@@ -222,7 +224,7 @@ On Mac use service enable-login / disable-login to choose login startup.
 			if err != nil {
 				return err
 			}
-			bundle = pin.cache(directory)
+			bundle = pin.cache(config.DataDir)
 			if _, err := verifyPinnedRuntime(bundle, pin); err != nil {
 				config.NativeUnavailable = "The fixed runtime is missing or failed verification. Stop this Runner and repeat setup with the same data directory: " + err.Error()
 			} else {
@@ -233,37 +235,28 @@ On Mac use service enable-login / disable-login to choose login startup.
 				config.NativeUnavailable = err.Error()
 			}
 		}
-		flags.Visit(func(f *flag.Flag) {
-			if f.Name == "docker-socket" {
-				config.DockerSocket = docker
-			}
-		})
-		if config.DockerSocket == "" {
+		if explicitDocker || config.DockerSocket == "" {
 			config.DockerSocket = docker
 		}
 		config.Native = runnerNative(bundle, config.DockerSocket)
 		if serviceLogs {
-			canonical, err := filepath.EvalSymlinks(directory)
-			if err != nil {
-				return err
-			}
-			logs, err := servicelog.Open(filepath.Join(canonical, "logs"), "runner.log")
+			logs, err := servicelog.Open(filepath.Join(config.DataDir, "logs"), "runner.log")
 			if err != nil {
 				return err
 			}
 			defer logs.Close()
-			failures, err := servicelog.Open(filepath.Join(canonical, "logs"), "runner-error.log")
+			failures, err := servicelog.Open(filepath.Join(config.DataDir, "logs"), "runner-error.log")
 			if err != nil {
 				return err
 			}
 			defer failures.Close()
-			err = daemon.Run(ctx, config, logs)
+			err = runner.Run(ctx, logs)
 			if err != nil {
 				_, _ = fmt.Fprintf(failures, "Runner stopped: %v\n", err)
 			}
 			return err
 		}
-		return daemon.Run(ctx, config, output)
+		return runner.Run(ctx, output)
 	}
 	previous, loadErr := daemon.LoadConfig(directory)
 	if loadErr != nil && !errors.Is(loadErr, os.ErrNotExist) {

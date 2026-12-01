@@ -66,8 +66,17 @@ func TestUnavailablePinnedRuntimeConnectsWithoutOpeningNativeCode(t *testing.T) 
 	config.Native = nativeexecutor.Config{NodePath: binary, RuntimeDir: config.DataDir, LayerFSRuntimeDir: config.DataDir, SandboxHelper: binary}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	if err := saveConfig(config); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := OpenRegistration(config.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runner.Close()
+	runner.Config.Native, runner.Config.NativeUnavailable = config.Native, config.NativeUnavailable
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, config, io.Discard) }()
+	go func() { done <- runner.Run(ctx, io.Discard) }()
 	select {
 	case message := <-hello:
 		if message.Hello == nil || message.Hello.Capabilities.Ready || !strings.Contains(message.Hello.Capabilities.Reason, "integrity") {

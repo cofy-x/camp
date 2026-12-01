@@ -54,7 +54,15 @@ func TestInvalidRunnerCapabilitiesFailBeforeEnrollmentPersistenceOrNetwork(t *te
 				t.Fatal("invalid capabilities persisted a pending credential", err)
 			}
 			config.RunnerID, config.Credential, config.StorageID = "runner", "credential", "storage"
-			if err := Run(context.Background(), config, io.Discard); err == nil {
+			if err := saveConfig(config); err != nil {
+				t.Fatal(err)
+			}
+			runner, err := OpenRegistration(config.DataDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer runner.Close()
+			if err := runner.Run(context.Background(), io.Discard); err == nil {
 				t.Fatal("invalid persisted capabilities entered the reconnect loop")
 			}
 			if calls.Load() != 0 {

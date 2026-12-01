@@ -162,8 +162,13 @@ func TestDaemonTLSReconnectDedupAndLostCompletionResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	runner, err := OpenRegistration(config.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runner.Close()
 	runDone := make(chan error, 1)
-	go func() { runDone <- Run(ctx, config, io.Discard) }()
+	go func() { runDone <- runner.Run(ctx, io.Discard) }()
 	select {
 	case <-done:
 	case <-ctx.Done():
