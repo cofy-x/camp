@@ -1,10 +1,63 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import ts from 'typescript';
+import platinum from '../packages/platinum/package.json' with { type: 'json' };
 import { frontendDependencies } from './frontend-dependencies.mjs';
 
 const graph = frontendDependencies();
 const runtimeOwners = frontendDependencies({ owners: true, runtime: true });
 const dashboard = 'apps/dashboard/src/';
+
+function privatePlatinumImports() {
+  const entries = new Set(
+    Object.keys(platinum.exports).map((key) => platinum.name + key.slice(1)),
+  );
+  const violations = [];
+  frontendDependencies({
+    onImport(from, specifier, target) {
+      if (!from.startsWith(dashboard)) return;
+      const [path] = specifier.split(/[?#]/);
+      const inPackage =
+        path === platinum.name || path.startsWith(platinum.name + '/');
+      if (
+        (inPackage || target?.startsWith('packages/platinum/')) &&
+        !entries.has(path)
+      )
+        violations.push(`${from} -> ${specifier}`);
+    },
+  });
+  return violations;
+}
+
+test('Dashboard imports Platinum through its declared package exports', () => {
+  assert.deepEqual(privatePlatinumImports(), []);
+});
+
+test('the Platinum boundary reports direct files and private package subpaths', (t) => {
+  const file = dashboard + 'main.tsx';
+  const privateImports = [
+    '../../../packages/platinum/src/controls',
+    '../../../packages/platinum/src/index',
+    '../../../packages/platinum/src/typography.css?inline',
+    '@cofy-x/camp-platinum/src/types',
+  ];
+  const source = [
+    "import type { AppDefinition as App } from '@cofy-x/camp-platinum';",
+    "import '@cofy-x/camp-platinum/styles.css';",
+    `export { Button } from '${privateImports[0]}';`,
+    `import('${privateImports[1]}');`,
+    `import '${privateImports[2]}';`,
+    `import type { AppDefinition } from '${privateImports[3]}';`,
+  ].join('\n');
+  const readFile = ts.sys.readFile;
+  t.mock.method(ts.sys, 'readFile', (path, encoding) =>
+    path.endsWith('/' + file) ? source : readFile(path, encoding),
+  );
+  assert.deepEqual(
+    privatePlatinumImports().sort(),
+    privateImports.map((specifier) => `${file} -> ${specifier}`).sort(),
+  );
+});
 
 test('the runtime owner map preserves lazy views and excludes type-only edges', () => {
   const source = frontendDependencies({ owners: true });

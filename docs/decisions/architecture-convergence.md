@@ -372,6 +372,10 @@ A clean checkout at daa36cc ran 1,292 browser cases. Four failed, one per projec
 
 A shipped preparation sequence could retain the project digest and path before it saved the Runner command. A restart could replace those original archive bytes even when activation subsequently rejected the rebuilt digest. Recovery now verifies the current operation directory, keeps existing matching bytes, rejects a conflict without replacing either version, and recreates a missing file only after a matching digest. A stopped restore to a new directory retains the old receipt as data and serves only the verified local archive. The storage command and input mutations used by old test setups were retired. New work and tests activate through the same transactional owner. Three red archive cases and two relocated restores passed after the change, including authenticated HTTP access with the old root absent or altered. All affected ordinary Go suites, targeted recovery races and the Work gate passed.
 
+### Enforcing Platinum package entry points
+
+The owner graph already required Platinum to be independent of applications. A direct Dashboard import of the private controls module nevertheless passed all four previous graph tests while bypassing the package interface. The existing dependency traversal now checks Dashboard specifiers against Platinum's declared exports, including imports erased by TypeScript and stylesheet side effects outside its module graph. The original probe now reports the importing file and the private path. Public component, type and stylesheet imports pass. The graph, bundle and two-target Go boundary tests, lint, formatting and documentation checks passed.
+
 ## Remaining work
 
 - Decide whether overlapping administrator edits to one model setting require a conflict response. Current field-level PATCH semantics and the decision boundary are documented under [concurrent model settings edits](../architecture.md#concurrent-model-settings-edits).

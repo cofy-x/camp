@@ -1,5 +1,5 @@
 // Production TypeScript source edges, including type imports, re-exports and literal lazy imports.
-import { relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -12,7 +12,11 @@ function owner(file) {
   return area === 'features' ? `features/${feature}` : area;
 }
 
-export function frontendDependencies({ runtime = false, owners = false } = {}) {
+export function frontendDependencies({
+  runtime = false,
+  owners = false,
+  onImport,
+} = {}) {
   const config = ts.readConfigFile(
     resolve(root, 'tsconfig.json'),
     ts.sys.readFile,
@@ -65,9 +69,18 @@ export function frontendDependencies({ runtime = false, owners = false } = {}) {
         ts.sys,
         cache,
       ).resolvedModule;
-      if (!target) continue;
-      const canonical = ts.sys.realpath(target.resolvedFileName);
-      if (!files.has(canonical)) continue;
+      const canonical = target && ts.sys.realpath(target.resolvedFileName);
+      if (onImport) {
+        // Vite accepts stylesheet and asset imports outside the TypeScript graph.
+        const [path] = fileName.split(/[?#]/);
+        const asset =
+          !canonical && (path.startsWith('.') || isAbsolute(path))
+            ? ts.sys.realpath(resolve(dirname(file), path))
+            : undefined;
+        const location = canonical ?? asset;
+        onImport(name(file), fileName, location && name(location));
+      }
+      if (!canonical || !files.has(canonical)) continue;
       const to = vertex(canonical);
       if (!owners || from !== to) imports.add(to);
     }
