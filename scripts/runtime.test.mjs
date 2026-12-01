@@ -84,6 +84,11 @@ test(
     await writeFile(
       join(dir, 'scripts/build.mjs'),
       `
+      import { mkdirSync, copyFileSync } from 'node:fs';
+      import { join } from 'node:path';
+      const dist = join(process.argv[3], 'dist');
+      mkdirSync(dist, { recursive: true });
+      copyFileSync('dist/camp', join(dist, 'camp'));
       console.log('build ready');
       process.stdin.once('data', () => process.exit(0));
     `,

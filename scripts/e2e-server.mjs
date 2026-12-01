@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { browserFixture } from './browser-fixture.ts';
 import { binary, command, dispose, root, scratch, waitFor } from './lib.mjs';
@@ -18,6 +18,7 @@ await new Promise((resolve, reject) =>
   probe.close((error) => (error ? reject(error) : resolve())),
 );
 const dir = await scratch();
+const buildDir = join(dir, 'build');
 const manifestPath = join(dir, 'session.json');
 const children = [];
 let stopping = false;
@@ -32,7 +33,11 @@ async function shutdown(code = 0) {
 process.on('SIGINT', () => void shutdown());
 process.on('SIGTERM', () => void shutdown());
 try {
-  await command(process.execPath, [join(root, 'scripts/build.mjs')]);
+  await command(process.execPath, [
+    join(root, 'scripts/build.mjs'),
+    '--browser-fixture',
+    buildDir,
+  ]);
   await writeFile(
     manifestPath,
     JSON.stringify({ dataDir: join(dir, 'data') }),
@@ -41,7 +46,7 @@ try {
     },
   );
   if (stopping) throw new Error('Browser test startup was cancelled.');
-  const child = spawn(binary, [], {
+  const child = spawn(join(buildDir, 'dist', basename(binary)), [], {
     cwd: dir,
     stdio: ['ignore', 'inherit', 'pipe'],
     env: {

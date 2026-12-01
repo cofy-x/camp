@@ -304,6 +304,10 @@ Two concurrent launchers could pass the same port preflight. When one later lost
 
 Managed preflight and the final self-test previously accepted stale configuration and could replace a newer readiness observation. The regressions reproduced this for a replacement registration and a changed set of tool grants. Setup now compares the complete persisted configuration under the registration lock, then retains that owner through runtime preparation, image staging, activation and publication of its receipts. The locked registration supplies both probe inputs and the identity written with the observation. Historical unbound records remain readable. The complete Linux CLI and daemon race suites, Go vet, formatting and documentation checks passed.
 
+### Concurrent browser builds
+
+Two builds in the same checkout could both compile the second build's dashboard bytes. Browser qualification now uses a fresh private Go module and asset destination per invocation. It copies the checked-in and untracked working Go inputs from the same source boundary used by the Server image, preserves source deletions and excludes ignored configuration. Vite reads the installed frontend from the checkout. Normal production builds still stage assets for direct Go and cross-platform packaging. A gated two-compiler fixture verified distinct embedded bytes, including a working-tree edit. Simultaneous production Chromium and Firefox runs, a normal build, a direct production-tagged Go build and the embedded Server smoke passed.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.
