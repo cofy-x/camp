@@ -157,6 +157,20 @@ describe('import response ordering', () => {
       expect(importPending(final)).toBe(false);
     }
   });
+  it('retains the latest import across variable precision server timestamps', () => {
+    const earlier = {
+      ...sourceImport,
+      updatedAt: '2026-10-28T10:00:00.1234567Z',
+    };
+    const later = {
+      ...sourceImport,
+      status: 'uploading' as const,
+      updatedAt: '2026-10-28T10:00:00.123456789Z',
+    };
+    expect(mergeImportStatus(earlier, later)).toBe(later);
+    expect(mergeImportStatus(later, earlier)).toBe(later);
+  });
+
   it('keeps newer progress while allowing a different explicitly requested import', () => {
     const upload = {
       ...sourceImport,

@@ -1,3 +1,4 @@
+import { compareServerTimestamps } from '../../shared/api/timestamp';
 import type { Runner, SourceImport } from './api';
 
 export function runnerSetupCommand(origin: string, name: string) {
@@ -88,7 +89,10 @@ export function mergeImportStatus(
   incoming: SourceImport,
 ) {
   if (current?.id === incoming.id && !importPending(current)) return current;
-  if (current?.id === incoming.id && current.updatedAt > incoming.updatedAt)
+  if (
+    current?.id === incoming.id &&
+    compareServerTimestamps(current.updatedAt, incoming.updatedAt) > 0
+  )
     return current;
   return incoming;
 }

@@ -343,6 +343,31 @@ test('Files loading and local retry preserve summary and cached reply, and leavi
   }
 });
 
+test('Files accepts a complete detail newer than its summary by one nanosecond', async ({
+  page,
+}) => {
+  const value = await fixture(page, true);
+  const second = new Date(Date.now() + 60_000).toISOString().slice(0, 19);
+  await value.setRun({
+    status: 'succeeded',
+    updatedAt: `${second}.12345678Z`,
+    finishedAt: `${second}.12345678Z`,
+    resultCommit: 'c'.repeat(40),
+  });
+  await expect(
+    value.inspector.locator('.workspace-run-outcome strong'),
+  ).toHaveText('Completed');
+  value.handlers.full = (route) =>
+    route.fulfill({
+      json: { run: { ...value.run, updatedAt: `${second}.123456781Z` } },
+    });
+  await value.inspector.getByRole('tab', { name: /^Files/ }).click();
+  await expect(
+    value.inspector.locator('.workspace-file-change > summary'),
+  ).toHaveCount(25);
+  expect(value.reads.writes).toBe(0);
+});
+
 test('summary notifications reach terminal state while Activity is blocked and leaving Activity stops its reads', async ({
   page,
 }) => {

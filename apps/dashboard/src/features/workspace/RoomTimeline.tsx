@@ -1,3 +1,4 @@
+import { compareServerTimestamps } from '../../shared/api/timestamp';
 import {
   useCallback,
   useLayoutEffect,
@@ -333,7 +334,8 @@ export function RoomTimeline({
       if (
         !old ||
         (!isActiveRun(old) &&
-          (isActiveRun(run) || run.updatedAt > old.updatedAt))
+          (isActiveRun(run) ||
+            compareServerTimestamps(run.updatedAt, old.updatedAt) > 0))
       )
         threads.set(run.threadRootId, run);
     }

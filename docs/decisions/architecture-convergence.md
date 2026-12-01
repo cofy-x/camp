@@ -360,6 +360,10 @@ Startup previously decoded all active Runs before selecting pre-Runner work. An 
 
 Resource metadata reads, revision-checked changes and administrator imports lived under the Workspace client. Library now owns their types and requests in one leaf module. The Library document and configuration editors and Settings import the applicable operation directly. Workspace continues to subscribe to the Room resource collection with its existing invalidations. The runtime graph lost one edge (97 to 96), with the same six mutually reachable owners. Counting erased type imports adds one edge (106 to 107) while the source file graph remains acyclic. Forty browser cases passed across desktop Chromium, Firefox, WebKit, touch and short Chromium, including uncertain writes, frozen publication and rejected Server import. All 271 frontend units, five graph and bundle checks and the Server import policy checks passed.
 
+### Ordering live execution observations
+
+The Server emits UTC RFC3339Nano timestamps with variable fractional precision. The import merge previously discarded a newer uploading observation, and the Files tab showed none of 25 retained files when its complete response followed the summary by one nanosecond. Dashboard now compares the full instant for import responses, accepted Run summaries and details, and thread Run selection. Display formatting and elapsed-time checks keep their original precision. Both reproductions passed after migrating all four order comparisons. All 273 frontend tests and 50 inspector checks across the three desktop engines, touch and short Chromium passed, as did typechecking, lint, formatting and documentation checks.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

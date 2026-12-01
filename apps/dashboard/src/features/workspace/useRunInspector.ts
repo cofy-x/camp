@@ -1,3 +1,4 @@
+import { compareServerTimestamps } from '../../shared/api/timestamp';
 import { useEffect, useState } from 'react';
 import { isActiveRun } from './api';
 import { useRead, useReadPage } from '../../shared/reads/useRead';
@@ -9,7 +10,7 @@ function newerRun<T extends Pick<Run, 'status' | 'updatedAt'>>(
 ): T {
   if (
     current &&
-    (Date.parse(incoming.updatedAt) < Date.parse(current.updatedAt) ||
+    (compareServerTimestamps(incoming.updatedAt, current.updatedAt) < 0 ||
       (!isActiveRun(current) && isActiveRun(incoming)) ||
       (current.status === 'cancelling' &&
         isActiveRun(incoming) &&
@@ -78,7 +79,7 @@ export function useRunInspector(id: string) {
     run &&
     (active ||
       (!isActiveRun(details) &&
-        details.updatedAt >= run.updatedAt &&
+        compareServerTimestamps(details.updatedAt, run.updatedAt) >= 0 &&
         details.resultCommit === run.resultCommit &&
         details.published === run.published)),
   );
