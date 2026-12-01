@@ -172,10 +172,12 @@ func (h *remoteHarness) join(t *testing.T, name string, executor string, sources
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, err := daemon.Join(h.ctx, daemon.Config{DataDir: t.TempDir(), ServerURL: h.server.URL, Name: name, CAFile: h.ca, Executor: executor, Slots: 1, Sources: sources}, token)
+	r, err := daemon.BeginSetup(h.ctx, daemon.Config{DataDir: t.TempDir(), ServerURL: h.server.URL, Name: name, CAFile: h.ca, Executor: executor, Slots: 1, Sources: sources}, nil, token)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer r.Close()
+	config := r.Config
 	config.Native = native
 	return config
 }

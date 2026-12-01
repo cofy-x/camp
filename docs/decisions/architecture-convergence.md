@@ -308,6 +308,10 @@ Managed preflight and the final self-test previously accepted stale configuratio
 
 Two builds in the same checkout could both compile the second build's dashboard bytes. Browser qualification now uses a fresh private Go module and asset destination per invocation. It copies the checked-in and untracked working Go inputs from the same source boundary used by the Server image, preserves source deletions and excludes ignored configuration. Vite reads the installed frontend from the checkout. Normal production builds still stage assets for direct Go and cross-platform packaging. A gated two-compiler fixture verified distinct embedded bytes, including a working-tree edit. Simultaneous production Chromium and Firefox runs, a normal build, a direct production-tagged Go build and the embedded Server smoke passed.
 
+### Registration basis for setup
+
+The setup form derives defaults before taking ownership. If another stopped setup replaced a CA file while the earlier invocation checked its bundle, the earlier invocation could restore the stale trust setting. BeginSetup now verifies the presence and complete saved contents of the expected registration before changing credentials or contacting the Server. The same owner covers enrollment, explicit grant changes, installation and the final observation. Clearing grants canonicalizes empty collections to their saved representation so the next startup recognizes the resulting observation. Local regression cases exercised the CA race, new versus existing records and recovery with pending credentials. CLI and daemon race suites and affected vet passed.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

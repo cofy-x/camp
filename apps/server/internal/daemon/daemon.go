@@ -84,13 +84,9 @@ func (r *Registration) Run(ctx context.Context, output io.Writer) error {
 	}
 	cleanupConfirmed := true
 	if config.Executor == "native" {
+		config.Native = r.NativeConfig(config.Native)
 		config.Native.DataDir = config.DataDir
-		config.Native.Lock = r.lock
 		config.Native.CAFile = config.CAFile
-		config.Native.ToolRoots = append([]string(nil), config.ToolRoots...)
-		config.Native.WorkspaceBackend = config.WorkspaceBackend
-		config.Native.DockerBinary = config.DockerBinary
-		config.Native.RunnerID, config.Native.StorageID = config.RunnerID, config.StorageID
 		initCtx, stop := context.WithTimeout(ctx, 90*time.Second)
 		if config.NativeUnavailable != "" {
 			err = errors.New(config.NativeUnavailable)

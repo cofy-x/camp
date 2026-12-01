@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -43,14 +44,14 @@ func TestJoinLostResponseReusesRegistrationAndJoinedRestartNeedsNoNetwork(t *tes
 		t.Fatal(err)
 	}
 	config := Config{DataDir: directory, ServerURL: server.URL, Name: "Recovery", Executor: "fixture", Slots: 1, CAFile: ca}
-	if _, err := Join(context.Background(), config, "one-use-token"); err == nil {
+	if _, err := joinTestRunner(context.Background(), config, "one-use-token"); err == nil {
 		t.Fatal("a lost enrollment response was reported as complete")
 	}
 	pending, err := LoadConfig(directory)
 	if err != nil || pending.RunnerID != "" || pending.PendingToken == "" || pending.Credential == "" || pending.RegistrationID == "" {
 		t.Fatalf("pending identity not persisted: %v", err)
 	}
-	joined, err := Join(context.Background(), config, "")
+	joined, err := joinTestRunner(context.Background(), config, "")
 	if err != nil || joined.RunnerID != "registered-runner" || joined.PendingToken != "" {
 		t.Fatalf("registration recovery failed: %v", err)
 	}
@@ -61,7 +62,7 @@ func TestJoinLostResponseReusesRegistrationAndJoinedRestartNeedsNoNetwork(t *tes
 		t.Fatal("retry changed the previously committed enrollment identity")
 	}
 	server.Close()
-	replay, err := Join(context.Background(), config, "")
+	replay, err := joinTestRunner(context.Background(), config, "")
 	if err != nil || replay.RunnerID != joined.RunnerID || replay.Credential != joined.Credential {
 		t.Fatalf("an enrolled Runner attempted network registration again: %v", err)
 	}
@@ -95,14 +96,14 @@ func TestConcurrentJoinCannotReplacePendingCredential(t *testing.T) {
 	defer server.Close()
 	config := Config{DataDir: t.TempDir(), ServerURL: server.URL, Name: "Concurrent", Executor: "fixture", Slots: 1}
 	done := make(chan error, 1)
-	go func() { _, err := Join(ctx, config, "one-use-token"); done <- err }()
+	go func() { _, err := joinTestRunner(ctx, config, "one-use-token"); done <- err }()
 	var first p.Enrollment
 	select {
 	case first = <-entered:
 	case <-ctx.Done():
 		t.Fatal("first enrollment did not reach its persisted-request barrier")
 	}
-	_, secondErr := Join(ctx, config, "one-use-token")
+	_, secondErr := joinTestRunner(ctx, config, "one-use-token")
 	if secondErr == nil {
 		t.Error("a simultaneous enrollment acquired the same private directory")
 	}
@@ -138,7 +139,7 @@ func TestJoinCanCorrectCAWithoutReplacingPendingIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := Config{DataDir: directory, ServerURL: server.URL, Name: "Private CA", Executor: "fixture", Slots: 1, CAFile: wrong}
-	if _, err := Join(context.Background(), config, "single-code"); err == nil {
+	if _, err := joinTestRunner(context.Background(), config, "single-code"); err == nil {
 		t.Fatal("Wrong CA unexpectedly joined")
 	}
 	pending, err := LoadConfig(directory)
@@ -150,7 +151,7 @@ func TestJoinCanCorrectCAWithoutReplacingPendingIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.CAFile = correct
-	joined, err := Join(context.Background(), config, "")
+	joined, err := joinTestRunner(context.Background(), config, "")
 	if err != nil {
 		t.Fatal("Corrected CA could not recover registration", err)
 	}
@@ -166,8 +167,55 @@ func TestJoinCanCorrectCAWithoutReplacingPendingIdentity(t *testing.T) {
 	}
 	config.CAFile = ""
 	config.CAFileSet = true
-	cleared, err := Join(context.Background(), config, "")
+	cleared, err := joinTestRunner(context.Background(), config, "")
 	if err != nil || cleared.CAFile != "" || cleared.RunnerID != joined.RunnerID {
 		t.Fatal("Explicitly restoring system CA trust changed identity", err)
+	}
+}
+
+func joinTestRunner(ctx context.Context, config Config, token string) (Config, error) {
+	current, err := LoadConfig(config.DataDir)
+	var expected *Config
+	if err == nil {
+		expected = &current
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Config{}, err
+	}
+	r, err := BeginSetup(ctx, config, expected, token)
+	if err != nil {
+		return Config{}, err
+	}
+	return r.Config, r.Close()
+}
+
+func TestSetupRequiresSamePresenceBeforeEnrollment(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("stale setup contacted enrollment")
+		w.WriteHeader(http.StatusConflict)
+	}))
+	defer server.Close()
+	requested := Config{DataDir: t.TempDir(), ServerURL: server.URL, Executor: "fixture"}
+	saved := requested
+	saved.RunnerID, saved.StorageID, saved.RegistrationID = "late-runner", "late-storage", "late-registration"
+	if err := saveConfig(saved); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := BeginSetup(t.Context(), requested, nil, "new-code"); err == nil {
+		r.Close()
+		t.Fatal("Fresh registration accepted a directory that has since enrolled")
+	}
+	current, err := LoadConfig(saved.DataDir)
+	if err != nil || !reflect.DeepEqual(current, saved) {
+		t.Fatal("Existing registration changed", err)
+	}
+	if err := os.Remove(filepath.Join(saved.DataDir, "daemon.json")); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := BeginSetup(t.Context(), requested, &saved, "new-code"); err == nil {
+		r.Close()
+		t.Fatal("Repeated setup enrolled after the selected registration disappeared")
+	}
+	if _, err := LoadConfig(saved.DataDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("Delayed setup recreated the registration", err)
 	}
 }

@@ -343,9 +343,11 @@ func TestSetupUsesCorrectedDockerSocketBeforePreflight(t *testing.T) {
 	directory := t.TempDir()
 	// This is an already registered Runner repairing host settings. New setup
 	// is covered separately and must fail before creating any identity.
-	if _, err := daemon.Join(context.Background(), daemon.Config{DataDir: directory, ServerURL: server.URL, Name: "Preflight", Executor: "native", Slots: 1, RuntimeSource: "server"}, "private-code"); err != nil {
+	r, err := daemon.BeginSetup(context.Background(), daemon.Config{DataDir: directory, ServerURL: server.URL, Name: "Preflight", Executor: "native", Slots: 1, RuntimeSource: "server"}, nil, "private-code")
+	if err != nil {
 		t.Fatal(err)
 	}
+	r.Close()
 	var original daemon.Config
 	for index, name := range []string{"wrong.sock", "corrected-but-unavailable.sock", "still-unavailable.sock"} {
 		socket := filepath.Join(directory, name)

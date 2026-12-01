@@ -9,7 +9,7 @@ import (
 
 func TestInstallationSettingsRequireSameStoppedRegistration(t *testing.T) {
 	saved := Config{
-		DataDir: t.TempDir(), RunnerID: "runner", StorageID: "storage", RegistrationID: "registration",
+		DataDir: t.TempDir(), ServerURL: "https://camp.example", RunnerID: "runner", StorageID: "storage", RegistrationID: "registration",
 		BundleDir: "/old", DockerSocket: "/old.sock", RuntimeSource: "github", Slots: 2,
 		Sources: map[string]string{"project": "/current"},
 	}
@@ -32,7 +32,7 @@ func TestInstallationSettingsRequireSameStoppedRegistration(t *testing.T) {
 			case "registration":
 				stale.RegistrationID = "earlier"
 			}
-			if r, err := OpenSetupRegistration(stale); err == nil {
+			if r, err := BeginSetup(t.Context(), saved, &stale, ""); err == nil {
 				r.Close()
 				t.Fatal("accepted an installation change for a different registration")
 			}
@@ -42,7 +42,7 @@ func TestInstallationSettingsRequireSameStoppedRegistration(t *testing.T) {
 			}
 		})
 	}
-	owner, err := OpenSetupRegistration(saved)
+	owner, err := BeginSetup(t.Context(), saved, &saved, "")
 	if err != nil {
 		t.Fatal(err)
 	}

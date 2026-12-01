@@ -423,31 +423,31 @@ On Mac use service enable-login / disable-login to choose login startup.
 			return errors.New("The connection code is too large")
 		}
 	}
-	config, err := daemon.Join(ctx, daemon.Config{DataDir: directory, ServerURL: strings.TrimRight(server, "/"), Name: name, CAFile: caFile, CAFileSet: explicitCA, Executor: executor, Slots: slots, Sources: sources, ToolRoots: toolRoots, BundleDir: bundle, DockerSocket: docker, RuntimeSource: runtimeSource}, string(data))
-	if err != nil {
-		return err
+	var expected *daemon.Config
+	if loadErr == nil {
+		expected = &previous
 	}
-	if replaceSources || clearSources {
-		if err := config.SaveSources(sources); err != nil {
-			return err
-		}
-	}
-	if updateToolRoots {
-		if err := config.SaveToolRoots(toolRoots); err != nil {
-			return err
-		}
-	}
-	if explicitWorkspace {
-		if err := config.SaveWorkspaceBackend(workspaceBackend); err != nil {
-			return err
-		}
-	}
-	fmt.Fprintln(output, "Connected account:", config.Name, "— registration saved.")
-	registration, err := daemon.OpenSetupRegistration(config)
+	registration, err := daemon.BeginSetup(ctx, daemon.Config{DataDir: directory, ServerURL: strings.TrimRight(server, "/"), Name: name, CAFile: caFile, CAFileSet: explicitCA, Executor: executor, Slots: slots, Sources: sources, ToolRoots: toolRoots, BundleDir: bundle, DockerSocket: docker, RuntimeSource: runtimeSource}, expected, string(data))
 	if err != nil {
 		return err
 	}
 	defer registration.Close()
+	if replaceSources || clearSources {
+		if err := registration.SaveSources(sources); err != nil {
+			return err
+		}
+	}
+	if updateToolRoots {
+		if err := registration.SaveToolRoots(toolRoots); err != nil {
+			return err
+		}
+	}
+	if explicitWorkspace {
+		if err := registration.SaveWorkspaceBackend(workspaceBackend); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(output, "Connected account:", registration.Config.Name, "— registration saved.")
 	if err := registration.SaveRuntimeSettings(docker, dockerBinary, runtimeSource); err != nil {
 		return err
 	}
@@ -524,17 +524,13 @@ func runnerNative(bundle, docker string) nativeexecutor.Config {
 // overwrite a running daemon's readiness or clean any of its native state.
 func saveRunnerReadiness(ctx context.Context, registration *daemon.Registration, installationErr error) (p.ReadinessReport, error) {
 	saved := registration.Config
-	config := runnerNative(saved.BundleDir, saved.DockerSocket)
-	config.ToolRoots = saved.ToolRoots
-	config.WorkspaceBackend, config.WorkerDataRoot = saved.WorkspaceBackend, saved.DataDir
-	config.DockerBinary = saved.DockerBinary
-	config.RunnerID, config.StorageID = saved.RunnerID, saved.StorageID
+	config := registration.NativeConfig(runnerNative(saved.BundleDir, saved.DockerSocket))
+	config.WorkerDataRoot = saved.DataDir
 	report := nativeexecutor.HostChecks(config)
 	readinessExecutionFingerprint := ""
 	if installationErr != nil {
 		report.Checks = append(report.Checks, p.ReadinessCheck{ID: "image", Label: "Bundled execution image", Status: "failed", Detail: installationErr.Error()})
 	} else {
-		config.Lock = registration.NativeLock()
 		report, readinessExecutionFingerprint = probeRunner(ctx, saved.DataDir, config)
 	}
 	fingerprint := ""

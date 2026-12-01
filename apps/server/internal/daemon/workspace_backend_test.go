@@ -6,8 +6,6 @@ import (
 	"reflect"
 	"runtime"
 	"testing"
-
-	"github.com/cofy-x/camp/apps/server/internal/execution"
 )
 
 func TestStoppedWorkspaceSelectionPreservesIdentityJournalAndRetainedData(t *testing.T) {
@@ -50,7 +48,12 @@ func TestStoppedWorkspaceSelectionPreservesIdentityJournalAndRetainedData(t *tes
 		}
 		before[entry.Name()] = bytes
 	}
-	if err := config.SaveWorkspaceBackend(backend); err != nil {
+	owner, err := BeginSetup(t.Context(), config, &config, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	if err := owner.SaveWorkspaceBackend(backend); err != nil {
 		t.Fatal(err)
 	}
 	updated, err := LoadConfig(root)
@@ -68,20 +71,7 @@ func TestStoppedWorkspaceSelectionPreservesIdentityJournalAndRetainedData(t *tes
 			t.Fatal("workspace selection changed retained data", name, err)
 		}
 	}
-	stale := config
-	stale.StorageID = "different-storage"
-	if err := stale.SaveWorkspaceBackend(""); err == nil {
-		t.Fatal("a stale identity changed the backend")
-	}
-	lock, err := execution.AcquireLock(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := config.SaveWorkspaceBackend(""); err == nil {
-		t.Fatal("an active Runner allowed a backend change")
-	}
-	_ = lock.Close()
-	if err := config.SaveWorkspaceBackend(""); err != nil {
+	if err := owner.SaveWorkspaceBackend(""); err != nil {
 		t.Fatal(err)
 	}
 	updated, err = LoadConfig(root)
