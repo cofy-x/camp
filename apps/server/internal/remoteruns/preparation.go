@@ -3,11 +3,9 @@ package remoteruns
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/runinput"
@@ -23,10 +21,6 @@ type PreparedInput struct {
 	conversation     storage.Conversation
 	command          json.RawMessage
 	modelTokenHash   string
-}
-
-func (m *Manager) operationDir(id string) string {
-	return filepath.Join(m.config.DataDir, "remote", id)
 }
 
 func (m *Manager) buildInput(ctx context.Context, run storage.Run, a storage.Attempt) (PreparedInput, error) {
@@ -105,14 +99,9 @@ func (m *Manager) buildInput(ctx context.Context, run storage.Run, a storage.Att
 		}
 	}
 	projectPath := filepath.Join(dir, "project.tar")
-	receiptPath := projectPath
-	if a.InputPath != "" || a.InputDigest != "" {
-		suffix := string(filepath.Separator) + filepath.Join("remote", a.ID, "project.tar")
-		if len(a.InputDigest) != 64 || !filepath.IsAbs(a.InputPath) || filepath.Clean(a.InputPath) != a.InputPath || !strings.HasSuffix(a.InputPath, suffix) {
-			return PreparedInput{}, problem("request_conflict", "The saved project input does not match this Attempt.")
-		}
-		// The receipt retains the original Server root. Only projectPath under the current root is opened.
-		receiptPath = a.InputPath
+	receiptPath, err := m.archiveReceiptPath(a.ID, "project.tar", a.InputDigest, a.InputPath)
+	if err != nil {
+		return PreparedInput{}, problem("request_conflict", "The saved project input does not match this Attempt.")
 	}
 	project, err := writeArtifact(projectPath, a.InputDigest, func(w io.Writer) error { return m.files.ExportArchive(ctx, run.ResourceID, run.BaselineCommit, w) })
 	if err != nil {
@@ -176,54 +165,4 @@ func (m *Manager) prepare(ctx context.Context, run storage.Run, a storage.Attemp
 	}
 	_, err = m.activateInput(ctx, current, &input)
 	return err
-}
-
-func writeArtifact(path, retainedDigest string, write func(io.Writer) error) (p.Artifact, error) {
-	// A pre-activation input receipt can outlive the process that prepared it.
-	if retainedDigest != "" {
-		manifest, err := checkedArtifactManifest(path, retainedDigest)
-		if !errors.Is(err, os.ErrNotExist) {
-			return manifest, err
-		}
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".artifact-")
-	if err != nil {
-		return p.Artifact{}, err
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if err = write(f); err != nil {
-		return p.Artifact{}, err
-	}
-	if err = f.Sync(); err != nil {
-		return p.Artifact{}, err
-	}
-	if err = f.Close(); err != nil {
-		return p.Artifact{}, err
-	}
-	manifest, err := checkedArtifactManifest(f.Name(), retainedDigest)
-	if err != nil {
-		return p.Artifact{}, err
-	}
-	if err = os.Rename(f.Name(), path); err != nil {
-		return p.Artifact{}, err
-	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return p.Artifact{}, err
-	}
-	err = dir.Sync()
-	dir.Close()
-	if err != nil {
-		return p.Artifact{}, err
-	}
-	return manifest, nil
-}
-
-func checkedArtifactManifest(path, expected string) (p.Artifact, error) {
-	manifest, err := artifactManifest(path)
-	if err == nil && expected != "" && manifest.SHA256 != expected {
-		return p.Artifact{}, problem("request_conflict", "The project archive differs from the saved input digest.")
-	}
-	return manifest, err
 }

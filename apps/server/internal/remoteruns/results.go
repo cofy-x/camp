@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -85,18 +84,13 @@ func (m *Manager) complete(w http.ResponseWriter, r *http.Request, runner storag
 			m.rejectResult(w, r, a, problem("invalid_artifact", "The final manifest does not match the accepted archive."))
 			return
 		}
-		manifest, e := artifactManifest(a.ArtifactPath)
+		archive, e := m.openUploadedArchive(a.ID, a.ArtifactPath, a.ArtifactDigest, &result.Archive.Bytes)
 		if e != nil {
-			m.disposition(w, e)
-			return
-		}
-		if manifest.SHA256 != result.Archive.SHA256 || manifest.Bytes != result.Archive.Bytes {
-			m.rejectResult(w, r, a, problem("invalid_artifact", "The stored archive failed integrity verification."))
-			return
-		}
-		archive, e := os.Open(a.ArtifactPath)
-		if e != nil {
-			m.disposition(w, e)
+			if transient(e) {
+				m.disposition(w, e)
+			} else {
+				m.rejectResult(w, r, a, e)
+			}
 			return
 		}
 		var profile projectenv.Profile

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
 	"time"
 
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
@@ -124,7 +123,7 @@ func (m *Manager) sourceUpload(w http.ResponseWriter, r *http.Request, runner st
 		sendJSON(w, 200, p.Receipt{Disposition: "accepted"})
 		return
 	}
-	hash, path, err := m.receiveArtifact(w, r, item.ID)
+	hash, path, err := m.receiveArtifact(w, r, item.ID, item.ArtifactDigest, item.ArtifactPath)
 	if err == nil {
 		err = m.store.SaveSourceImportArtifact(r.Context(), item.ID, runner.ID, hash, path)
 	}
@@ -181,18 +180,13 @@ func (m *Manager) completeSource(w http.ResponseWriter, r *http.Request, runner 
 			m.rejectSourceResult(w, r, item, problem("invalid_artifact", "Source manifest does not match the accepted archive."))
 			return
 		}
-		manifest, e := artifactManifest(item.ArtifactPath)
+		f, e := m.openUploadedArchive(item.ID, item.ArtifactPath, item.ArtifactDigest, &result.Archive.Bytes)
 		if e != nil {
-			m.disposition(w, e)
-			return
-		}
-		if manifest.SHA256 != result.Archive.SHA256 || manifest.Bytes != result.Archive.Bytes {
-			m.rejectSourceResult(w, r, item, problem("invalid_artifact", "Source archive integrity check failed."))
-			return
-		}
-		f, e := os.Open(item.ArtifactPath)
-		if e != nil {
-			m.disposition(w, e)
+			if transient(e) {
+				m.disposition(w, e)
+			} else {
+				m.rejectSourceResult(w, r, item, e)
+			}
 			return
 		}
 		imported, e := m.files.ImportArchive(r.Context(), item.ResourceID, f)

@@ -517,6 +517,8 @@ Machine routes reject Cookie/Origin headers and obey Host policy. Non-loopback c
 | POST | `/api/daemon/operations/:id/complete` | Restricted Result → `{disposition,runId?,status?,reason?}` |
 | POST | `/api/daemon/model/:attempt/v1/messages` | Attempt capability in `x-api-key`; frozen Messages JSON/SSE |
 
+Run results and source imports retain the accepted upload digest through Server relocation. A retry verifies the archive in the current Server's operation directory, preserves the original upload receipt, and can restore a missing transfer from the same verified bytes. Completion verifies the recorded digest and declared length before consuming the archive. Once committed, the Runner can recover its completion receipt after the transfer files have been removed.
+
 The model proxy returns HTTP 403 with `error.code:task_budget_exhausted` only when the task's model request counter has reached its approved ceiling, after current execution authority checks. The denial sends no upstream request and charges no request. Revocation and other authorization failures retain their separate generic errors. Exhaustion is terminal for that request; only an explicit continuation can add an allowance. Task and Run execution errors remain recorded as received; the UI can show exhausted paused-task counters separately without reclassifying a historic failure.
 
 Runner persists identity/credential before enrollment; identical registration replays after lost response, different content conflicts. Revocation prevents further machine access. Fixture execution is explicitly labelled and requires Server `--allow-fixture-runners`, while using the same journal/protocol lifecycle.

@@ -384,6 +384,10 @@ The Go dependency check originally rejected team storage anywhere in the Runner 
 
 Run and source capture use the four outcomes defined by the Runner protocol. Previously an unfamiliar progress status could trigger an early final reply read or freeze an import so its confirmed outcome could never replace it. The Dashboard uses one typed result predicate for diagnostics, final replies, sample task receipts and import recovery. Run and import progress, actions and labels keep their own contracts. A known import ID still permits an explicit cancellation while its status read is temporarily unavailable. A denied or unrecognized status preserves the receipt and hides that action. The reproduced failures passed after migration, along with 275 frontend tests. Five related browser specs passed 141 checks on three engines. The final recovery cases passed 12 checks at desktop, touch and short sizes.
 
+### Restored Runner result and source uploads
+
+Run completion and source capture completion used the absolute upload path stored before a stopped backup. Both rejected valid bytes at the restored location, and retrying the identical upload could conflict with the original path. The operation archive owner now derives filesystem locations from the current Server directory, verifies digest and length on the open file consumed by publication, and preserves the original receipt. Both authenticated flows passed with the old root missing or containing different bytes. An identical retry restores a missing transfer. Completed operations replay after transfer removal. Wrong bodies, lengths and operation identities and an unrelated Runner were rejected. The stopped inventory protected active transfers. Focused race suites, the complete maintenance race suite, the Work gate, Go vet and Darwin arm64 compilation passed.
+
 ## Remaining work
 
 - Decide whether overlapping administrator edits to one model setting require a conflict response. Current field-level PATCH semantics and the decision boundary are documented under [concurrent model settings edits](../architecture.md#concurrent-model-settings-edits).
