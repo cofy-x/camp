@@ -266,6 +266,12 @@ At `4b83f2e`, the production browser graph contains 196 source files, 794 source
 
 The final application passed 286 Node tests, 267 frontend unit tests, typecheck, lint, formatting and the embedded Server smoke. Its broader Chromium regression passed 53 cases. The Work follow-through gate passed its storage case, 43 read-store tests and 16 Chromium cases. A Firefox run exposed a test race when a background read restored the catalog before the test clicked Retry. At `c8c458d`, the fixture controls the permission transition directly. All eight targeted scenarios then passed in Chromium, Firefox, WebKit and touch Chromium, and at 900 × 480, with zero retries.
 
+### Stopped Runner installation settings
+
+The renewed audit starts at `a1a4fb1`. Its Linux amd64 and Darwin ARM64 Go lists each contain 47 production packages with 115 and 121 internal edges. The browser graph has 196 source files, 794 source edges and 658 emitted edges across 22 owners. The package and lifecycle maps above continue to identify their responsibilities.
+
+Setup previously repeated the stopped-owner lock and configuration reload for installation changes. Its Runner ID check accepted both a stale storage ID and a stale registration ID in the baseline fixture. Installation, workspace, source and tool changes now share one update owner and return the saved settings to the next setup step under the same lock. Reading again after releasing the lock would allow a different registration to enter the next step. The full daemon and CLI Linux race suites and affected Go vet passed. Setup still acquires ownership separately for its observation and verification phases.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

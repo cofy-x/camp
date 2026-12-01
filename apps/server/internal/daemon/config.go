@@ -298,29 +298,17 @@ type httpError struct{ Status int }
 func (e *httpError) Error() string { return fmt.Sprintf("Camp request failed (HTTP %d)", e.Status) }
 
 // SaveInstallation updates only runtime locations after an explicit setup.
-func SaveInstallation(config Config, bundle, docker string) error {
+func (config *Config) SaveInstallation(bundle, docker string) error {
 	if !validRuntimeSource(config.RuntimeSource) {
 		return errors.New("Runtime source must be github or server")
 	}
-	lock, err := execution.AcquireLock(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if lock != nil {
-		defer lock.Close()
-	}
-	current, err := LoadConfig(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if current.RunnerID != config.RunnerID {
-		return errors.New("Runner identity changed during setup")
-	}
-	current.BundleDir = bundle
-	current.DockerSocket = docker
-	current.DockerBinary = config.DockerBinary
-	current.RuntimeSource = config.RuntimeSource
-	return saveConfig(current)
+	return config.updateStoppedConfig("saving the installation", func(current *Config) error {
+		current.BundleDir = bundle
+		current.DockerSocket = docker
+		current.DockerBinary = config.DockerBinary
+		current.RuntimeSource = config.RuntimeSource
+		return nil
+	})
 }
 
 func validRuntimeSource(value string) bool {
@@ -328,8 +316,8 @@ func validRuntimeSource(value string) bool {
 }
 
 // Each explicit change reloads the same registration under the stopped-owner
-// lock, so edits made since setup read its configuration remain intact.
-func updateStoppedConfig(expected Config, operation string, update func(*Config) error) error {
+// lock. On success the caller receives the snapshot that was actually saved.
+func (expected *Config) updateStoppedConfig(operation string, update func(*Config) error) error {
 	lock, err := execution.AcquireLock(expected.DataDir)
 	if err != nil {
 		return err
@@ -347,16 +335,20 @@ func updateStoppedConfig(expected Config, operation string, update func(*Config)
 	if err := update(&current); err != nil {
 		return err
 	}
-	return saveConfig(current)
+	if err := saveConfig(current); err != nil {
+		return err
+	}
+	*expected = current
+	return nil
 }
 
 // SaveWorkspaceBackend is a stopped-Runner installation change. Enrollment,
 // sources, authorization grants, journals and retained captures remain intact.
-func SaveWorkspaceBackend(config Config, backend string) error {
+func (config *Config) SaveWorkspaceBackend(backend string) error {
 	if err := nativeexecutor.ValidateWorkspaceBackend(backend); err != nil {
 		return err
 	}
-	return updateStoppedConfig(config, "selecting the workspace backend", func(current *Config) error {
+	return config.updateStoppedConfig("selecting the workspace backend", func(current *Config) error {
 		if current.Executor != "native" {
 			return errors.New("Workspace selection requires the native executor")
 		}
@@ -367,8 +359,8 @@ func SaveWorkspaceBackend(config Config, backend string) error {
 
 // SaveToolRoots changes explicit local grants while retaining enrollment and
 // journal identity. A running Runner must be stopped before changing authority.
-func SaveToolRoots(config Config, roots []string) error {
-	return updateStoppedConfig(config, "updating tool grants", func(current *Config) error {
+func (config *Config) SaveToolRoots(roots []string) error {
+	return config.updateStoppedConfig("updating tool grants", func(current *Config) error {
 		resolved, err := nativeexecutor.ResolveToolRoots(current.DataDir, roots)
 		if err != nil {
 			return err
@@ -380,11 +372,11 @@ func SaveToolRoots(config Config, roots []string) error {
 
 // SaveSources replaces only an explicitly selected source map while execution
 // is stopped. It preserves enrollment, grants, journals and runtime settings.
-func SaveSources(config Config, sources map[string]string) error {
+func (config *Config) SaveSources(sources map[string]string) error {
 	if err := validateSources(sources); err != nil {
 		return err
 	}
-	return updateStoppedConfig(config, "updating source aliases", func(current *Config) error {
+	return config.updateStoppedConfig("updating source aliases", func(current *Config) error {
 		resolved, err := ResolveSources(current.DataDir, sources)
 		if err != nil {
 			return err

@@ -26,7 +26,7 @@ func TestStoppedSourceChangesPreserveOtherSettingsAndRejectStaleIdentity(t *test
 	// The caller may still hold an older configuration for the same registration.
 	previous := config
 	previous.Slots = 1
-	if err = SaveSources(previous, map[string]string{"notes": source}); err != nil {
+	if err = previous.SaveSources(map[string]string{"notes": source}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := LoadConfig(config.DataDir)
@@ -40,24 +40,24 @@ func TestStoppedSourceChangesPreserveOtherSettingsAndRejectStaleIdentity(t *test
 	}
 	stale := config
 	stale.StorageID = "foreign"
-	if err = SaveSources(stale, nil); err == nil {
+	if err = stale.SaveSources(nil); err == nil {
 		t.Fatal("Stale identity changed sources")
 	}
 	lock, err := execution.AcquireLock(config.DataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = SaveSources(got, nil); err == nil {
+	if err = got.SaveSources(nil); err == nil {
 		lock.Close()
 		t.Fatal("Running Runner sources were changed")
 	}
 	lock.Close()
 	for _, invalid := range []map[string]string{{"notes": "relative"}, {"invalid alias": source}, {"private": config.DataDir}, {"ancestor": filepath.Dir(config.DataDir)}} {
-		if err = SaveSources(got, invalid); err == nil {
+		if err = got.SaveSources(invalid); err == nil {
 			t.Fatal("Invalid source was accepted", invalid)
 		}
 	}
-	if err = SaveSources(got, nil); err != nil {
+	if err = got.SaveSources(nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err = LoadConfig(config.DataDir)

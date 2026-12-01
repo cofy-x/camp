@@ -20,6 +20,7 @@ func TestStoppedWorkspaceSelectionPreservesIdentityJournalAndRetainedData(t *tes
 	}
 	root := t.TempDir()
 	config := Config{DataDir: root, ServerURL: "https://camp.example", RunnerID: "controlled-runner", StorageID: "controlled-storage", RegistrationID: "controlled-registration", Credential: "controlled-credential", Name: "Controlled identity", Executor: "native", Slots: 2, RuntimeSource: "server", BundleDir: "/fixed/runtime", DockerSocket: "/controlled/docker.sock", DockerBinary: "/controlled/docker", Sources: map[string]string{"project": "/controlled/source"}, ToolRoots: []string{"/controlled/tool"}}
+	original := config
 	if err := saveConfig(config); err != nil {
 		t.Fatal(err)
 	}
@@ -49,14 +50,14 @@ func TestStoppedWorkspaceSelectionPreservesIdentityJournalAndRetainedData(t *tes
 		}
 		before[entry.Name()] = bytes
 	}
-	if err := SaveWorkspaceBackend(config, backend); err != nil {
+	if err := config.SaveWorkspaceBackend(backend); err != nil {
 		t.Fatal(err)
 	}
 	updated, err := LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := config
+	want := original
 	want.WorkspaceBackend = backend
 	if !reflect.DeepEqual(updated, want) {
 		t.Fatal("workspace selection changed enrollment or installation fields")
@@ -69,22 +70,22 @@ func TestStoppedWorkspaceSelectionPreservesIdentityJournalAndRetainedData(t *tes
 	}
 	stale := config
 	stale.StorageID = "different-storage"
-	if err := SaveWorkspaceBackend(stale, ""); err == nil {
+	if err := stale.SaveWorkspaceBackend(""); err == nil {
 		t.Fatal("a stale identity changed the backend")
 	}
 	lock, err := execution.AcquireLock(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveWorkspaceBackend(config, ""); err == nil {
+	if err := config.SaveWorkspaceBackend(""); err == nil {
 		t.Fatal("an active Runner allowed a backend change")
 	}
 	_ = lock.Close()
-	if err := SaveWorkspaceBackend(config, ""); err != nil {
+	if err := config.SaveWorkspaceBackend(""); err != nil {
 		t.Fatal(err)
 	}
 	updated, err = LoadConfig(root)
-	if err != nil || !reflect.DeepEqual(updated, config) {
+	if err != nil || !reflect.DeepEqual(updated, original) {
 		t.Fatal("returning to the baseline lost identity or configuration", err)
 	}
 }

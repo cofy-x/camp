@@ -436,31 +436,24 @@ On Mac use service enable-login / disable-login to choose login startup.
 		return err
 	}
 	if replaceSources || clearSources {
-		if err := daemon.SaveSources(config, sources); err != nil {
-			return err
-		}
-		config, err = daemon.LoadConfig(directory)
-		if err != nil {
+		if err := config.SaveSources(sources); err != nil {
 			return err
 		}
 	}
 	if updateToolRoots {
-		if err := daemon.SaveToolRoots(config, toolRoots); err != nil {
+		if err := config.SaveToolRoots(toolRoots); err != nil {
 			return err
 		}
-		config.ToolRoots = toolRoots
 	}
 	if explicitWorkspace {
-		if err := daemon.SaveWorkspaceBackend(config, workspaceBackend); err != nil {
+		if err := config.SaveWorkspaceBackend(workspaceBackend); err != nil {
 			return err
 		}
-		config.WorkspaceBackend = workspaceBackend
 	}
 	fmt.Fprintln(output, "Connected account:", config.Name, "— registration saved.")
-	config.DockerSocket = docker
 	config.DockerBinary = dockerBinary
 	config.RuntimeSource = runtimeSource
-	if err = daemon.SaveInstallation(config, config.BundleDir, docker); err != nil {
+	if err = config.SaveInstallation(config.BundleDir, docker); err != nil {
 		return err
 	}
 	if managedPin != nil {
@@ -472,15 +465,17 @@ On Mac use service enable-login / disable-login to choose login startup.
 	if executor == "native" && !development && runtime.GOOS == "linux" {
 		installationErr = installationPhase(ctx, output, "Preparing fixed Linux execution image", 0, func(_ *installPhase) error { return loadRunnerImage(ctx, bundle, docker, manifest.LayerFS.Image) })
 	}
-	if executor == "native" && !development && workspaceBackend == "layerfs-worker" {
+	if workerImage != "" && config.WorkspaceBackend != "layerfs-worker" {
+		return errors.New("The selected workspace backend changed before preparing the worker image. Repeat stopped setup")
+	}
+	if executor == "native" && !development && config.WorkspaceBackend == "layerfs-worker" {
 		installationErr = installationPhase(ctx, output, "Preparing optional checkpoint worker image", 0, func(_ *installPhase) error {
 			return loadCheckpointImage(ctx, directory, workerImage, dockerBinary, docker, manifest.CheckpointWorker)
 		})
 	}
-	if err = daemon.SaveInstallation(config, bundle, docker); err != nil {
+	if err = config.SaveInstallation(bundle, docker); err != nil {
 		return err
 	}
-	config.BundleDir = bundle
 	if managedPin != nil {
 		if err := saveRunnerInstallation(config, *managedPin); err != nil {
 			return err
