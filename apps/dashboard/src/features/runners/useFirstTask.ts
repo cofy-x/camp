@@ -1,3 +1,4 @@
+import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { useEffect, useRef, useState } from 'react';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
@@ -7,7 +8,7 @@ import {
   readSessionReceipt,
   writeSessionReceipt,
 } from '../../shared/sessionReceipt';
-import { workspaceApi, type SendInput } from '../workspace/api';
+import { isActiveRun, workspaceApi, type SendInput } from '../workspace/api';
 import type { Runner } from './api';
 
 interface FirstTaskReceipt {
@@ -48,7 +49,6 @@ const fresh = (): FirstTaskReceipt => ({
   roomId: '',
   phase: 'preparing',
 });
-const terminal = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
 const rejectedCodes = new Set([
   'invalid_message',
   'invalid_room',
@@ -259,9 +259,14 @@ export function useFirstTask(
       if (!current()) return;
       if (run.id !== attempt.runId || run.roomId !== attempt.roomId)
         throw new Error('The task response does not match the saved request.');
-      setFinished(terminal.has(run.status));
-      if (!terminal.has(run.status))
-        setError('This task is still active. Open it to follow its progress.');
+      const finished = isRunnerResultStatus(run.status);
+      setFinished(finished);
+      if (!finished)
+        setError(
+          isActiveRun(run)
+            ? 'This task is still active. Open it to follow its progress.'
+            : 'The task has not reported a result yet. Open it to follow its progress.',
+        );
     } catch (error) {
       if (current())
         setError(

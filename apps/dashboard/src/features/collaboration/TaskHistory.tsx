@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
-import { statusLabel } from '../workspace/api';
+import { runStatusLabel } from '../workspace/api';
 import type { Task, TaskInputPage, TaskRunPage } from './api';
 
 // Keep one bounded page and its navigation anchors. Live updates refresh the
@@ -117,7 +117,7 @@ export function TaskHistory({
                   <button
                     type="button"
                     className="collaboration-turn"
-                    aria-label={`${run.agentName} · ${statusLabel[run.status]}`}
+                    aria-label={`${run.agentName} · ${runStatusLabel(run.status)}`}
                     aria-describedby={
                       run.runnerName || run.checksDeferred
                         ? `${descriptionId}-${run.id}`
@@ -129,7 +129,7 @@ export function TaskHistory({
                       {run.agentName}
                     </span>
                     <span className="collaboration-turn-status">
-                      {statusLabel[run.status]}
+                      {runStatusLabel(run.status)}
                     </span>
                     <span className="collaboration-turn-arrow" aria-hidden>
                       ›

@@ -1,6 +1,7 @@
+import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
-import { isActiveRun, workspaceApi } from './api';
+import { workspaceApi } from './api';
 import type { RunEvent } from './api';
 import { mergeEvents } from './events';
 import { buildRunDiagnostics } from './runDiagnosticRecords';
@@ -32,7 +33,11 @@ export function RunDiagnostics({ id }: { id: string }) {
           throw new Error('Could not finish reading activity. Try again.');
       }
       controller.signal.throwIfAborted();
-      const data = buildRunDiagnostics(run, events, !isActiveRun(run));
+      const data = buildRunDiagnostics(
+        run,
+        events,
+        isRunnerResultStatus(run.status),
+      );
       url = URL.createObjectURL(
         new Blob([`${JSON.stringify(data, null, 2)}\n`], {
           type: 'application/json',

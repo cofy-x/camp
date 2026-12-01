@@ -2020,6 +2020,19 @@ test('A known admitted sample requires an observed terminal Run before a new sam
       exact: true,
     }),
   ).toHaveCount(0);
+  status = 'confirming';
+  await runnerDetail(page)
+    .getByRole('button', { name: 'Check Task Status', exact: true })
+    .click();
+  await expect(runnerDetail(page).getByRole('alert')).toContainText(
+    'has not reported a result',
+  );
+  await expect(
+    runnerDetail(page).getByRole('button', {
+      name: 'Start Another Sample',
+      exact: true,
+    }),
+  ).toHaveCount(0);
   status = 'failed';
   await runnerDetail(page)
     .getByRole('button', { name: 'Check Task Status', exact: true })
@@ -2252,14 +2265,29 @@ test('a revoked import status hides another import’s details and keeps its rec
   await page.route('**/api/source-imports', (route) =>
     route.fulfill({ json: { sourceImports: [value] } }),
   );
-  let denied = false;
+  let statusError = 0;
+  const cancellations: string[] = [];
+  await page.route(`**/api/source-imports/${value.id}/cancel`, (route) => {
+    cancellations.push(
+      `${route.request().method()} ${new URL(route.request().url()).pathname}`,
+    );
+    return route.fulfill({
+      status: 503,
+      json: { error: 'Cancellation is unconfirmed.' },
+    });
+  });
   let statusReads = 0;
   await page.route(`**/api/source-imports/${value.id}`, (route) => {
     statusReads++;
-    return denied
+    return statusError
       ? route.fulfill({
-          status: 403,
-          json: { error: 'Import status permission was withdrawn.' },
+          status: statusError,
+          json: {
+            error:
+              statusError === 403
+                ? 'Import status permission was withdrawn.'
+                : 'Import status is temporarily unavailable.',
+          },
         })
       : route.fulfill({ json: { sourceImport: value } });
   });
@@ -2274,7 +2302,24 @@ test('a revoked import status hides another import’s details and keeps its rec
   });
   await expect(title).toBeVisible();
   await expect.poll(() => statusReads).toBeGreaterThan(0);
-  denied = true;
+  statusError = 503;
+  await page.reload();
+  await openApp(page, 'Library');
+  await openImport(page);
+  await expect(panel.getByRole('alert')).toContainText(
+    'Import status is temporarily unavailable.',
+  );
+  await expect(title).toHaveCount(0);
+  await panel
+    .getByRole('button', { name: 'Cancel Import', exact: true })
+    .click();
+  await expect(panel.getByRole('alert')).toContainText(
+    'Cancellation is unconfirmed.',
+  );
+  expect(cancellations).toEqual([
+    `POST /api/source-imports/${value.id}/cancel`,
+  ]);
+  statusError = 403;
   await notify('source_import.updated', '', value.id);
   await expect(panel.getByRole('alert')).toContainText(
     'Import status permission was withdrawn.',
@@ -2284,11 +2329,25 @@ test('a revoked import status hides another import’s details and keeps its rec
   await expect(
     panel.getByRole('button', { name: 'Cancel Import', exact: true }),
   ).toHaveCount(0);
-  denied = false;
+  statusError = 0;
+  value.status = 'confirming' as SourceImport['status'];
   await panel
     .getByRole('button', { name: 'Retry Import Status', exact: true })
     .click();
   await expect(title).toBeVisible();
+  await expect(panel.getByRole('status')).toContainText('confirming');
+  await expect(
+    panel.getByRole('button', { name: 'Cancel Import' }),
+  ).toHaveCount(0);
+  const another = panel.getByRole('button', {
+    name: 'Import Another Snapshot',
+  });
+  await expect(another).toHaveCount(0);
+  value.status = 'interrupted';
+  await notify('source_import.updated', '', value.id);
+  await expect(panel.getByRole('status')).toContainText('Import interrupted');
+  await expect(another).toBeEnabled();
+  expect(cancellations).toHaveLength(1);
 });
 
 test('withdrawing the enrollment list cannot redisplay an already consumed connection code', async ({

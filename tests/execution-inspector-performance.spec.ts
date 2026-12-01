@@ -357,14 +357,27 @@ test('Files accepts a complete detail newer than its summary by one nanosecond',
   await expect(
     value.inspector.locator('.workspace-run-outcome strong'),
   ).toHaveText('Completed');
+  let detailStatus = 'confirming';
   value.handlers.full = (route) =>
     route.fulfill({
-      json: { run: { ...value.run, updatedAt: `${second}.123456781Z` } },
+      json: {
+        run: {
+          ...value.run,
+          status: detailStatus,
+          updatedAt: `${second}.123456781Z`,
+        },
+      },
     });
   await value.inspector.getByRole('tab', { name: /^Files/ }).click();
+  const files = value.inspector.locator('.workspace-file-change > summary');
+  await expect.poll(() => value.reads.full).toBe(1);
   await expect(
-    value.inspector.locator('.workspace-file-change > summary'),
-  ).toHaveCount(25);
+    value.inspector.getByText('Loading execution details…'),
+  ).toBeVisible();
+  await expect(files).toHaveCount(0);
+  detailStatus = 'succeeded';
+  await value.setRun({});
+  await expect(files).toHaveCount(25);
   expect(value.reads.writes).toBe(0);
 });
 
@@ -408,7 +421,18 @@ test('diagnostics wait for every log page and certify completeness only from a t
 }) => {
   const value = await fixture(page, true);
   const { inspector, reads } = value;
+  await value.setRun({ status: 'confirming' as Run['status'] });
   await inspector.getByRole('tab', { name: 'Overview', exact: true }).click();
+  await expect(
+    inspector.getByRole('button', { name: 'Stop', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    inspector.getByRole('button', { name: 'Ask agent…', exact: true }),
+  ).toHaveCount(0);
+  await expect(inspector.locator('.workspace-run-outcome')).toContainText(
+    'Results pending',
+  );
+  expect(reads.reply).toBe(0);
   const tail = barrier();
   const events: RunEvent[] = Array.from({ length: 501 }, (_, index) => ({
     runId: value.run.id,

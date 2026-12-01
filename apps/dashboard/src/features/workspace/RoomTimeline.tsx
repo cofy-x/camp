@@ -1,3 +1,4 @@
+import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { compareServerTimestamps } from '../../shared/api/timestamp';
 import {
   useCallback,
@@ -17,7 +18,7 @@ import { useTeam } from '../../team/TeamContext';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
 import type { Resource } from '../library/resource';
 import type { Agent, Message, Reference, Room, RunTimeline } from './api';
-import { isActiveRun, statusLabel, workspaceApi } from './api';
+import { isActiveRun, runStatusLabel, workspaceApi } from './api';
 import { AgentResult } from './AgentResult';
 import { Composer } from './Composer';
 import { References } from './References';
@@ -134,9 +135,11 @@ function WorkCard({
           size={24}
         />
         <strong>{run.agentSnapshot.name}</strong>
-        <span className="workspace-work-status">{statusLabel[run.status]}</span>
+        <span className="workspace-work-status">
+          {runStatusLabel(run.status)}
+        </span>
         <Button onClick={() => onInspect(run.id)}>
-          {isActiveRun(run) ? 'Activity' : 'Details'}
+          {isRunnerResultStatus(run.status) ? 'Details' : 'Activity'}
         </Button>
         {run.taskId && showTaskLink && (
           <Button
@@ -559,7 +562,7 @@ export function RoomTimeline({
           const work = lookup.pending.get(message.id) ?? [];
           const threadWork = lookup.threads.get(message.id);
           const threadLabel = threadWork
-            ? `Open thread · ${statusLabel[threadWork.status]}`
+            ? `Open thread · ${runStatusLabel(threadWork.status)}`
             : 'Reply in thread';
           const linked = message.taskId || run?.taskId || message.reviewId;
 
@@ -662,7 +665,7 @@ export function RoomTimeline({
                     <span
                       className={`workspace-result-status state-${run.status}`}
                     >
-                      {statusLabel[run.status]}
+                      {runStatusLabel(run.status)}
                     </span>
                   )}
                 </header>

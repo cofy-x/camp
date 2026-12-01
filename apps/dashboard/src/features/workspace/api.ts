@@ -1,3 +1,4 @@
+import type { RunnerResultStatus } from '../../shared/api/runnerResult';
 import { request } from '../../shared/api/http';
 import type { Environment, EnvironmentCheck } from '../library/resource';
 
@@ -7,10 +8,7 @@ export type RunStatus =
   | 'running'
   | 'checking'
   | 'cancelling'
-  | 'succeeded'
-  | 'failed'
-  | 'cancelled'
-  | 'interrupted';
+  | RunnerResultStatus;
 
 export interface Agent {
   ownerUserId?: string;
@@ -220,7 +218,7 @@ export interface SendInput {
   references?: ReferenceInput[];
 }
 
-export const statusLabel: Record<RunStatus, string> = {
+const statusLabels: Record<RunStatus, string> = {
   queued: 'Queued',
   preparing: 'Preparing',
   running: 'Working',
@@ -231,6 +229,12 @@ export const statusLabel: Record<RunStatus, string> = {
   cancelled: 'Cancelled',
   interrupted: 'Interrupted',
 };
+
+export function runStatusLabel(status: string, fallback = status): string {
+  return Object.hasOwn(statusLabels, status)
+    ? statusLabels[status as RunStatus]
+    : fallback;
+}
 
 export function isActiveRun(run: Pick<Run, 'status'>) {
   return ['queued', 'preparing', 'running', 'checking', 'cancelling'].includes(

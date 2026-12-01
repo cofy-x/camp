@@ -1,6 +1,6 @@
+import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { Button } from '@cofy-x/camp-platinum';
 import type { Message, Reference, RunTimeline } from './api';
-import { isActiveRun } from './api';
 import { Report } from './Report';
 import { ResultFiles } from './ResultFiles';
 import { runChecksLabel, runFilesLabel } from './runPresentation';
@@ -16,7 +16,7 @@ export function AgentResult({
   onInspect: (id: string) => void;
   onReference: (reference: Reference) => void;
 }) {
-  const result = run && !isActiveRun(run) ? run : undefined;
+  const result = run && isRunnerResultStatus(run.status) ? run : undefined;
   return (
     <section className="workspace-agent-result" aria-label="Work result">
       {result && (

@@ -1,3 +1,4 @@
+import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { useEffect, useRef, useState } from 'react';
 import { Button, PixelIcon, Select } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
@@ -11,7 +12,7 @@ import {
 } from '../runners/api';
 import {
   importPending,
-  importStatus,
+  importStatusLabel,
   mergeImportStatus,
   runnerStatus,
 } from '../runners/presentation';
@@ -63,8 +64,13 @@ export function RunnerImport({
     importId ? `/source-imports/${encodeURIComponent(importId)}` : null,
   );
   const value = importRead.accessDenied ? null : accepted;
-  const terminal = value !== null && !importPending(value);
+  const terminal = value !== null && isRunnerResultStatus(value.status);
   const active = Boolean(receipt && !terminal);
+  const cancelTarget =
+    !importRead.accessDenied && (!value || importPending(value))
+      ? importId
+      : undefined;
+  const cancelDisabled = pending || value?.status === 'cancelling';
   const historyRead = useRead<{ sourceImports: SourceImport[] }>(
     '/source-imports',
     { enabled: !active },
@@ -170,11 +176,11 @@ export function RunnerImport({
   }
 
   async function cancel() {
-    if (!receipt?.importId) return;
+    if (!cancelTarget || cancelDisabled) return;
     setPending(true);
     setError('');
     try {
-      const result = await runnersApi.cancelImport(receipt.importId);
+      const result = await runnersApi.cancelImport(cancelTarget);
       setValue((current) => mergeImportStatus(current, result.sourceImport));
     } catch (error) {
       setError(
@@ -338,7 +344,7 @@ export function RunnerImport({
                 <div>
                   <p className="camp-import-status" role="status">
                     {value
-                      ? importStatus[value.status]
+                      ? importStatusLabel(value.status)
                       : pending
                         ? 'Submitting import…'
                         : 'Import receipt not confirmed'}
@@ -383,7 +389,7 @@ export function RunnerImport({
                   </div>
                 </div>
               )}
-              {active && receipt.importId && (
+              {cancelTarget && (
                 <div className="camp-import-next">
                   <p>
                     {value?.status === 'cancelling'
@@ -394,12 +400,10 @@ export function RunnerImport({
                   </p>
                   <div className="camp-import-actions">
                     <Button
-                      disabled={pending || value?.status === 'cancelling'}
+                      disabled={cancelDisabled}
                       onClick={() => void cancel()}
                     >
-                      {pending || value?.status === 'cancelling'
-                        ? 'Stopping…'
-                        : 'Cancel Import'}
+                      {cancelDisabled ? 'Stopping…' : 'Cancel Import'}
                     </Button>
                   </div>
                 </div>
@@ -490,7 +494,8 @@ export function RunnerImport({
                         <div>
                           <strong>{item.roomName}</strong>
                           <span>
-                            {importStatus[item.status]} · {item.sourceAlias}
+                            {importStatusLabel(item.status)} ·{' '}
+                            {item.sourceAlias}
                           </span>
                         </div>
                         <Button

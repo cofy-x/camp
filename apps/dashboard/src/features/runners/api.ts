@@ -1,3 +1,4 @@
+import type { RunnerResultStatus } from '../../shared/api/runnerResult';
 import { request } from '../../shared/api/http';
 
 export interface RunnerStorageHealth {
@@ -97,14 +98,7 @@ export interface SourceImportInput {
 export interface SourceImport {
   id: string;
   status:
-    | 'queued'
-    | 'capturing'
-    | 'uploading'
-    | 'cancelling'
-    | 'succeeded'
-    | 'failed'
-    | 'cancelled'
-    | 'interrupted';
+    'queued' | 'capturing' | 'uploading' | 'cancelling' | RunnerResultStatus;
   runnerId: string;
   sourceId: string;
   sourceAlias: string;

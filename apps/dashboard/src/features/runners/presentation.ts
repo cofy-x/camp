@@ -1,3 +1,4 @@
+import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { compareServerTimestamps } from '../../shared/api/timestamp';
 import type { Runner, SourceImport } from './api';
 
@@ -88,7 +89,8 @@ export function mergeImportStatus(
   current: SourceImport | null,
   incoming: SourceImport,
 ) {
-  if (current?.id === incoming.id && !importPending(current)) return current;
+  if (current?.id === incoming.id && isRunnerResultStatus(current.status))
+    return current;
   if (
     current?.id === incoming.id &&
     compareServerTimestamps(current.updatedAt, incoming.updatedAt) > 0
@@ -97,7 +99,7 @@ export function mergeImportStatus(
   return incoming;
 }
 
-export const importStatus: Record<SourceImport['status'], string> = {
+const importStatus: Record<SourceImport['status'], string> = {
   queued: 'Waiting for Runner',
   capturing: 'Capturing snapshot',
   uploading: 'Uploading snapshot',
@@ -107,3 +109,7 @@ export const importStatus: Record<SourceImport['status'], string> = {
   cancelled: 'Import cancelled',
   interrupted: 'Import interrupted',
 };
+
+export function importStatusLabel(status: SourceImport['status']) {
+  return Object.hasOwn(importStatus, status) ? importStatus[status] : status;
+}
