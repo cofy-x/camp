@@ -168,12 +168,14 @@ func (q *Queries) InspectionTotals(ctx context.Context) (InspectionTotalsRow, er
 }
 
 const inspectionTransfers = `-- name: InspectionTransfers :many
-SELECT id,status FROM run_attempts UNION ALL SELECT id,status FROM source_imports LIMIT 100001
+SELECT id,status,0 AS source_import FROM run_attempts
+UNION ALL SELECT id,status,1 FROM source_imports LIMIT 100001
 `
 
 type InspectionTransfersRow struct {
-	ID     string
-	Status string
+	ID           string
+	Status       string
+	SourceImport int64
 }
 
 func (q *Queries) InspectionTransfers(ctx context.Context) ([]InspectionTransfersRow, error) {
@@ -185,7 +187,48 @@ func (q *Queries) InspectionTransfers(ctx context.Context) ([]InspectionTransfer
 	items := []InspectionTransfersRow{}
 	for rows.Next() {
 		var i InspectionTransfersRow
-		if err := rows.Scan(&i.ID, &i.Status); err != nil {
+		if err := rows.Scan(&i.ID, &i.Status, &i.SourceImport); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const transferOwners = `-- name: TransferOwners :many
+SELECT status,updated_at,0 AS source_import,CAST('' AS TEXT) AS source_resource
+FROM run_attempts WHERE run_attempts.id=?1
+UNION ALL SELECT status,updated_at,1,resource_key FROM source_imports WHERE source_imports.id=?1
+`
+
+type TransferOwnersRow struct {
+	Status         string
+	UpdatedAt      string
+	SourceImport   int64
+	SourceResource string
+}
+
+func (q *Queries) TransferOwners(ctx context.Context, id string) ([]TransferOwnersRow, error) {
+	rows, err := q.db.QueryContext(ctx, transferOwners, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TransferOwnersRow{}
+	for rows.Next() {
+		var i TransferOwnersRow
+		if err := rows.Scan(
+			&i.Status,
+			&i.UpdatedAt,
+			&i.SourceImport,
+			&i.SourceResource,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

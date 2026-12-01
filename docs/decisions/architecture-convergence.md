@@ -388,6 +388,10 @@ Run and source capture use the four outcomes defined by the Runner protocol. Pre
 
 Run completion and source capture completion used the absolute upload path stored before a stopped backup. Both rejected valid bytes at the restored location, and retrying the identical upload could conflict with the original path. The operation archive owner now derives filesystem locations from the current Server directory, verifies digest and length on the open file consumed by publication, and preserves the original receipt. Both authenticated flows passed with the old root missing or containing different bytes. An identical retry restores a missing transfer. Completed operations replay after transfer removal. Wrong bodies, lengths and operation identities and an unrelated Runner were rejected. The stopped inventory protected active transfers. Focused race suites, the complete maintenance race suite, the Work gate, Go vet and Darwin arm64 compilation passed.
 
+### Retention for transfer directories with more than one owner
+
+Stopped inspection already protected transfer IDs still owned by an active operation. The running collector checked the Attempt first and removed its project archive even when a source import with the same ID was queued. Storage now checks both owners in one indexed statement and applies the same terminal-state rules as stopped inspection. The collector also requires every owner's one-minute grace period to have elapsed. Unknown directories and invalid timestamps remain protected. The original removal reproduced before the fix. The live collector and stopped-storage race checks passed, both branches of the query use their primary keys, and generated SQL matches its inputs.
+
 ## Remaining work
 
 - Decide whether overlapping administrator edits to one model setting require a conflict response. Current field-level PATCH semantics and the decision boundary are documented under [concurrent model settings edits](../architecture.md#concurrent-model-settings-edits).

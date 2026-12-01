@@ -278,10 +278,12 @@ The retention policy is explicit:
 | Data | Lifetime |
 | --- | --- |
 | Registered Resource trees and all retained versions, uploaded originals, messages/task inputs, drafts, review/publication history, receipts and private settings | Protected; maintenance never expires or rewrites them |
-| Pending or active transfer/preparation directories, including source-import reservations | Protected until their durable lifecycle becomes terminal |
+| Pending or active transfer/preparation directories, including source-import reservations | Protected until every Attempt and source import sharing the directory is terminal |
 | Unregistered Resource directories and unknown/terminal transfer copies | Eligible only for an exact stopped quarantine plan |
 | Runner identity/journal/session/checkpoint data | A separate Runner owner; use the existing `runner checkpoint storage` and cleanup commands |
 | Maintenance plans, receipts and quarantined bytes | Retained until an explicit action; quarantine has no expiry |
+
+The running Server also checks every owner of a transfer directory before collection. It retains the directory while an owner is active or within the one-minute completion grace period, and skips directories without a known owner or completion time.
 
 Plans bind the Server's persistent identity, reference snapshot, exact relative paths, file modes and hashes. Applying checks current references and unchanged bytes before mutation, journals intent, renames complete objects and syncs both parents. Exact retry reconciles a lost result. `cancel` restores a partial quarantine; restore never overwrites a path. A changed reference snapshot requires restoring/cancelling any partial quarantine and creating a new plan. An object that becomes referenced or active remains protected even if an old plan named it.
 
