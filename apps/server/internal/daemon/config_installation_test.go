@@ -32,7 +32,8 @@ func TestInstallationSettingsRequireSameStoppedRegistration(t *testing.T) {
 			case "registration":
 				stale.RegistrationID = "earlier"
 			}
-			if err := stale.SaveInstallation("/new", "/new.sock"); err == nil {
+			if r, err := OpenSetupRegistration(stale); err == nil {
+				r.Close()
 				t.Fatal("accepted an installation change for a different registration")
 			}
 			body, err := os.ReadFile(file)
@@ -41,19 +42,22 @@ func TestInstallationSettingsRequireSameStoppedRegistration(t *testing.T) {
 			}
 		})
 	}
-	request := saved
-	request.Slots = 1
-	request.Sources = nil
-	request.DockerBinary = "/docker"
-	request.RuntimeSource = "server"
-	if err := request.SaveInstallation("/new", "/new.sock"); err != nil {
+	owner, err := OpenSetupRegistration(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	if err := owner.SaveRuntimeSettings("/new.sock", "/docker", "server"); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.ActivateBundle("/new"); err != nil {
 		t.Fatal(err)
 	}
 	want := saved
 	want.BundleDir, want.DockerSocket = "/new", "/new.sock"
-	want.DockerBinary, want.RuntimeSource = request.DockerBinary, request.RuntimeSource
+	want.DockerBinary, want.RuntimeSource = "/docker", "server"
 	got, err := LoadConfig(saved.DataDir)
-	if err != nil || !reflect.DeepEqual(got, want) || !reflect.DeepEqual(request, want) {
+	if err != nil || !reflect.DeepEqual(got, want) || !reflect.DeepEqual(owner.Config, want) {
 		t.Fatal("installation update did not preserve current unrelated fields", err)
 	}
 }

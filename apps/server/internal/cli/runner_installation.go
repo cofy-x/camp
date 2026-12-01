@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/daemon"
-	"github.com/cofy-x/camp/apps/server/internal/execution"
 	"github.com/cofy-x/camp/apps/server/internal/releaseinfo"
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
@@ -29,25 +28,12 @@ type runnerInstallationReceipt struct {
 
 // Called only after the immutable runtime passed setup's complete validation.
 // This receipt records that scope; ordinary status never repeats that scan.
-func saveRunnerInstallation(config daemon.Config, pin runtimePin) error {
+func saveRunnerInstallation(registration *daemon.Registration, pin runtimePin) error {
 	if installationFromPin(pin) == nil {
 		return nil
 	}
-	lock, err := execution.AcquireLock(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if lock != nil {
-		defer lock.Close()
-	}
-	current, err := daemon.LoadConfig(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if current.RunnerID != config.RunnerID || current.StorageID != config.StorageID || current.RegistrationID != config.RegistrationID || current.BundleDir != config.BundleDir {
-		return errors.New("Runner installation changed before recording its verification")
-	}
-	receipt := runnerInstallationReceipt{1, current.RunnerID, current.StorageID, current.RegistrationID, current.BundleDir, pin, time.Now().UTC().Format(time.RFC3339Nano)}
+	config := registration.Config
+	receipt := runnerInstallationReceipt{1, config.RunnerID, config.StorageID, config.RegistrationID, config.BundleDir, pin, time.Now().UTC().Format(time.RFC3339Nano)}
 	data, err := json.Marshal(receipt)
 	if err != nil {
 		return err

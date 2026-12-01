@@ -297,20 +297,6 @@ type httpError struct{ Status int }
 
 func (e *httpError) Error() string { return fmt.Sprintf("Camp request failed (HTTP %d)", e.Status) }
 
-// SaveInstallation updates only runtime locations after an explicit setup.
-func (config *Config) SaveInstallation(bundle, docker string) error {
-	if !validRuntimeSource(config.RuntimeSource) {
-		return errors.New("Runtime source must be github or server")
-	}
-	return config.updateStoppedConfig("saving the installation", func(current *Config) error {
-		current.BundleDir = bundle
-		current.DockerSocket = docker
-		current.DockerBinary = config.DockerBinary
-		current.RuntimeSource = config.RuntimeSource
-		return nil
-	})
-}
-
 func validRuntimeSource(value string) bool {
 	return value == "" || value == "github" || value == "server"
 }

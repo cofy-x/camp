@@ -300,6 +300,10 @@ Room memory now requests a selected revision through the account read store. The
 
 Two concurrent launchers could pass the same port preflight. When one later lost the bind, it deleted the live Server's sign-in manifest. The session manifest now lives in each launcher's private scratch directory. Playwright receives its file URL after the fixture verifies its own child's bind and health. A controlled child-process regression kept the winning fixture available after the contender exited, and Chromium completed a real sign-in with a padded port. Seven runtime tests passed.
 
+### Runner setup preparation and observations
+
+Managed preflight and the final self-test previously accepted stale configuration and could replace a newer readiness observation. The regressions reproduced this for a replacement registration and a changed set of tool grants. Setup now compares the complete persisted configuration under the registration lock, then retains that owner through runtime preparation, image staging, activation and publication of its receipts. The locked registration supplies both probe inputs and the identity written with the observation. Historical unbound records remain readable. The complete Linux CLI and daemon race suites, Go vet, formatting and documentation checks passed.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

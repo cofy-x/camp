@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/daemon"
-	"github.com/cofy-x/camp/apps/server/internal/execution"
 	"github.com/cofy-x/camp/apps/server/internal/nativeexecutor"
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/servicelog"
@@ -444,46 +443,46 @@ On Mac use service enable-login / disable-login to choose login startup.
 		}
 	}
 	fmt.Fprintln(output, "Connected account:", config.Name, "— registration saved.")
-	config.DockerBinary = dockerBinary
-	config.RuntimeSource = runtimeSource
-	if err = config.SaveInstallation(config.BundleDir, docker); err != nil {
+	registration, err := daemon.OpenSetupRegistration(config)
+	if err != nil {
+		return err
+	}
+	defer registration.Close()
+	if err := registration.SaveRuntimeSettings(docker, dockerBinary, runtimeSource); err != nil {
 		return err
 	}
 	if managedPin != nil {
-		bundle, manifest, err = installRunnerRuntime(ctx, config, *managedPin, output)
+		bundle, manifest, err = installRunnerRuntime(ctx, registration, *managedPin, output)
 		if err != nil {
 			return err
 		}
 	}
-	if executor == "native" && !development && runtime.GOOS == "linux" {
-		installationErr = installationPhase(ctx, output, "Preparing fixed Linux execution image", 0, func(_ *installPhase) error { return loadRunnerImage(ctx, bundle, docker, manifest.LayerFS.Image) })
-	}
-	if workerImage != "" && config.WorkspaceBackend != "layerfs-worker" {
-		return errors.New("The selected workspace backend changed before preparing the worker image. Repeat stopped setup")
-	}
-	if executor == "native" && !development && config.WorkspaceBackend == "layerfs-worker" {
-		installationErr = installationPhase(ctx, output, "Preparing optional checkpoint worker image", 0, func(_ *installPhase) error {
-			return loadCheckpointImage(ctx, directory, workerImage, dockerBinary, docker, manifest.CheckpointWorker)
+	if registration.Config.Executor == "native" && !development && runtime.GOOS == "linux" {
+		installationErr = installationPhase(ctx, output, "Preparing fixed Linux execution image", 0, func(_ *installPhase) error {
+			return loadRunnerImage(ctx, bundle, registration.Config.DockerSocket, manifest.LayerFS.Image)
 		})
 	}
-	if err = config.SaveInstallation(bundle, docker); err != nil {
+	if workerImage != "" && registration.Config.WorkspaceBackend != "layerfs-worker" {
+		return errors.New("The selected workspace backend changed before preparing the worker image. Repeat stopped setup")
+	}
+	if registration.Config.Executor == "native" && !development && registration.Config.WorkspaceBackend == "layerfs-worker" {
+		installationErr = installationPhase(ctx, output, "Preparing optional checkpoint worker image", 0, func(_ *installPhase) error {
+			return loadCheckpointImage(ctx, registration.Config.DataDir, workerImage, registration.Config.DockerBinary, registration.Config.DockerSocket, manifest.CheckpointWorker)
+		})
+	}
+	if err = registration.ActivateBundle(bundle); err != nil {
 		return err
 	}
 	if managedPin != nil {
-		if err := saveRunnerInstallation(config, *managedPin); err != nil {
+		if err := saveRunnerInstallation(registration, *managedPin); err != nil {
 			return err
 		}
 	}
-	if executor == "native" {
-		native := runnerNative(bundle, docker)
-		native.ToolRoots = append([]string(nil), config.ToolRoots...)
-		native.WorkspaceBackend, native.WorkerDataRoot = config.WorkspaceBackend, directory
-		native.DockerBinary = config.DockerBinary
-		native.RunnerID, native.StorageID = config.RunnerID, config.StorageID
+	if registration.Config.Executor == "native" {
 		var report p.ReadinessReport
 		var readinessErr error
 		phaseErr := installationPhase(ctx, output, "Runner self-test", 0, func(_ *installPhase) error {
-			report, readinessErr = saveRunnerReadiness(ctx, directory, native, installationErr)
+			report, readinessErr = saveRunnerReadiness(ctx, registration, installationErr)
 			if readinessErr != nil {
 				return readinessErr
 			}
@@ -523,25 +522,20 @@ func runnerNative(bundle, docker string) nativeexecutor.Config {
 
 // Setup owns the journal lock through publishing its observations. It must not
 // overwrite a running daemon's readiness or clean any of its native state.
-func saveRunnerReadiness(ctx context.Context, directory string, config nativeexecutor.Config, installationErr error) (p.ReadinessReport, error) {
-	lock, err := execution.AcquireLock(directory)
-	if err != nil {
-		return p.ReadinessReport{}, err
-	}
-	if lock != nil {
-		defer lock.Close()
-	}
+func saveRunnerReadiness(ctx context.Context, registration *daemon.Registration, installationErr error) (p.ReadinessReport, error) {
+	saved := registration.Config
+	config := runnerNative(saved.BundleDir, saved.DockerSocket)
+	config.ToolRoots = saved.ToolRoots
+	config.WorkspaceBackend, config.WorkerDataRoot = saved.WorkspaceBackend, saved.DataDir
+	config.DockerBinary = saved.DockerBinary
+	config.RunnerID, config.StorageID = saved.RunnerID, saved.StorageID
 	report := nativeexecutor.HostChecks(config)
 	readinessExecutionFingerprint := ""
 	if installationErr != nil {
 		report.Checks = append(report.Checks, p.ReadinessCheck{ID: "image", Label: "Bundled execution image", Status: "failed", Detail: installationErr.Error()})
 	} else {
-		config.Lock = lock
-		report, readinessExecutionFingerprint = probeRunner(ctx, directory, config)
-	}
-	saved, loadErr := daemon.LoadConfig(directory)
-	if loadErr != nil {
-		return report, loadErr
+		config.Lock = registration.NativeLock()
+		report, readinessExecutionFingerprint = probeRunner(ctx, saved.DataDir, config)
 	}
 	fingerprint := ""
 	if report.Ready {

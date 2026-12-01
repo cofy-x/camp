@@ -305,14 +305,17 @@ func TestHostPreflightPreservesRegistrationWithoutDownload(t *testing.T) {
 	defer server.Close()
 	directory := t.TempDir()
 	identity := filepath.Join(directory, "daemon.json")
-	if err := os.WriteFile(identity, []byte("saved-identity"), 0600); err != nil {
+	config := daemon.Config{DataDir: directory, ServerURL: server.URL, StorageID: "test-storage", RegistrationID: "test-registration", RunnerID: "test-runner", DockerSocket: filepath.Join(directory, "missing-docker.sock")}
+	registration := testSetupRegistration(t, config)
+	before, err := os.ReadFile(identity)
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := installRunnerRuntime(context.Background(), daemon.Config{DataDir: directory, ServerURL: server.URL, DockerSocket: filepath.Join(directory, "missing-docker.sock")}, pin, io.Discard)
+	_, _, err = installRunnerRuntime(context.Background(), registration, pin, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "host requirements") || requests != 0 {
 		t.Fatal("Host failure did not stop before download", requests, err)
 	}
-	if value, _ := os.ReadFile(identity); string(value) != "saved-identity" {
+	if value, _ := os.ReadFile(identity); !bytes.Equal(value, before) {
 		t.Fatal("Host failure changed registration")
 	}
 }
@@ -418,10 +421,11 @@ func TestRuntimeFailureClearsPreviousReadinessWithoutReplacingIdentity(t *testin
 	server := httptest.NewServer(http.NotFoundHandler())
 	defer server.Close()
 	directory := t.TempDir()
-	if err := daemon.WriteReadiness(directory, p.ReadinessReport{Ready: true}); err != nil {
+	registration := testSetupRegistration(t, daemon.Config{DataDir: directory, ServerURL: server.URL, StorageID: "storage", RegistrationID: "registration", RunnerID: "runner"})
+	if err := daemon.WriteBoundReadiness(registration.Config, p.ReadinessReport{Ready: true}, "previous-runtime"); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := installRunnerRuntime(context.Background(), daemon.Config{DataDir: directory, ServerURL: server.URL}, pin, io.Discard)
+	_, _, err := installRunnerRuntime(context.Background(), registration, pin, io.Discard)
 	if err == nil {
 		t.Fatal("Missing runtime unexpectedly installed")
 	}
