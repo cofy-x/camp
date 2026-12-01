@@ -348,6 +348,10 @@ GitHub webhook, Feishu and GitHub comment credential writes now use the settings
 
 An open Models panel missed settings saved by another administrator. It now observes the sanitized model settings for the account. The form retains its own edited fields and write-only key while current settings can refresh. The shared read owner accepts a confirmed write only for the original baseline. Denial clears the corresponding authorized data and a late response from a retired editor cannot affect its replacement. An earlier implementation retained the form after a forbidden write followed by a failed read, and a delayed denial erased edits after access returned. All 14 cases passed on Chromium, Firefox, WebKit, touch Chromium and short-window Chromium. All 271 frontend unit tests, typechecking, lint, format and documentation checks passed.
 
+### Reviewed runtime cycle edges
+
+Six feature owners remain mutually reachable through fourteen directed dependencies. The former owner-only exception accepted an additional Runners to GitHub edge, even though Workspace and collaboration already provide a return path. The guard now checks each cyclic edge against its explicit exception and reports a concrete cycle for an addition. The same synthetic edge failed with its return path, a one-way addition passed, and removing a cyclic edge required deleting its retired exception. The actual browser graph, lint and documentation checks passed.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

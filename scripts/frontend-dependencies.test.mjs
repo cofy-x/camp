@@ -18,28 +18,40 @@ test('the runtime owner map preserves lazy views and excludes type-only edges', 
   }
 });
 
-test('runtime owner cycles stay within the reviewed features', () => {
-  const reviewed = new Set([
-    'features/automation',
-    'features/collaboration',
-    'features/github',
-    'features/runners',
-    'features/workitems',
-    'features/workspace',
-  ]);
-  for (const start of runtimeOwners.keys()) {
-    if (reviewed.has(start)) continue;
-    const visited = new Set([start]);
-    const paths = [[start]];
-    for (const path of paths) {
-      for (const next of runtimeOwners.get(path.at(-1))) {
-        if (next === start) assert.fail([...path, next].join(' -> '));
-        if (visited.has(next)) continue;
-        visited.add(next);
-        paths.push([...path, next]);
+test('only reviewed runtime dependencies may participate in an owner cycle', () => {
+  const reviewed = {
+    automation: ['collaboration', 'github', 'workitems'],
+    collaboration: ['automation', 'runners', 'workspace'],
+    github: ['collaboration'],
+    runners: ['workspace'],
+    workitems: ['automation', 'collaboration', 'workspace'],
+    workspace: ['automation', 'collaboration', 'runners'],
+  };
+  const remaining = new Set(
+    Object.entries(reviewed).flatMap(([from, targets]) =>
+      targets.map((to) => `features/${from} -> features/${to}`),
+    ),
+  );
+
+  // Compute one return path per reachable owner so an unreviewed edge
+  // reports the cycle it closes, including cycles within a reviewed group.
+  for (const [start] of runtimeOwners) {
+    const paths = new Map([[start, [start]]]);
+    for (const [from, path] of paths) {
+      for (const next of runtimeOwners.get(from)) {
+        if (!paths.has(next)) paths.set(next, [...path, next]);
+      }
+    }
+    for (const [from, path] of paths) {
+      if (runtimeOwners.get(from).includes(start)) {
+        assert.ok(
+          remaining.delete(`${from} -> ${start}`),
+          [from, ...path].join(' -> '),
+        );
       }
     }
   }
+  assert.deepEqual([...remaining], [], 'Remove retired cycle exceptions.');
 });
 
 test('the production browser source graph has no import cycles', () => {
