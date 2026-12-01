@@ -272,6 +272,10 @@ The renewed audit starts at `a1a4fb1`. Its Linux amd64 and Darwin ARM64 Go lists
 
 Setup previously repeated the stopped-owner lock and configuration reload for installation changes. Its Runner ID check accepted both a stale storage ID and a stale registration ID in the baseline fixture. Installation, workspace, source and tool changes now share one update owner and return the saved settings to the next setup step under the same lock. Reading again after releasing the lock would allow a different registration to enter the next step. The full daemon and CLI Linux race suites and affected Go vet passed. Setup still acquires ownership separately for its observation and verification phases.
 
+### Browser fixture endpoint and session identity
+
+Playwright, the temporary Server and the sign-in helper now derive the endpoint and session manifest from the same validated numeric port. With a leading zero in E2E_PORT, Chromium previously reached the Server and then failed to find its session manifest. The same browser case signed in successfully after the change. Six runtime tests passed, including decimal aliases, defaults and invalid values. The Server still has to announce its own successful bind.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

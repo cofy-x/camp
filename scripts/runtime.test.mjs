@@ -7,7 +7,23 @@ import { access, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { browserFixture } from './browser-fixture.ts';
 import { command, root, stop, waitFor } from './lib.mjs';
+
+test('browser listener and private session manifest share the same decimal port', () => {
+  const defaults = browserFixture('');
+  assert.equal(defaults.port, 13009);
+  assert.deepEqual(browserFixture('013009'), defaults);
+  const fixture = browserFixture('00080');
+  assert.deepEqual(fixture, {
+    port: 80,
+    baseURL: 'http://127.0.0.1:80',
+    manifestPath: join(root, '.data', 'e2e-80.json'),
+  });
+  assert.equal(browserFixture('65535').port, 65535);
+  for (const port of ['0', '65536', '-2', '0x33', '1e2', ' 80', '1.5'])
+    assert.throws(() => browserFixture(port), /E2E_PORT/);
+});
 
 test('browser tests refuse an occupied listener without terminating its owner', async () => {
   const listener = createServer();

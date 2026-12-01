@@ -1,16 +1,7 @@
 import { defineConfig } from '@playwright/test';
+import { browserFixture } from './scripts/browser-fixture';
 
-const requestedPort = process.env.E2E_PORT || '13009';
-const port = Number(requestedPort);
-if (
-  !/^[0-9]+$/.test(requestedPort) ||
-  !Number.isInteger(port) ||
-  port < 1 ||
-  port > 65535
-) {
-  throw new Error('E2E_PORT must be a decimal integer between 1 and 65535.');
-}
-const baseURL = `http://127.0.0.1:${port}`;
+const { baseURL, port } = browserFixture();
 
 export default defineConfig({
   testDir: './tests',

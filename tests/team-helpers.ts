@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { browserFixture } from '../scripts/browser-fixture';
 import type { User } from '../apps/dashboard/src/team/api';
 import {
   expect,
@@ -89,11 +90,7 @@ export async function openInboxActivity(page: Page) {
 let ownerCookies: Awaited<ReturnType<BrowserContext['cookies']>> = [];
 
 export async function signIn(page: Page) {
-  const manifestPath = join(
-    process.cwd(),
-    '.data',
-    `e2e-${process.env.E2E_PORT || '13009'}.json`,
-  );
+  const { manifestPath } = browserFixture();
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
     dataDir: string;
     ownerCookies?: Awaited<ReturnType<BrowserContext['cookies']>>;
