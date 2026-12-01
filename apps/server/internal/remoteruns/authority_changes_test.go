@@ -107,7 +107,7 @@ func TestSchedulerSettlesRevokedLegacyQueueWithoutAssigningRunner(t *testing.T) 
 	defaults := storagetest.SetTeamRunner(t, store)
 	input := storage.SendMessageInput{RequestID: "legacy-request", Content: "Draft a note.", RecipientAgentIDs: []string{room.DefaultAgentID}}
 	budget := orchestration.ExecutionBudget{Model: "legacy-model", MaxTokens: 1024, MaxSteps: 2, TimeoutSeconds: 60}
-	sent, err := store.SendMessage(actor, room.ID, input, budget)
+	sent, err := store.SendMessage(actor, room.ID, input, storage.RoomExecution{Budget: budget, AllowFixture: true})
 	if err != nil || len(sent.Runs) != 1 {
 		t.Fatal(sent, err)
 	}

@@ -101,7 +101,7 @@ func TestPinnedFileReadsRetainReviewedVersionAfterPublication(t *testing.T) {
 		t.Fatalf("listing %#v %s %v", files, listingCommit, err)
 	}
 	storagetest.SetTeamRunner(t, store)
-	turn, err := store.SendMessage(ctx, room.ID, storage.SendMessageInput{RequestID: "work", Content: "@assistant Revise brief."}, orchestration.ExecutionBudget{MaxTokens: 100, MaxSteps: 1, TimeoutSeconds: 10})
+	turn, err := store.SendMessage(ctx, room.ID, storage.SendMessageInput{RequestID: "work", Content: "@assistant Revise brief."}, storage.RoomExecution{Budget: orchestration.ExecutionBudget{MaxTokens: 100, MaxSteps: 1, TimeoutSeconds: 10}, AllowFixture: true})
 	if err != nil {
 		t.Fatal(err)
 	}

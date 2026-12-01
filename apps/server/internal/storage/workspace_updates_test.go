@@ -114,18 +114,18 @@ func TestAutomationEventNotificationsCoverIntakeAndCompletedAssessment(t *testin
 		t.Fatal(err)
 	}
 	in := SendMessageInput{RequestID: "post-only", Content: "Original source remains private to its detail read.", PostOnly: true}
-	posted, err := s.SendMessage(actor, room.ID, in, roomBudget)
+	posted, err := s.SendMessage(actor, room.ID, in, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
 	last := assertNotification(boot.WorkspaceEventCursor, "room:"+posted.Message.ID, "ignored")
-	if _, err = s.SendMessage(actor, room.ID, in, roomBudget); err != nil {
+	if _, err = s.SendMessage(actor, room.ID, in, roomExecution); err != nil {
 		t.Fatal(err)
 	}
 	if events, err := s.ListWorkspaceEvents(actor, last); err != nil || len(events) != 0 {
 		t.Fatal("message replay emitted another source notification", events, err)
 	}
-	discussion, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: "discussion", Content: "No enabled automation policy."}, roomBudget)
+	discussion, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: "discussion", Content: "No enabled automation policy."}, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestPersonalReadNotificationsOnlyFollowActualOwnReadChanges(t *testing.T) {
 	s, room, _ := roomFixture(t)
 	owner, member := teamUsers(t, s)
 	person, _ := UserFromContext(member)
-	sent, err := s.SendMessage(owner, room.ID, SendMessageInput{RequestID: "mention", Content: "@writer Please review."}, roomBudget)
+	sent, err := s.SendMessage(owner, room.ID, SendMessageInput{RequestID: "mention", Content: "@writer Please review."}, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestMessagePageFrontierAndRowsShareOneReadSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: "first", Content: "Before read", PostOnly: true}, roomBudget)
+	first, err := s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: "first", Content: "Before read", PostOnly: true}, RoomExecution{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestMessagePageFrontierAndRowsShareOneReadSnapshot(t *testing.T) {
 	waits := s.db.Stats().WaitCount
 	write := make(chan error, 1)
 	go func() {
-		_, err := s.SendMessage(readCtx, room.ID, SendMessageInput{RequestID: "later", Content: "After read began", PostOnly: true}, roomBudget)
+		_, err := s.SendMessage(readCtx, room.ID, SendMessageInput{RequestID: "later", Content: "After read began", PostOnly: true}, RoomExecution{})
 		write <- err
 	}()
 	for s.db.Stats().WaitCount == waits && readCtx.Err() == nil {
@@ -421,7 +421,7 @@ func TestBootstrapCapturesNotificationFrontierBeforePersonalSnapshot(t *testing.
 	if len(queries) < 2 || !strings.Contains(queries[0], "-- name: WorkspaceEventCursor :one") {
 		t.Fatalf("snapshot read before notification frontier: %v", queries)
 	}
-	if _, err = s.SendMessage(owner, room.ID, SendMessageInput{RequestID: "after-bootstrap", Content: "A later fact", PostOnly: true}, roomBudget); err != nil {
+	if _, err = s.SendMessage(owner, room.ID, SendMessageInput{RequestID: "after-bootstrap", Content: "A later fact", PostOnly: true}, RoomExecution{}); err != nil {
 		t.Fatal(err)
 	}
 	later, err := s.ListWorkspaceEvents(ctx, boot.WorkspaceEventCursor)

@@ -73,7 +73,7 @@ func TestAutomationExplicitRunStillFansOutContextWithoutAnotherAuthorization(t *
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 2)
 	assertScalar(t, s, "SELECT count(*) FROM runs", 3)
 	assertScalar(t, s, "SELECT count(*) FROM automation_evaluations", 0)
-	posted, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: "@" + writer.Handle + " post-only discussion.", PostOnly: true}, roomBudget)
+	posted, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: "@" + writer.Handle + " post-only discussion.", PostOnly: true}, RoomExecution{})
 	if err != nil || len(posted.Runs) != 0 {
 		t.Fatal(posted, err)
 	}

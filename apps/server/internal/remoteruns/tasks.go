@@ -14,21 +14,14 @@ func (m *Manager) CreateTask(ctx context.Context, room string, in storage.Create
 	if t, found, err := m.store.FindTaskCreation(ctx, room, in); err != nil || found {
 		return t, err
 	}
-	if ready, reason, _ := m.Availability(); !ready {
-		return storage.CollaborationTask{}, problem("execution_unavailable", reason)
+	if err := m.validateReferenceFiles(ctx, room, in.References); err != nil {
+		return storage.CollaborationTask{}, err
 	}
-	for _, ref := range in.References {
-		if ref.Kind == "file" {
-			if _, err := m.store.ValidateFileReference(ctx, room, ref); err != nil {
-				return storage.CollaborationTask{}, err
-			}
-			if _, err := m.files.ReadFile(ctx, ref.ResourceID, ref.Commit, ref.Path); err != nil {
-				return storage.CollaborationTask{}, problem("invalid_reference", "The referenced immutable file is unavailable.")
-			}
-		}
+	budget, err := m.executionBudget()
+	if err != nil {
+		return storage.CollaborationTask{}, err
 	}
-	revision, model := m.models.Snapshot()
-	t, err := m.store.CreateTask(ctx, room, in, model.ExecutionBudget(revision))
+	t, err := m.store.CreateTask(ctx, room, in, budget)
 	if err == nil {
 		m.Wake()
 	}

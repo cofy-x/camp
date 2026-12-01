@@ -15,6 +15,8 @@ import (
 
 var roomBudget = orchestration.ExecutionBudget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180}
 
+var roomExecution = RoomExecution{Budget: roomBudget, AllowFixture: true}
+
 func roomFixture(t *testing.T) (*Store, Room, Agent) {
 	t.Helper()
 	s := testStore(t)
@@ -493,5 +495,5 @@ func sendToAssistant(s *Store, ctx context.Context, roomID string, input SendMes
 			input.RecipientAgentIDs = []string{assistant.ID}
 		}
 	}
-	return s.SendMessage(ctx, roomID, input, budget)
+	return s.SendMessage(ctx, roomID, input, RoomExecution{Budget: budget, AllowFixture: true})
 }

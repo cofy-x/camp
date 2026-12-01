@@ -100,7 +100,7 @@ func TestConversationWindowsSeekLargeHistoryAndKeepOriginals(t *testing.T) {
 	t.Logf("10,000 messages / 1,000 executions: recent, earlier, later, direct target and activity in %s; activity %d bytes", time.Since(start), len(raw))
 	// Global Room metadata can change after this response. The accepted page's
 	// certified frontier is immutable, including when opening an older window.
-	_, err = s.SendMessage(ctx, room.ID, SendMessageInput{Content: "Later original", RequestID: "later", PostOnly: true}, roomBudget)
+	_, err = s.SendMessage(ctx, room.ID, SendMessageInput{Content: "Later original", RequestID: "later", PostOnly: true}, RoomExecution{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,12 +117,12 @@ func TestConversationWindowsSeekLargeHistoryAndKeepOriginals(t *testing.T) {
 
 func TestThreadWindowsReadRootSeparatelyAndBoundWholeMessages(t *testing.T) {
 	s, room, _ := roomFixture(t)
-	root, err := s.SendMessage(ctx, room.ID, SendMessageInput{Content: "Root original", RequestID: "root", PostOnly: true}, roomBudget)
+	root, err := s.SendMessage(ctx, room.ID, SendMessageInput{Content: "Root original", RequestID: "root", PostOnly: true}, RoomExecution{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 60; i++ {
-		_, err = s.SendMessage(ctx, room.ID, SendMessageInput{Content: strings.Repeat("\\\"", 4000), RequestID: fmt.Sprint(i), PostOnly: true, ThreadRootID: root.Message.ID}, roomBudget)
+		_, err = s.SendMessage(ctx, room.ID, SendMessageInput{Content: strings.Repeat("\\\"", 4000), RequestID: fmt.Sprint(i), PostOnly: true, ThreadRootID: root.Message.ID}, RoomExecution{})
 		if err != nil {
 			t.Fatal(err)
 		}

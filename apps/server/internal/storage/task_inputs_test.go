@@ -191,7 +191,7 @@ func TestTaskRunPagesUseScopedKeysetAndBoundedSummaries(t *testing.T) {
 		}
 		run.ID = fmt.Sprintf("history-%02d", i)
 		run.Output = strings.Repeat("large output", 1000)
-		message, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: "history-message-" + run.ID, Content: "History fixture", PostOnly: true}, roomBudget)
+		message, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: "history-message-" + run.ID, Content: "History fixture", PostOnly: true}, RoomExecution{})
 		if err != nil {
 			t.Fatal(err)
 		}

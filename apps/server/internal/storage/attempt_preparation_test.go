@@ -16,7 +16,7 @@ func preparationFixture(t *testing.T, access string) (*Store, context.Context, R
 	if _, err := s.SaveAgent(actor, writer); err != nil {
 		t.Fatal(err)
 	}
-	sent, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: "preparation", Content: "Use the immutable files.", RecipientAgentIDs: []string{writer.ID}, RunnerRevision: &room.RunnerRevision}, roomBudget)
+	sent, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: "preparation", Content: "Use the immutable files.", RecipientAgentIDs: []string{writer.ID}, RunnerRevision: &room.RunnerRevision}, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}

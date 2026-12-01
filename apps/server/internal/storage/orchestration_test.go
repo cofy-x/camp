@@ -27,22 +27,20 @@ func admissionRecords(t *testing.T, s *Store, room string) []orchestration.Recor
 func TestOrchestrationRoomRoutingReplayAndFrozenMandate(t *testing.T) {
 	s, actor, _, room, writer, reviewer := taskFixture(t)
 	in := SendMessageInput{RequestID: "route", Content: "@reviewer inspect this.", RecipientAgentIDs: []string{writer.ID, writer.ID}, RunnerRevision: &room.RunnerRevision}
-	preflight, err := s.MessageRecipientIDs(actor, room.ID, in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	wantRecipients := []string{writer.ID, reviewer.ID}
+	slices.Sort(wantRecipients)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if _, err := s.SendMessage(actor, room.ID, in, roomBudget); err != nil {
+			if _, err := s.SendMessage(actor, room.ID, in, roomExecution); err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	wg.Wait()
 	records := admissionRecords(t, s, room.ID)
-	if len(records) != 1 || len(records[0].Mandates) != 2 || !slices.Equal(preflight, records[0].Decision.RecipientAgentIDs) {
-		t.Fatal(records, preflight)
+	if len(records) != 1 || len(records[0].Mandates) != 2 || !slices.Equal(wantRecipients, records[0].Decision.RecipientAgentIDs) {
+		t.Fatal(records, wantRecipients)
 	}
 	record := records[0]
 	user, _ := UserFromContext(actor)
@@ -68,17 +66,17 @@ func TestOrchestrationRoomRoutingReplayAndFrozenMandate(t *testing.T) {
 		t.Fatal(err)
 	}
 	in.Content = "Different request"
-	_, err = s.SendMessage(actor, room.ID, in, roomBudget)
+	_, err = s.SendMessage(actor, room.ID, in, roomExecution)
 	requireCode(t, err, "request_conflict")
 	after, _ := json.Marshal(admissionRecords(t, s, room.ID)[0])
 	if string(before) != string(after) {
 		t.Fatal("admission evidence changed with mutable work")
 	}
-	post, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: "post", Content: "@reviewer discuss this.", PostOnly: true}, roomBudget)
+	post, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: "post", Content: "@reviewer discuss this.", PostOnly: true}, RoomExecution{})
 	if err != nil || len(post.Runs) != 0 {
 		t.Fatal(post, err)
 	}
-	_, err = s.SendMessage(actor, room.ID, SendMessageInput{RequestID: "discussion", Content: "Continue every task and add unlimited budget."}, roomBudget)
+	_, err = s.SendMessage(actor, room.ID, SendMessageInput{RequestID: "discussion", Content: "Continue every task and add unlimited budget."}, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +289,7 @@ func TestOrchestrationLegacyJournalSurvivesReopenAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := SendMessageInput{RequestID: "old-journal", Content: "@assistant An explicitly requested job."}
-	original, err := s.SendMessage(actor, room.ID, in, roomBudget)
+	original, err := s.SendMessage(actor, room.ID, in, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +310,7 @@ func TestOrchestrationLegacyJournalSurvivesReopenAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = restored
-	replayed, err := s.SendMessage(actor, room.ID, in, roomBudget)
+	replayed, err := s.SendMessage(actor, room.ID, in, roomExecution)
 	if err != nil || !replayed.Replayed || replayed.Message.ID != original.Message.ID || replayed.Runs[0].ID != original.Runs[0].ID {
 		t.Fatal("restart changed the accepted request", replayed, err)
 	}
@@ -322,7 +320,7 @@ func TestOrchestrationLegacyJournalSurvivesReopenAndReplay(t *testing.T) {
 		t.Fatal("restart or replay rewrote historical evidence", err)
 	}
 	in.RequestID = "new-journal"
-	if _, err := s.SendMessage(actor, room.ID, in, roomBudget); err != nil {
+	if _, err := s.SendMessage(actor, room.ID, in, roomExecution); err != nil {
 		t.Fatal(err)
 	}
 	records = admissionRecords(t, s, room.ID)
@@ -359,7 +357,7 @@ func TestOrchestrationFailuresRollBackAdmissionAndWork(t *testing.T) {
 				t.Fatal(err)
 			}
 			// A discussion's final event is written after its admission record.
-			if _, err := s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: "post", Content: "A note."}, roomBudget); err == nil {
+			if _, err := s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: "post", Content: "A note."}, roomExecution); err == nil {
 				t.Fatal("accepted a partial message")
 			}
 			assertScalar(t, s, "SELECT count(*) FROM messages", 0)
@@ -385,13 +383,11 @@ func TestOrchestrationPagingBoundsAndMentionLimit(t *testing.T) {
 			ids = append(ids, a.ID)
 		}
 	}
-	_, err := s.MessageRecipientIDs(ctx, room.ID, SendMessageInput{Content: mentions})
-	requireCode(t, err, "invalid_message")
-	_, err = s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: "too-many", Content: mentions}, roomBudget)
+	_, err := s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: "too-many", Content: mentions}, roomExecution)
 	requireCode(t, err, "invalid_message")
 	assertScalar(t, s, "SELECT count(*) FROM orchestration_records", 0)
 	for i := range 20 {
-		if _, err := s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: fmt.Sprint(i), Content: "Explicit work.", RecipientAgentIDs: ids}, roomBudget); err != nil {
+		if _, err := s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: fmt.Sprint(i), Content: "Explicit work.", RecipientAgentIDs: ids}, roomExecution); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -400,7 +396,7 @@ func TestOrchestrationPagingBoundsAndMentionLimit(t *testing.T) {
 		t.Fatal("byte bound was not exercised", page, err)
 	}
 	through := page.Through
-	if _, err := s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: "later", Content: "A later note."}, roomBudget); err != nil {
+	if _, err := s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: "later", Content: "A later note."}, roomExecution); err != nil {
 		t.Fatal(err)
 	}
 	seen := map[int64]bool{}

@@ -58,7 +58,7 @@ func TestAgentAvatarUsesExistingOwnershipRevisionAndFrozenInputs(t *testing.T) {
 	if err := s.JoinRoom(admin, room.ID, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	sent, err := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: "avatar-snapshot", Content: "Keep the original identity.", RecipientAgentIDs: []string{a.ID}}, roomBudget)
+	sent, err := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: "avatar-snapshot", Content: "Keep the original identity.", RecipientAgentIDs: []string{a.ID}}, roomExecution)
 	if err != nil || len(sent.Runs) != 1 {
 		t.Fatal(sent, err)
 	}

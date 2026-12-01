@@ -96,7 +96,7 @@ func TestTeamDisabledUserCannotAdmitOrClaimWork(t *testing.T) {
 	admin, member := teamUsers(t, s)
 	setTeamTestRunner(t, s, admin)
 	u, _ := UserFromContext(member)
-	sent, e := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "first", Content: "@assistant read"}, roomBudget)
+	sent, e := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "first", Content: "@assistant read"}, roomExecution)
 	if e != nil || len(sent.Runs) != 1 {
 		t.Fatalf("send %v %v", sent, e)
 	}
@@ -104,7 +104,7 @@ func TestTeamDisabledUserCannotAdmitOrClaimWork(t *testing.T) {
 	if _, e = s.UpdateUserAccess(admin, u.ID, nil, &disabled); e != nil {
 		t.Fatal(e)
 	}
-	_, e = s.SendMessage(member, room.ID, SendMessageInput{RequestID: "second", Content: "@assistant read"}, roomBudget)
+	_, e = s.SendMessage(member, room.ID, SendMessageInput{RequestID: "second", Content: "@assistant read"}, roomExecution)
 	requireCode(t, e, "forbidden")
 	revoked, e := s.GetRun(ctx, sent.Runs[0].ID)
 	if e != nil || revoked.Status != "cancelled" || revoked.CancellationReason == "" {
@@ -121,7 +121,7 @@ func TestTeamNotificationsAndReadStateArePrivateAndAtomic(t *testing.T) {
 	admin, member := teamUsers(t, s)
 	setTeamTestRunner(t, s, admin)
 	u, _ := UserFromContext(member)
-	sent, e := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: "mention", Content: "@writer Please review."}, roomBudget)
+	sent, e := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: "mention", Content: "@writer Please review."}, roomExecution)
 	if e != nil || len(sent.Runs) != 0 {
 		t.Fatal(e, sent)
 	}
@@ -139,7 +139,7 @@ func TestTeamNotificationsAndReadStateArePrivateAndAtomic(t *testing.T) {
 	if e = s.ReadInboxItem(admin, items[0].ID); e == nil {
 		t.Fatal("another user read private notification")
 	}
-	work, e := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "work", Content: "@assistant inspect"}, roomBudget)
+	work, e := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "work", Content: "@assistant inspect"}, roomExecution)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -172,7 +172,7 @@ func TestRevocationWinsAgainstLateSuccessfulPublication(t *testing.T) {
 			s, room, agent := roomFixture(t)
 			admin, member := teamUsers(t, s)
 			setTeamTestRunner(t, s, admin)
-			sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "late-result", Content: "@assistant Write a guide."}, roomBudget)
+			sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "late-result", Content: "@assistant Write a guide."}, roomExecution)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -225,12 +225,12 @@ func TestReenableAndRejoinDoNotReviveRevokedRequests(t *testing.T) {
 			s, room, agent := roomFixture(t)
 			admin, member := teamUsers(t, s)
 			setTeamTestRunner(t, s, admin)
-			activeRequest, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "active", Content: "@assistant Start."}, roomBudget)
+			activeRequest, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "active", Content: "@assistant Start."}, roomExecution)
 			if err != nil {
 				t.Fatal(err)
 			}
 			active, attempt := prepareTestAttempt(t, s, activeRequest.Runs[0])
-			queued, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "queued", Content: "@assistant Later."}, roomBudget)
+			queued, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "queued", Content: "@assistant Later."}, roomExecution)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -275,7 +275,7 @@ func TestReenableAndRejoinDoNotReviveRevokedRequests(t *testing.T) {
 			if err != nil || finished.Status != "cancelled" || finished.Published {
 				t.Fatal("re-enabled identity published revoked work", finished, err)
 			}
-			next, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "new-request", Content: "@assistant Explicit new request."}, roomBudget)
+			next, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "new-request", Content: "@assistant Explicit new request."}, roomExecution)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -290,7 +290,7 @@ func TestAgentProfileChangePreservesFrozenQueuedRequest(t *testing.T) {
 	s, room, agent := roomFixture(t)
 	admin, member := teamUsers(t, s)
 	setTeamTestRunner(t, s, admin)
-	sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "profile", Content: "@assistant Write."}, roomBudget)
+	sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "profile", Content: "@assistant Write."}, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}

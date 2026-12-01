@@ -21,7 +21,7 @@ func testRoomAutomationPolicy(t *testing.T, s *Store, actor context.Context, roo
 }
 func sendAutomationDiscussion(t *testing.T, s *Store, actor context.Context, room Room, body string) SendResult {
 	t.Helper()
-	r, e := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: body, RunnerRevision: &room.RunnerRevision}, roomBudget)
+	r, e := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: body, RunnerRevision: &room.RunnerRevision}, roomExecution)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -180,7 +180,7 @@ func TestAutomationPostOnlyExplicitRunsAndDailyLimits(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	p := testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	for _, input := range []SendMessageInput{{RequestID: newID(), Content: "Prepare this", PostOnly: true}, {RequestID: newID(), Content: "@" + writer.Handle + " prepare this", RecipientAgentIDs: []string{writer.ID}, RunnerRevision: &room.RunnerRevision}} {
-		if _, e := s.SendMessage(actor, room.ID, input, roomBudget); e != nil {
+		if _, e := s.SendMessage(actor, room.ID, input, roomExecution); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -200,7 +200,7 @@ func TestAutomationPostOnlyExplicitRunsAndDailyLimits(t *testing.T) {
 		t.Fatal(evt, e)
 	}
 	for i := range 2 {
-		if _, e = s.SendMessage(actor, room.ID, SendMessageInput{RequestID: fmt.Sprintf("duplicate-%d", i), Content: "Discussion", PostOnly: true}, roomBudget); e != nil {
+		if _, e = s.SendMessage(actor, room.ID, SendMessageInput{RequestID: fmt.Sprintf("duplicate-%d", i), Content: "Discussion", PostOnly: true}, RoomExecution{}); e != nil {
 			t.Fatal(e)
 		}
 	}

@@ -131,7 +131,7 @@ func TestAutomationRoomEventRecordsExplicitRunAndPostOnlyDecisions(t *testing.T)
 		{SendMessageInput{RequestID: newID(), Content: "Perform this explicit work.", RecipientAgentIDs: []string{writer.ID}, RunnerRevision: &room.RunnerRevision}, "pending", "accepted", "explicit_run"},
 		{SendMessageInput{RequestID: newID(), Content: "Discussion only.", PostOnly: true}, "ignored", "ignored", "post_only"},
 	} {
-		result, err := s.SendMessage(admin, room.ID, scenario.input, roomBudget)
+		result, err := s.SendMessage(admin, room.ID, scenario.input, roomExecution)
 		if err != nil {
 			t.Fatal(err)
 		}

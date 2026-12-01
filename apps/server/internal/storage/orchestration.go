@@ -13,8 +13,6 @@ import (
 const OrchestrationPageLimit = 20
 const OrchestrationPageBytes = 64 << 10
 
-// planRoomMessage is shared by readiness preflight and transactional admission.
-// Only the latter can authorize work, using the membership it reads itself.
 func planRoomMessage(ctx context.Context, q *sqlgen.Queries, room string, in SendMessageInput) (orchestration.Decision, error) {
 	input := orchestration.RoomInput{Content: in.Content, RecipientAgentIDs: in.RecipientAgentIDs, PostOnly: in.PostOnly}
 	if !in.PostOnly {

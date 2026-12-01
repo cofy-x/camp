@@ -67,7 +67,7 @@ func TestWorkIntentAtomicMessageStartAndFollowUsesFiniteDefaults(t *testing.T) {
 	if len(current.Evidence) != len(w.Evidence) {
 		t.Fatal("follow consumed unrelated Room discussion", current)
 	}
-	if _, e = s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: message.ID, Content: "A reply to the followed result"}, roomBudget); e != nil {
+	if _, e = s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: message.ID, Content: "A reply to the followed result"}, roomExecution); e != nil {
 		t.Fatal(e)
 	}
 	current, _ = s.GetWorkItem(actor, w.ID)

@@ -22,11 +22,11 @@ func (m *Manager) OperateWorkItem(ctx context.Context, id string, in orchestrati
 		needsGrant = taskID == ""
 	}
 	if needsGrant {
-		if ready, reason, _ := m.Availability(); !ready {
-			return orchestration.WorkItem{}, problem("execution_unavailable", reason)
+		var err error
+		budget, err = m.executionBudget()
+		if err != nil {
+			return orchestration.WorkItem{}, err
 		}
-		revision, model := m.models.Snapshot()
-		budget = model.ExecutionBudget(revision)
 	}
 	w, err := m.store.OperateWorkItem(ctx, id, in, budget)
 	if err == nil {
@@ -42,11 +42,11 @@ func (m *Manager) CreateWorkItem(ctx context.Context, room string, in orchestrat
 	if !in.Start {
 		return m.store.CreateWorkItem(ctx, room, in)
 	}
-	if ready, reason, _ := m.Availability(); !ready {
-		return orchestration.WorkItem{}, problem("execution_unavailable", reason)
+	budget, err := m.executionBudget()
+	if err != nil {
+		return orchestration.WorkItem{}, err
 	}
-	revision, model := m.models.Snapshot()
-	w, err := m.store.CreateWorkItemWithBudget(ctx, room, in, model.ExecutionBudget(revision))
+	w, err := m.store.CreateWorkItemWithBudget(ctx, room, in, budget)
 	if err == nil {
 		m.Wake()
 	}

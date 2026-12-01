@@ -9,6 +9,19 @@ import (
 	"time"
 )
 
+func (s *Store) testAgentRoute(ctx context.Context, roomID, agentID string) (Runner, error) {
+	q := s.queries()
+	room, err := q.GetRoom(ctx, roomID)
+	if err != nil {
+		return Runner{}, missing(err, "The room")
+	}
+	agent, err := q.GetAgent(ctx, agentID)
+	if err != nil {
+		return Runner{}, missing(err, "The agent")
+	}
+	return resolveAgentRunner(ctx, q, room, agentRow(agent))
+}
+
 func personalRunner(t *testing.T, s *Store, actor context.Context, name string) (Runner, JoinRunnerInput) {
 	t.Helper()
 	_, token, err := s.CreateRunnerEnrollment(actor, name, time.Now().Add(time.Hour))
@@ -57,7 +70,7 @@ func TestOwnedRunnerDefaultsAndAgentRoutesStayExplicit(t *testing.T) {
 	}
 	_, err = s.SetExecutionDefault(member, ExecutionDefaultInput{Scope: "personal", RunnerID: a.ID, Revision: defaults.PersonalRevision - 1})
 	requireCode(t, err, "revision_conflict")
-	route, err := s.ResolveAgentRunner(member, room.ID, personal.ID)
+	route, err := s.testAgentRoute(member, room.ID, personal.ID)
 	if err != nil || route.ID != a.ID {
 		t.Fatal("default change retargeted existing Agent", route, err)
 	}
@@ -77,9 +90,9 @@ func TestOwnedRunnerDefaultsAndAgentRoutesStayExplicit(t *testing.T) {
 	if _, err = s.UpdateRunner(member, a.ID, RunnerUpdate{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.ResolveAgentRunner(member, room.ID, personal.ID)
+	_, err = s.testAgentRoute(member, room.ID, personal.ID)
 	requireCode(t, err, "runner_unavailable")
-	route, err = s.ResolveAgentRunner(member, room.ID, teamAgent.ID)
+	route, err = s.testAgentRoute(member, room.ID, teamAgent.ID)
 	if err != nil || route.ID != b.ID {
 		t.Fatal("team default", route, err)
 	}
@@ -95,7 +108,7 @@ func TestOwnedRunnerDefaultsAndAgentRoutesStayExplicit(t *testing.T) {
 	if err != nil || defaults.PersonalRunnerID != b.ID || defaults.TeamRunnerID != b.ID {
 		t.Fatal("temporary disable retired an existing default", defaults, err)
 	}
-	_, err = s.ResolveAgentRunner(member, room.ID, teamAgent.ID)
+	_, err = s.testAgentRoute(member, room.ID, teamAgent.ID)
 	requireCode(t, err, "runner_unavailable")
 }
 
@@ -165,10 +178,10 @@ func TestRevokedRunnerClearsMatchingExecutionDefaults(t *testing.T) {
 			if err != nil || savedRoom.RunnerID != runner.ID || savedRoom.RunnerRevision != explicitRoom.RunnerRevision {
 				t.Fatal("revocation rewrote the explicit Room route", savedRoom, err)
 			}
-			_, err = s.ResolveAgentRunner(admin, room.ID, teamAgent.ID)
+			_, err = s.testAgentRoute(admin, room.ID, teamAgent.ID)
 			requireCode(t, err, "runner_required")
 			if !disableOwner {
-				_, err = s.ResolveAgentRunner(member, room.ID, agent.ID)
+				_, err = s.testAgentRoute(member, room.ID, agent.ID)
 				requireCode(t, err, "runner_unavailable")
 				defaults, err = s.GetExecutionDefaults(member)
 				if err != nil || defaults.PersonalRunnerID != "" || defaults.PersonalRevision != 1 {
@@ -206,7 +219,7 @@ func TestLegacyRevokedRunnerDefaultsAreIgnoredWithTheirRevisions(t *testing.T) {
 	if agent := ownedAgent(t, s, member, room, "new-agent"); agent.PreferredRunnerID != "" {
 		t.Fatal("new Agent copied a legacy revoked default", agent)
 	}
-	_, err = s.ResolveAgentRunner(admin, room.ID, teamAgent.ID)
+	_, err = s.testAgentRoute(admin, room.ID, teamAgent.ID)
 	requireCode(t, err, "runner_required")
 	_, err = s.SetExecutionDefault(member, ExecutionDefaultInput{Scope: "personal", RunnerID: runner.ID, Revision: defaults.PersonalRevision})
 	requireCode(t, err, "runner_unavailable")
@@ -231,7 +244,7 @@ func TestOwnedAgentSharingDoesNotDelegateRunnerManagement(t *testing.T) {
 	requireCode(t, err, "forbidden")
 	_, err = s.CreateSourceImport(member, SourceImportInput{RequestID: "private", RunnerID: runner.ID, SourceID: "project", ExpectedSourceRevision: "v1", RoomName: "Private"})
 	requireCode(t, err, "forbidden")
-	sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "delegated", Content: "Write a document", RecipientAgentIDs: []string{agent.ID}}, roomBudget)
+	sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "delegated", Content: "Write a document", RecipientAgentIDs: []string{agent.ID}}, roomExecution)
 	if err != nil || len(sent.Runs) != 1 || sent.Runs[0].RunnerID != runner.ID {
 		t.Fatal("Room sharing did not allow invocation", sent, err)
 	}

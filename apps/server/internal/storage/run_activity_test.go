@@ -14,7 +14,7 @@ import (
 func activityRun(t *testing.T) (*Store, Run) {
 	t.Helper()
 	s, room, agent := roomFixture(t)
-	origin, err := s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: "activity-origin", Content: "Prepare notes", PostOnly: true}, roomBudget)
+	origin, err := s.SendMessage(ctx, room.ID, SendMessageInput{RequestID: "activity-origin", Content: "Prepare notes", PostOnly: true}, RoomExecution{})
 	if err != nil {
 		t.Fatal(err)
 	}

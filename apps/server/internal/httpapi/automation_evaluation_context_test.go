@@ -22,7 +22,7 @@ func TestAutomationEvaluationContextHTTPFrozenReadsAndBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	message, err := f.store.SendMessage(actor, f.room.ID, storage.SendMessageInput{RequestID: "assess-context", Content: "Review the request"}, orchestration.ExecutionBudget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180})
+	message, err := f.store.SendMessage(actor, f.room.ID, storage.SendMessageInput{RequestID: "assess-context", Content: "Review the request"}, storage.RoomExecution{})
 	if err != nil {
 		t.Fatal(err)
 	}
