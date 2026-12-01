@@ -318,7 +318,7 @@ The [model settings store](../apps/server/internal/configuration/models.go) seri
 
 ### Ordering indexed timestamps
 
-[Review list pages](../apps/server/internal/storage/queries/review_list.sql) seek the existing text index by creation timestamp and ID. The [storage clock](../apps/server/internal/storage/values.go) emits UTC timestamps with variable fractional precision. An indexed descending query on two instants in the same second returned `.1234567Z` before the later `.123456789Z`. Existing cursors continue in that same index order. Other time-based list indexes also use the stored text.
+[Review list pages](../apps/server/internal/storage/queries/review_list.sql) seek the existing text index by creation timestamp and ID. The [storage clock](../apps/server/internal/storage/values.go) emits UTC timestamps with variable fractional precision. An indexed descending query on two instants in the same second returned `.1234567Z` before the later `.123456789Z`. Existing cursors continue in that same index order. Other time-based list indexes also use the stored text. [Issue #178](https://github.com/cofy-x/camp/issues/178) includes a minimal SQLite reproduction.
 
 Changing durable order needs a migration design covering existing cursor frontiers, rows with different precisions and all affected indexes. Keep stored instants, original records and existing page traversal available across the transition. Verify same-second history in both directions and measure indexed access on large histories before adopting a new key.
 
