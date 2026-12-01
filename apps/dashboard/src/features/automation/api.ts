@@ -101,6 +101,16 @@ export interface AutomationActivityItem extends SourceEvent {
   relatedWorkItemId?: string;
 }
 
+export type ContextKind = 'work-items' | 'memories';
+
+export interface EvaluationContextPage<K extends ContextKind> {
+  items: (K extends 'work-items' ? WorkItemSummary : Memory)[];
+  nextAfter: number;
+  hasMore: boolean;
+  total: number;
+  contextLimited?: boolean;
+}
+
 export interface Evaluation {
   id: string;
   status: string;
@@ -195,6 +205,14 @@ export function roomActivityPath(
   return `/rooms/${id(roomId)}/automation-events?${query}`;
 }
 
+export function evaluationContextPath(
+  evaluationId: string,
+  kind: ContextKind,
+  after: number,
+) {
+  return `/automation-evaluations/${id(evaluationId)}/context/${kind}?after=${after}&limit=10`;
+}
+
 export function sourceEventPath(eventId: string) {
   return `/automation-events/${id(eventId)}`;
 }
@@ -224,22 +242,6 @@ export const automationApi = {
       method: 'POST',
       json: {},
     }),
-  evaluationContext: <K extends 'work-items' | 'memories'>(
-    evaluationId: string,
-    kind: K,
-    after = 0,
-    signal?: AbortSignal,
-  ) =>
-    request<{
-      items: (K extends 'work-items' ? WorkItemSummary : Memory)[];
-      nextAfter: number;
-      hasMore: boolean;
-      total: number;
-      contextLimited?: boolean;
-    }>(
-      `/automation-evaluations/${id(evaluationId)}/context/${kind}?after=${after}&limit=10`,
-      { signal },
-    ),
   saveSubscription: (
     task: string,
     value: Pick<

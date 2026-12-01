@@ -34,6 +34,8 @@ Use the account-scoped shared read store for accepted GET responses and in-fligh
 
 Automation history and the evidence chooser share the Room event page path. The chooser subscribes only while open and visible. A denied page hides event previews and page navigation. The draft keeps its selected identities, and Retry Evidence rechecks the same cursor.
 
+An open assessment reads frozen context by evaluation, record kind and offset. The assessment summary can supply initial records at offset zero. A denied context page clears its rows and navigation until that exact page is authorized again. Closing the assessment suspends its open context reads and preserves their offsets.
+
 Complete a slow active read, then perform a needed follow-up when notifications arrive. Do not create a cancel/restart loop for each event. Suspend read subscriptions for shaded windows and hidden documents without discarding their mounted interaction state; revalidate on return. Optional apps load inside their existing window and recover a failed chunk locally.
 
 Keep browser queries/commands on HTTP and observations on the shared reconnectable SSE subscription. Capture the startup frontier before domain reads; reconnect from the durable event cursor. Commit notifications before waking readers, and retain durable replay/repair independently of process-local wakeups. Runner control and model traffic retain their separate [execution protocol](architecture.md#remote-execution-and-recovery).

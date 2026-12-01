@@ -119,6 +119,7 @@ export function EvaluationDecision({
           ) && (
             <EvaluationContext
               evaluationId={id}
+              active={open}
               kind="work-items"
               initial={evaluation.workItems ?? []}
               total={
@@ -196,6 +197,7 @@ export function EvaluationDecision({
           ) && (
             <EvaluationContext
               evaluationId={id}
+              active={open}
               kind="memories"
               initial={evaluation.memories ?? []}
               total={

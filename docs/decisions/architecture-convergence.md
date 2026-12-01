@@ -280,6 +280,10 @@ Playwright, the temporary Server and the sign-in helper now derive the endpoint 
 
 Work creation, Work actions and Room memory use the same evidence chooser. Automation history and the chooser now share the exact Room event-page URL and account read store. This removes a second fetch, cancellation and retry lifecycle. In the baseline browser case a frozen page survived a transient failure as intended but its selectable row also survived a denied retry. The migrated view hides the denied page and retains the selected draft identities for recovery. Chromium, Firefox, WebKit, touch and short-window Chromium passed the same denial and retry scenario. TypeScript, the graph checks and all 43 read-store tests passed.
 
+### Frozen assessment context
+
+The Work and memory context panels now read each frozen page by evaluation, kind and offset. The parent supplies its initial projection only on the first offset while access permits it. The earlier view reused that projection after a denied read and while loading later pages. Baseline Chromium retained the goal and its Work navigation control after denial. The corrected case covered both kinds, transient errors, denials and authorized retries on Chromium, Firefox, WebKit, touch and short-window Chromium. Eleven related Chromium scenarios passed.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

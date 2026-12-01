@@ -3160,12 +3160,23 @@ test('assessment context pages retain frozen work and memory revisions after cur
     '**/api/automation-evaluations/fixture-frozen-context',
     (route) => route.fulfill({ json: evaluation }),
   );
+  let workStatus = 503;
+  let memoryStatus = 200;
+  const memoryOffsets: number[] = [];
   await page.route(
     '**/api/automation-evaluations/fixture-frozen-context/context/*?*',
     (route) => {
       const url = new URL(route.request().url());
       const after = Number(url.searchParams.get('after'));
-      if (url.pathname.endsWith('/work-items'))
+      const workContext = url.pathname.endsWith('/work-items');
+      if (!workContext) memoryOffsets.push(after);
+      const status = workContext ? workStatus : memoryStatus;
+      if (status !== 200)
+        return route.fulfill({
+          status,
+          json: { error: `Context read ${status}` },
+        });
+      if (workContext)
         return route.fulfill({
           json: { items: [frozenWork], nextAfter: 1, hasMore: false, total: 1 },
         });
@@ -3216,6 +3227,31 @@ test('assessment context pages retain frozen work and memory revisions after cur
   await expect(
     record.getByText(`Open · Revision ${item.revision}`, { exact: true }),
   ).toBeVisible();
+  const workContext = record.locator('details').filter({
+    has: page.locator(':scope > summary', { hasText: 'Work items assessed' }),
+  });
+  const memoryContext = record.locator('details').filter({
+    has: page.locator(':scope > summary', { hasText: 'Memory assessed' }),
+  });
+  await expect(workContext.getByRole('alert')).toContainText(
+    'Context read 503',
+  );
+  workStatus = 403;
+  await workContext.getByRole('button', { name: 'Retry Context' }).click();
+  await expect(workContext.getByRole('alert')).toContainText(
+    'Context read 403',
+  );
+  await expect(
+    workContext.getByRole('button', { name: 'Open Current Work Item' }),
+  ).toHaveCount(0);
+  await expect(workContext.getByText(item.goal, { exact: true })).toHaveCount(
+    0,
+  );
+  workStatus = 200;
+  await workContext.getByRole('button', { name: 'Retry Context' }).click();
+  await expect(
+    workContext.getByRole('strong').filter({ hasText: item.goal }),
+  ).toBeVisible();
   await record.getByText('Memory assessed', { exact: true }).click();
   await expect(
     record.getByText(notes[0].content, { exact: true }),
@@ -3225,11 +3261,57 @@ test('assessment context pages retain frozen work and memory revisions after cur
       exact: true,
     }),
   ).toHaveCount(0);
-  await record
-    .getByRole('button', { name: 'More Context', exact: true })
-    .click();
+  const more = memoryContext.getByRole('button', { name: 'More Context' });
+  await expect(more).toBeVisible();
+  memoryStatus = 503;
+  await more.click();
+  await expect(memoryContext.getByRole('alert')).toContainText(
+    'Context read 503',
+  );
   await expect(
-    record.getByText(notes[1].content, { exact: true }),
+    memoryContext.getByText(notes[0].content, { exact: true }),
+  ).toHaveCount(0);
+  memoryStatus = 200;
+  const retryMemory = memoryContext.getByRole('button', {
+    name: 'Retry Context',
+  });
+  await retryMemory.click();
+  const secondNote = memoryContext.getByText(notes[1].content, { exact: true });
+  await expect(secondNote).toBeVisible();
+  await expect(memoryContext.getByText('2–2 of 2')).toBeVisible();
+
+  const assessmentSummary = record.getByText('Assessment decision', {
+    exact: true,
+  });
+  await assessmentSummary.click();
+  await expect(secondNote).toBeHidden();
+  memoryStatus = 503;
+  await assessmentSummary.click();
+  await expect(memoryContext.getByRole('alert')).toContainText(
+    'Context read 503',
+  );
+  await expect(secondNote).toBeVisible();
+  memoryStatus = 403;
+  await retryMemory.click();
+  await expect(memoryContext.getByRole('alert')).toContainText(
+    'Context read 403',
+  );
+  await memoryContext.scrollIntoViewIfNeeded();
+  await automation(page).screenshot({
+    path: test.info().outputPath('denied-assessment-context.png'),
+  });
+  await expect(secondNote).toHaveCount(0);
+  await expect(memoryContext.getByText('2–2 of 2')).toHaveCount(0);
+  await expect(
+    memoryContext.getByRole('button', { name: 'Previous Context' }),
+  ).toHaveCount(0);
+  memoryStatus = 200;
+  await retryMemory.click();
+  await expect(secondNote).toBeVisible();
+  expect(memoryOffsets.at(-1)).toBe(1);
+  await memoryContext.getByRole('button', { name: 'Previous Context' }).click();
+  await expect(
+    memoryContext.getByText(notes[0].content, { exact: true }),
   ).toBeVisible();
   await record
     .getByRole('button', { name: 'Open Current Work Item', exact: true })
