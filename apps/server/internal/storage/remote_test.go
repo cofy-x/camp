@@ -49,7 +49,7 @@ func remoteTestRoom(t *testing.T, s *Store, actor context.Context, runner Runner
 }
 func sendRemoteTestRun(t *testing.T, s *Store, actor context.Context, room Room, agent Agent, request string) Run {
 	t.Helper()
-	result, err := s.SendMessage(actor, room.ID, SendMessageInput{RequireRunner: true, RequestID: request, Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}, roomBudget)
+	result, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: request, Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +146,31 @@ func TestRunnerPatchPreservesIndependentChanges(t *testing.T) {
 	}
 }
 
+func TestRoomAdmissionRequiresRunnerBeforeWritingAndFreezesTeamDefault(t *testing.T) {
+	s, room, agent := roomFixture(t)
+	input := SendMessageInput{RequestID: "same-request", Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}}
+	_, err := s.SendMessage(ctx, room.ID, input, roomBudget)
+	requireCode(t, err, "runner_required")
+	for _, table := range []string{"messages", "runs", "orchestration_records", "automation_events"} {
+		assertScalar(t, s, "SELECT count(*) FROM "+table, 0)
+	}
+	runner, _ := enrollTestRunner(t, s, ctx, "alpha")
+	if _, err := s.SetExecutionDefault(ctx, ExecutionDefaultInput{Scope: "team", RunnerID: runner.ID}); err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := s.SendMessage(ctx, room.ID, input, roomBudget)
+	if err != nil || accepted.Replayed || len(accepted.Runs) != 1 || accepted.Runs[0].RunnerID != runner.ID || accepted.Runs[0].RunnerName != runner.Name {
+		t.Fatal("the retried request lost its selected team destination", accepted, err)
+	}
+}
+
+func TestRoomSendPreservesHistoricalReceiptFingerprint(t *testing.T) {
+	_, fingerprint, err := normalizedSend(SendMessageInput{RequestID: "original", Content: "Saved request"})
+	if err != nil || fingerprint != "74573b8941300ae70743412a2f880953cfa41f30a04dfac2be42ac016c0102c9" {
+		t.Fatal("normalized request changed its stored receipt identity", fingerprint, err)
+	}
+}
+
 func TestRemoteAdmissionFreezesRouteAndReplaysBeforeRevision(t *testing.T) {
 	s := testStore(t)
 	owner, member := teamUsers(t, s)
@@ -154,7 +179,7 @@ func TestRemoteAdmissionFreezesRouteAndReplaysBeforeRevision(t *testing.T) {
 	room, agent := remoteTestRoom(t, s, owner, a)
 	_, err := s.SetRoomRunner(member, room.ID, b.ID, room.RunnerRevision)
 	requireCode(t, err, "forbidden")
-	input := SendMessageInput{RequireRunner: true, RequestID: "original", Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}
+	input := SendMessageInput{RequestID: "original", Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}
 	first, err := s.SendMessage(owner, room.ID, input, roomBudget)
 	if err != nil {
 		t.Fatal(err)

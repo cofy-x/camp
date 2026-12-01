@@ -100,7 +100,7 @@ func TestLegacyTaskOperationsOmitModelRefreshFromCanonicalBody(t *testing.T) {
 }
 
 func TestChangedReasoningRevisionCannotResumeSameModelSession(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	budget := roomBudget
 	budget.Model = "same-model"
 	budget.RuntimeKey = "private-config-with-thinking-off"

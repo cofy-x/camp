@@ -30,7 +30,7 @@ func completedReferenceSource(t *testing.T, s *Store, room Room, key, text strin
 }
 
 func TestReferencesFreezeEvidenceWithMessageAndRun(t *testing.T) {
-	s, room, agent := roomFixture(t)
+	s, room, agent := routedRoomFixture(t)
 	source, sourceRun := completedReferenceSource(t, s, room, "source", "A report is ready.\nReview the accessibility section.")
 	input := SendMessageInput{RecipientAgentIDs: []string{agent.ID}, RequestID: "review", Content: "Review this evidence.", ThreadRootID: source.ID, References: []ReferenceInput{
 		{Kind: "message", MessageID: source.ID},
@@ -78,7 +78,7 @@ func TestReferencesFreezeEvidenceWithMessageAndRun(t *testing.T) {
 }
 
 func TestReferenceValidationRejectsUnrelatedAndUnknownEvidenceAtomically(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	source := sendRoom(t, s, room, "source").Message
 	other, err := s.CreateRoomWithResource(ctx, Room{Name: "other"}, Resource{ID: "other-files", Name: "Other files", CurrentCommit: strings.Repeat("c", 40)})
 	if err != nil {
@@ -129,7 +129,7 @@ func TestReferenceValidationRejectsUnrelatedAndUnknownEvidenceAtomically(t *test
 }
 
 func TestRetainedRoomResourcesAndExactRevisionsRemainReferenceable(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	_, completed := completedReferenceSource(t, s, room, "source", "Done.")
 	oldResource := room.ResourceID
 	resource, err := s.CreateResource(ctx, Resource{Name: "Replacement files", CurrentCommit: strings.Repeat("c", 40)})
@@ -165,7 +165,7 @@ func TestRetainedRoomResourcesAndExactRevisionsRemainReferenceable(t *testing.T)
 }
 
 func TestMessageReferenceExcerptsAreUTF8BoundedAndTotalIsAtomic(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	text := strings.Repeat("界", MaxReferenceTextSize)
 	refs := []ReferenceInput{}
 	for _, key := range []string{"one", "two", "three", "four", "five"} {

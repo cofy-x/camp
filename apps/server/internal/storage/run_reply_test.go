@@ -12,6 +12,7 @@ import (
 func TestRunReplyReadsExactOriginalWithoutFullRunOrThreadScan(t *testing.T) {
 	var reads []string
 	s := observedReadStore(t, func(query string) { reads = append(reads, query) })
+	setTeamTestRunner(t, s, ctx)
 	room, err := s.SeedRoom(ctx, Resource{ID: "reply-files", Name: "Files", CurrentCommit: strings.Repeat("a", 40)})
 	if err != nil {
 		t.Fatal(err)

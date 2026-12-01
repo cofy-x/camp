@@ -210,10 +210,7 @@ func (s *Store) SendMessage(ctx context.Context, room string, input SendMessageI
 			if err := enabledOwner(ctx, q, agent.OwnerUserID); err != nil {
 				return err
 			}
-			if !in.RequireRunner && !r.RunnerID.Valid && agent.PreferredRunnerID == "" {
-				continue
-			}
-			if in.RequireRunner && agent.OwnerUserID == "" && agent.PreferredRunnerID == "" && r.RunnerID.Valid && (in.RunnerRevision == nil || *in.RunnerRevision != r.RunnerRevision) {
+			if agent.OwnerUserID == "" && agent.PreferredRunnerID == "" && r.RunnerID.Valid && (in.RunnerRevision == nil || *in.RunnerRevision != r.RunnerRevision) {
 				return problem("runner_revision_conflict", "The Room execution fallback changed. Refresh before assigning work.")
 			}
 			runner, err := resolveAgentRunner(ctx, q, r, agent)

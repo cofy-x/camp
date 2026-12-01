@@ -188,7 +188,6 @@ type WorkspaceEvent struct {
 	CreatedAt  string `json:"createdAt"`
 }
 type SendMessageInput struct {
-	RequireRunner     bool             `json:"-"` // Server admission policy, excluded from client input and receipt hashes.
 	RunnerRevision    *int64           `json:"runnerRevision,omitempty"`
 	References        []ReferenceInput `json:"references,omitempty"`
 	RequestID         string           `json:"requestId"`

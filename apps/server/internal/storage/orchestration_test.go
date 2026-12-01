@@ -285,6 +285,7 @@ func TestOrchestrationLegacyJournalSurvivesReopenAndReplay(t *testing.T) {
 	}
 	t.Cleanup(func() { s.Close() })
 	actor, _ := teamUsers(t, s)
+	setTeamTestRunner(t, s, actor)
 	room, err := s.SeedRoom(actor, Resource{ID: "files", Name: "Files", CurrentCommit: strings.Repeat("a", 40)})
 	if err != nil {
 		t.Fatal(err)
@@ -368,7 +369,7 @@ func TestOrchestrationFailuresRollBackAdmissionAndWork(t *testing.T) {
 }
 
 func TestOrchestrationPagingBoundsAndMentionLimit(t *testing.T) {
-	s, room, agent := roomFixture(t)
+	s, room, agent := routedRoomFixture(t)
 	ids := []string{agent.ID}
 	mentions := "@" + agent.Handle
 	for i := 1; i < 17; i++ {

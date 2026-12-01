@@ -15,6 +15,7 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/collaboration"
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 )
 
 func TestRoomWriteReceiptsRecoverExactlyAndProtectRenameBase(t *testing.T) {
@@ -139,6 +140,7 @@ func roomAPI(t *testing.T) (http.Handler, *storage.Store, storage.Room) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	storagetest.SetTeamRunner(t, s)
 	return New(s, nil, fixtureRoomService{s}), s, r
 }
 func roomRequest(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {

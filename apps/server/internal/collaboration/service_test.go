@@ -14,6 +14,7 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/remoteruns"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 )
 
 func TestDefaultRoomAndFailedCreationDoNotLeaveResources(t *testing.T) {
@@ -99,6 +100,7 @@ func TestPinnedFileReadsRetainReviewedVersionAfterPublication(t *testing.T) {
 	if err != nil || len(files) != 1 || listingCommit != resource.CurrentCommit {
 		t.Fatalf("listing %#v %s %v", files, listingCommit, err)
 	}
+	storagetest.SetTeamRunner(t, store)
 	turn, err := store.SendMessage(ctx, room.ID, storage.SendMessageInput{RequestID: "work", Content: "@assistant Revise brief."}, orchestration.ExecutionBudget{MaxTokens: 100, MaxSteps: 1, TimeoutSeconds: 10})
 	if err != nil {
 		t.Fatal(err)

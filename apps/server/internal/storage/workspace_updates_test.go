@@ -41,7 +41,7 @@ func requireMessageNotifications(t *testing.T, s *Store, room, thread string, af
 }
 
 func TestRunCompletionMessageNotifiesOnceAndReplayAppendsNothing(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	run := sendRoom(t, s, room, "run").Runs[0]
 	boot, err := s.Bootstrap(ctx, "browser")
 	if err != nil {

@@ -21,7 +21,7 @@ func testRoomAutomationPolicy(t *testing.T, s *Store, actor context.Context, roo
 }
 func sendAutomationDiscussion(t *testing.T, s *Store, actor context.Context, room Room, body string) SendResult {
 	t.Helper()
-	r, e := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: body}, roomBudget)
+	r, e := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: body, RunnerRevision: &room.RunnerRevision}, roomBudget)
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -172,7 +172,7 @@ func TestRemoteInputPreparationMeasurements(t *testing.T) {
 				run, err = h.store.GetRun(h.ctx, task.ActiveRunID)
 			} else {
 				var sent storage.SendResult
-				sent, err = h.store.SendMessage(h.actor, room.ID, storage.SendMessageInput{RequireRunner: true, RequestID: newID(), Content: "Inspect the immutable input.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision, References: refs}, budget)
+				sent, err = h.store.SendMessage(h.actor, room.ID, storage.SendMessageInput{RequestID: newID(), Content: "Inspect the immutable input.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision, References: refs}, budget)
 				if err == nil {
 					run = sent.Runs[0]
 				}
