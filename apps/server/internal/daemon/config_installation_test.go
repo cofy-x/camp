@@ -56,7 +56,12 @@ func TestInstallationSettingsRequireSameStoppedRegistration(t *testing.T) {
 	want := saved
 	want.BundleDir, want.DockerSocket = "/new", "/new.sock"
 	want.DockerBinary, want.RuntimeSource = "/docker", "server"
-	got, err := LoadConfig(saved.DataDir)
+	// The registration uses the canonical directory even when setup used an alias.
+	want.DataDir, err = filepath.EvalSymlinks(saved.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadConfig(want.DataDir)
 	if err != nil || !reflect.DeepEqual(got, want) || !reflect.DeepEqual(owner.Config, want) {
 		t.Fatal("installation update did not preserve current unrelated fields", err)
 	}
