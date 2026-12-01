@@ -1,5 +1,3 @@
-import { fileURLToPath } from 'node:url';
-
 export function browserFixture(requestedPort = process.env.E2E_PORT) {
   const value = requestedPort || '13009';
   const port = Number(value);
@@ -14,8 +12,5 @@ export function browserFixture(requestedPort = process.env.E2E_PORT) {
   return {
     port,
     baseURL: `http://127.0.0.1:${port}`,
-    manifestPath: fileURLToPath(
-      new URL(`../.data/e2e-${port}.json`, import.meta.url),
-    ),
   };
 }

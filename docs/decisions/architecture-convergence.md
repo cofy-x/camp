@@ -296,6 +296,10 @@ Ingress, explicit task commands, Work facts and historical message linking now w
 
 Room memory now requests a selected revision through the account read store. The Room catalog owns the current row and its edit revision. Historical contents and provenance come from the selected detail response. The previous browser case kept displaying a prior note body after a denied request for the current revision. The corrected view retains an accepted note through a transient failure, removes it on denial and retries the same revision. The expanded browser case passed in Chromium, Firefox, WebKit, touch and short-window Chromium.
 
+### Browser fixture process and session lifetime
+
+Two concurrent launchers could pass the same port preflight. When one later lost the bind, it deleted the live Server's sign-in manifest. The session manifest now lives in each launcher's private scratch directory. Playwright receives its file URL after the fixture verifies its own child's bind and health. A controlled child-process regression kept the winning fixture available after the contender exited, and Chromium completed a real sign-in with a padded port. Seven runtime tests passed.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

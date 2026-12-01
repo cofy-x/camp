@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { browserFixture } from '../scripts/browser-fixture';
+import { fileURLToPath } from 'node:url';
 import type { User } from '../apps/dashboard/src/team/api';
 import {
   expect,
@@ -90,7 +90,10 @@ export async function openInboxActivity(page: Page) {
 let ownerCookies: Awaited<ReturnType<BrowserContext['cookies']>> = [];
 
 export async function signIn(page: Page) {
-  const { manifestPath } = browserFixture();
+  const fixture = process.env.CAMP_E2E_MANIFEST;
+  if (!fixture)
+    throw new Error('The browser Server did not provide its session manifest.');
+  const manifestPath = fileURLToPath(fixture);
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
     dataDir: string;
     ownerCookies?: Awaited<ReturnType<BrowserContext['cookies']>>;

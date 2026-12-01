@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { browserFixture } from './browser-fixture.ts';
-import { binary, command, dispose, root, scratch } from './lib.mjs';
+import { binary, command, dispose, root, scratch, waitFor } from './lib.mjs';
 
-const { port, manifestPath } = browserFixture();
+const { port, baseURL } = browserFixture();
 // Fail early on an occupied port. Final readiness still requires the Go process
 // to announce its own successful bind after the build.
 const probe = createServer();
@@ -17,6 +18,7 @@ await new Promise((resolve, reject) =>
   probe.close((error) => (error ? reject(error) : resolve())),
 );
 const dir = await scratch();
+const manifestPath = join(dir, 'session.json');
 const children = [];
 let stopping = false;
 
@@ -24,7 +26,6 @@ async function shutdown(code = 0) {
   if (stopping) return;
   stopping = true;
   await dispose(dir, children);
-  await rm(manifestPath, { force: true });
   process.exit(code);
 }
 
@@ -32,7 +33,6 @@ process.on('SIGINT', () => void shutdown());
 process.on('SIGTERM', () => void shutdown());
 try {
   await command(process.execPath, [join(root, 'scripts/build.mjs')]);
-  await mkdir(join(root, '.data'), { recursive: true });
   await writeFile(
     manifestPath,
     JSON.stringify({ dataDir: join(dir, 'data') }),
@@ -43,7 +43,7 @@ try {
   if (stopping) throw new Error('Browser test startup was cancelled.');
   const child = spawn(binary, [], {
     cwd: dir,
-    stdio: 'inherit',
+    stdio: ['ignore', 'inherit', 'pipe'],
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
@@ -61,6 +61,11 @@ try {
   child.on('exit', (code) => {
     if (!stopping) void shutdown(code || 0);
   });
+  await waitFor(`${baseURL}/api/health`, child);
+  if (!stopping)
+    console.log(
+      `Camp browser fixture ready ${pathToFileURL(manifestPath).href}`,
+    );
 } catch (error) {
   if (!stopping) {
     console.error(error);
