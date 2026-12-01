@@ -9,6 +9,8 @@ import { GitHubEvents } from '../github/GitHubEvents';
 import { GitHubSources } from '../github/GitHubSources';
 import { GitHubVerification } from '../github/GitHubSourceVerification';
 import {
+  roomActivityPath,
+  type ActivityCursor,
   roomPoliciesPath,
   type RoomPolicies,
   sourceEventPath,
@@ -52,17 +54,6 @@ const attentionReasons: Record<string, string> = {
   stale_assessment:
     'The policy or collaboration changed during assessment. Review this event.',
 };
-
-type Cursor = { before?: number; through?: number };
-
-function activityPath(roomId: string, sourceId: string, cursor: Cursor) {
-  const query = new URLSearchParams({ direction: 'desc', limit: '20' });
-  if (cursor.before !== undefined) query.set('before', String(cursor.before));
-  if (cursor.through !== undefined)
-    query.set('through', String(cursor.through));
-  if (sourceId) query.set('sourceId', sourceId);
-  return `/rooms/${encodeURIComponent(roomId)}/automation-events?${query}`;
-}
 
 function eventStatus(event: AutomationActivityItem) {
   if (event.sourceId === 'task') return eventLabels[event.kind] ?? event.kind;
@@ -297,15 +288,15 @@ function EventHistory({
   onOpenWorkItem: (id: string) => void;
 }) {
   const store = useReadStore();
-  const [cursor, setCursor] = useState<Cursor>({});
-  const [previous, setPrevious] = useState<Cursor[]>([]);
+  const [cursor, setCursor] = useState<ActivityCursor>({});
+  const [previous, setPrevious] = useState<ActivityCursor[]>([]);
   const [state, setState] = useState<{
-    cursor: Cursor;
+    cursor: ActivityCursor;
     page?: SourceEventPage;
     error: string;
   }>({ cursor, error: '' });
   const read = useRead<SourceEventPage>(
-    activityPath(roomId, sourceId, cursor),
+    roomActivityPath(roomId, cursor, sourceId),
     { enabled: active },
   );
   const cachedHead = useRef(read.data);
@@ -313,7 +304,7 @@ function EventHistory({
     // Subscribing can begin revalidation after render and before this effect.
     // Pin the currently accepted snapshot rather than that earlier render.
     const accepted = store.snapshot<SourceEventPage>(
-      activityPath(roomId, sourceId, cursor),
+      roomActivityPath(roomId, cursor, sourceId),
     );
     if (accepted.accessDenied) {
       setState({ cursor, error: accepted.error });
@@ -349,8 +340,8 @@ function EventHistory({
   }, [cursor, read.data, read.error, read.refreshing, roomId, sourceId, store]);
 
   function refreshEvents() {
-    const head: Cursor = {};
-    const path = activityPath(roomId, sourceId, head);
+    const head: ActivityCursor = {};
+    const path = roomActivityPath(roomId, head, sourceId);
     cachedHead.current = store.peek<SourceEventPage>(path)?.data;
     void store.refresh(path);
     setCursor(head);

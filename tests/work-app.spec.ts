@@ -43,6 +43,81 @@ async function newMatterInRoom(page: Page, roomId: string, global = false) {
   ).toBeVisible();
 }
 
+test('the evidence chooser revalidates its frozen page and retains selected draft identities', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const room = await createRoom(
+    page,
+    `Evidence picker ${randomUUID().slice(0, 8)}`,
+  );
+  let status = 200;
+  const reads: string[] = [];
+  await page.route(`**/api/rooms/${room.id}/automation-events?**`, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    reads.push(query.toString());
+    if (status !== 200)
+      return route.fulfill({
+        status,
+        json: { error: `Evidence read ${status}` },
+      });
+    const older = query.has('before');
+    return route.fulfill({
+      json: {
+        items: [
+          {
+            id: older ? 'event-older' : 'event-latest',
+            preview: older ? 'Earlier review' : 'Latest review',
+            actorId: 'reviewer',
+          },
+        ],
+        hasMore: !older,
+        through: 18,
+        nextBefore: older ? null : 12,
+      },
+    });
+  });
+  await newMatterInRoom(page, room.id);
+  const form = work(page).getByRole('form', { name: 'New work', exact: true });
+  const goal = form.getByLabel('What needs to happen?', { exact: true });
+  await goal.fill('Review the evidence');
+  await form.getByText('Details', { exact: true }).click();
+  const summary = form.locator('summary').filter({ hasText: /^Evidence/ });
+  await summary.click();
+  await form.getByRole('checkbox', { name: /Latest review/ }).check();
+  await form.getByRole('button', { name: 'Older Evidence' }).click();
+  const older = form.getByRole('checkbox', { name: /Earlier review/ });
+  await expect(older).toBeVisible();
+  const frozen = 'direction=desc&limit=20&before=12&through=18';
+  expect(reads.at(-1)).toBe(frozen);
+  await summary.click();
+  status = 503;
+  await summary.click();
+  const retry = form.getByRole('button', { name: 'Retry Evidence' });
+  await expect(retry).toBeVisible();
+  await expect(older).toBeVisible();
+  status = 403;
+  await retry.click();
+  await expect(
+    form.getByRole('alert').filter({ hasText: 'Evidence read 403' }),
+  ).toBeVisible();
+  await work(page).screenshot({ path: info.outputPath('denied-evidence.png') });
+  await expect(older).toHaveCount(0);
+  await expect(
+    form.getByRole('button', { name: 'Newer Evidence' }),
+  ).toHaveCount(0);
+  await expect(summary).toHaveText('Evidence (1 selected)');
+  await expect(goal).toHaveValue('Review the evidence');
+  status = 200;
+  await retry.click();
+  await expect(older).toBeVisible();
+  expect(reads.at(-1)).toBe(frozen);
+  await form.getByRole('button', { name: 'Newer Evidence' }).click();
+  await expect(
+    form.getByRole('checkbox', { name: /Latest review/ }),
+  ).toBeChecked();
+});
+
 test('New Work separates model setup from recording and keeps its draft on return', async ({
   page,
 }) => {

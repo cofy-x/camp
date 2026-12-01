@@ -177,6 +177,24 @@ export interface AutomationReceipt {
 
 const id = encodeURIComponent;
 
+export interface ActivityCursor {
+  before?: number;
+  through?: number;
+}
+
+export function roomActivityPath(
+  roomId: string,
+  cursor: ActivityCursor,
+  sourceId = '',
+) {
+  const query = new URLSearchParams({ direction: 'desc', limit: '20' });
+  if (cursor.before !== undefined) query.set('before', String(cursor.before));
+  if (cursor.through !== undefined)
+    query.set('through', String(cursor.through));
+  if (sourceId) query.set('sourceId', sourceId);
+  return `/rooms/${id(roomId)}/automation-events?${query}`;
+}
+
 export function sourceEventPath(eventId: string) {
   return `/automation-events/${id(eventId)}`;
 }
@@ -199,22 +217,6 @@ export const automationApi = {
       `${roomPoliciesPath(room)}/${id(source)}`,
       { method: 'PUT', json: value },
     ),
-  activity: (
-    room: string,
-    options: { before?: number; through?: number; sourceId?: string },
-    signal?: AbortSignal,
-  ) => {
-    const query = new URLSearchParams({ direction: 'desc', limit: '20' });
-    if (options.before !== undefined)
-      query.set('before', String(options.before));
-    if (options.through !== undefined)
-      query.set('through', String(options.through));
-    if (options.sourceId) query.set('sourceId', options.sourceId);
-    return request<SourceEventPage>(
-      `/rooms/${id(room)}/automation-events?${query}`,
-      { signal },
-    );
-  },
   receipt: (requestId: string) =>
     request<AutomationReceipt>(`/automation-requests/${id(requestId)}`),
   cancelReceipt: (requestId: string) =>
