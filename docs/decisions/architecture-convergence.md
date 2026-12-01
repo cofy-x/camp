@@ -344,6 +344,10 @@ Two reads of private model settings could approve one revision and freeze anothe
 
 GitHub webhook, Feishu and GitHub comment credential writes now use the settings response owner for typed configuration errors. The three route trees retain their own request receipt, authorization, missing-service and success handling. Matching configuration errors globally would also change unrelated private model failures. Nine HTTP cases established the baseline and checked the exact missing-backend, invalid-input and private-storage responses after migration. Credential rotation and request replay tests passed, along with complete uncached HTTP and configuration race suites.
 
+### Model settings observation and editing
+
+An open Models panel missed settings saved by another administrator. It now observes the sanitized model settings for the account. The form retains its own edited fields and write-only key while current settings can refresh. The shared read owner accepts a confirmed write only for the original baseline. Denial clears the corresponding authorized data and a late response from a retired editor cannot affect its replacement. An earlier implementation retained the form after a forbidden write followed by a failed read, and a delayed denial erased edits after access returned. All 14 cases passed on Chromium, Firefox, WebKit, touch Chromium and short-window Chromium. All 271 frontend unit tests, typechecking, lint, format and documentation checks passed.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

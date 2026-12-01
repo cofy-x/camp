@@ -31,6 +31,18 @@ type Entry = {
   dirty: boolean;
 };
 
+function cancelRead(entry: Entry) {
+  entry.controller?.abort();
+  entry.controller = undefined;
+  entry.pending = undefined;
+}
+
+function accessDenied(error: unknown) {
+  return (
+    error instanceof APIError && (error.status === 401 || error.status === 403)
+  );
+}
+
 export class ReadStore {
   private entries = new Map<string, Entry>();
   private active = true;
@@ -53,9 +65,7 @@ export class ReadStore {
     this.active = active;
     for (const entry of this.entries.values()) {
       if (!active) {
-        entry.controller?.abort();
-        entry.controller = undefined;
-        entry.pending = undefined;
+        cancelRead(entry);
         entry.stale = true;
         entry.dirty = false;
         this.publish(entry, { ...entry.snapshot, refreshing: false });
@@ -114,6 +124,40 @@ export class ReadStore {
     this.publish(entry, { ...entry.snapshot, data, loading: false });
   }
 
+  // A confirmed write supersedes an in-flight read of its baseline. A later
+  // accepted observation or revoked scope still owns the displayed value.
+  acceptWrite<T>(path: string, baseline: T, result: T) {
+    const entry = this.entries.get(path);
+    if (
+      !entry ||
+      entry.snapshot.data !== baseline ||
+      entry.snapshot.accessDenied
+    )
+      return;
+    cancelRead(entry);
+    entry.stale = false;
+    entry.dirty = false;
+    this.publish(entry, {
+      data: result,
+      error: '',
+      loading: false,
+      refreshing: false,
+    });
+  }
+
+  // A denied write can revoke a read guarded by the same permission.
+  rejectWrite(path: string, error: unknown) {
+    if (!accessDenied(error)) return false;
+    const entry = this.entries.get(path);
+    if (entry) {
+      cancelRead(entry);
+      entry.stale = true;
+      entry.dirty = false;
+      this.publishFailure(entry, error);
+    }
+    return true;
+  }
+
   subscribe(path: string, listener: () => void) {
     const entry = this.entry(path);
     const resumed = entry.listeners.size === 0;
@@ -130,9 +174,7 @@ export class ReadStore {
       queueMicrotask(() => {
         if (entry.listeners.size) return;
         if (entry.controller) {
-          entry.controller.abort();
-          entry.controller = undefined;
-          entry.pending = undefined;
+          cancelRead(entry);
           entry.stale = true;
           entry.snapshot = { ...entry.snapshot, refreshing: false };
         }
@@ -149,6 +191,18 @@ export class ReadStore {
   private publish(entry: Entry, snapshot: ReadSnapshot<unknown>) {
     entry.snapshot = snapshot;
     for (const listener of entry.listeners) listener();
+  }
+
+  private publishFailure(entry: Entry, error: unknown) {
+    const revoked = accessDenied(error);
+    this.publish(entry, {
+      data: revoked ? undefined : entry.snapshot.data,
+      ...((revoked || entry.snapshot.accessDenied) && { accessDenied: true }),
+      error:
+        error instanceof Error ? error.message : 'Could not load this view.',
+      loading: false,
+      refreshing: false,
+    });
   }
 
   private fetch(entry: Entry): Promise<void> {
@@ -175,21 +229,7 @@ export class ReadStore {
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        const revoked =
-          error instanceof APIError &&
-          (error.status === 401 || error.status === 403);
-        this.publish(entry, {
-          data: revoked ? undefined : entry.snapshot.data,
-          ...((revoked || entry.snapshot.accessDenied) && {
-            accessDenied: true,
-          }),
-          error:
-            error instanceof Error
-              ? error.message
-              : 'Could not load this view.',
-          loading: false,
-          refreshing: false,
-        });
+        this.publishFailure(entry, error);
       })
       .finally(() => {
         if (entry.controller !== controller) return;
