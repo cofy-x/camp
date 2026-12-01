@@ -140,7 +140,7 @@ async function capture(page: Page, scene: string, includeShort = false) {
 
 async function presentation(
   page: Page,
-  reload: (item: WorkItem) => Promise<void>,
+  reload: (item: WorkItem, agent: Agent) => Promise<void>,
   initial: Partial<WorkItem> = {},
 ) {
   await signIn(page);
@@ -264,7 +264,7 @@ async function presentation(
       'evidence' | 'decisions' | 'tasks' | 'timers' | 'actions';
     return route.fulfill({ json: { items: item[kind], nextCursor: '' } });
   });
-  await reload(item);
+  await reload(item, agent);
   return {
     room,
     agent,
@@ -1218,7 +1218,36 @@ test('starting work freezes the actual finite grant and recovers the same reques
   browserName,
 }) => {
   const errors = watchPageErrors(page, browserName);
-  const value = await presentation(page, errors.reload);
+  const policyId = 'fixture-rule';
+  const value = await presentation(page, async (item, agent) => {
+    const policy = {
+      id: policyId,
+      roomId: item.roomId,
+      sourceId: 'room',
+      revision: 3,
+      ownerUserId: item.ownerUserId,
+      enabled: true,
+      mode: 'auto',
+      rules: 'Follow customer replies.',
+      allowedActorIds: [item.ownerUserId],
+      participantAgentIds: [agent.id],
+      firstAgentId: agent.id,
+      maxTurns: 4,
+      maxModelRequests: 12,
+      dailyEvaluations: 12,
+      dailyTasks: 4,
+      allowAnswers: false,
+      allowComments: false,
+      credentialConfigured: false,
+      startAfter: 0,
+    };
+    // The Room composer can read the shared policy list during reload.
+    await page.route(
+      `**/api/rooms/${item.roomId}/automation-policies`,
+      (route) => route.fulfill({ json: { policies: [policy] } }),
+    );
+    await errors.reload();
+  });
   let receipt: WorkItem | null = null;
   const bodies: WorkItemInput[] = [];
   await page.route(
@@ -1241,31 +1270,6 @@ test('starting work freezes the actual finite grant and recovers the same reques
     receipt
       ? route.fulfill({ json: { item: receipt } })
       : route.fulfill({ status: 404, json: { error: 'Not confirmed' } }),
-  );
-  const policy = {
-    id: 'fixture-rule',
-    roomId: value.room.id,
-    sourceId: 'room',
-    revision: 3,
-    ownerUserId: value.item.ownerUserId,
-    enabled: true,
-    mode: 'auto',
-    rules: 'Follow customer replies.',
-    allowedActorIds: [value.item.ownerUserId],
-    participantAgentIds: [value.agent.id],
-    firstAgentId: value.agent.id,
-    maxTurns: 4,
-    maxModelRequests: 12,
-    dailyEvaluations: 12,
-    dailyTasks: 4,
-    allowAnswers: false,
-    allowComments: false,
-    credentialConfigured: false,
-    startAfter: 0,
-  };
-  await page.route(
-    `**/api/rooms/${value.room.id}/automation-policies`,
-    (route) => route.fulfill({ json: { policies: [policy] } }),
   );
   let releaseDefaults!: () => void;
   const defaultsReady = new Promise<void>((resolve) => {
@@ -1346,7 +1350,7 @@ test('starting work freezes the actual finite grant and recovers the same reques
   await work(page).getByText('Details', { exact: true }).click();
   await work(page)
     .getByLabel('Future follow-up', { exact: true })
-    .selectOption(policy.id);
+    .selectOption(policyId);
   await expect(
     work(page).getByText(
       'Up to 6 turns · 24 model requests per collaboration',
