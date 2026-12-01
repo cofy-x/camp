@@ -332,6 +332,10 @@ Memory previously loaded its evidence controls before their Work stylesheet. Ope
 
 Only the remote manager creates Room messages in production, and it always requested a resolved Runner. New sends now require a permitted personal, Room or team destination at the storage boundary. The old flag also allowed missing fallback revisions. A baseline send with no destination created a Run. The regression now finds no Message, Run, journal entry or source event, then reuses the same request ID after configuring a destination. Fixture callers register Runners and active execution tests claim actual remote attempts. A persisted historical snapshot without Runner fields still replays and the scheduler settles it after revocation. Focused routing and recovery races, complete Linux HTTP, remote execution, collaboration and run-input race suites, and the Work follow-through gate passed.
 
+### Verification command dependencies
+
+Five operator commands imported their Camp client, ledger operations or GitHub transport from another executable command. The common client now owns origin-bound access, private evidence writes, model preflight and Run receipts. Automation's shared ledger retains its own campaign allowances and error handling. Read-only reconciliation imports the GitHub adapter directly. Seven dependencies between command entry points were removed. The two former library entry points export only main. All six commands kept their missing-argument output and exit status. All 58 local contract cases passed, including private evidence access, per-campaign ceilings, frozen revisions and the CLI module boundary.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

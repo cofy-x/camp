@@ -8,13 +8,14 @@ import process from 'node:process';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
+  isTerminalRun,
   normalizeOrigin,
   privateJSON,
   readAccess,
   runSummary,
   syncDirectory,
   validatePreflight,
-} from './verify-remote-real.mjs';
+} from './verification-client.mjs';
 import {
   DemoError,
   check,
@@ -27,7 +28,6 @@ import {
 
 const usage =
   'Usage: node scripts/demo-remote-ui.mjs --allow-two-real-runs ORIGIN ACCESS_JSON RUNNER_ID_OR_NAME SOURCE_ALIAS REPORT_DIR';
-const terminal = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
 
 function sha256(value) {
   return createHash('sha256').update(value).digest('hex');
@@ -314,7 +314,7 @@ export async function main(args = process.argv.slice(2)) {
       );
       const deadline = Date.now() + (budget.timeoutSeconds + 360) * 1000;
       let workingCaptured = false;
-      while (!terminal.has(run.status) && Date.now() < deadline) {
+      while (!isTerminalRun(run.status) && Date.now() < deadline) {
         if (!workingCaptured && ['running', 'checking'].includes(run.status)) {
           await snapshot(
             `第 ${ledger.requests.length} 次任务：远端 Agent 正在执行`,
@@ -324,7 +324,7 @@ export async function main(args = process.argv.slice(2)) {
         await pause(1000);
         ({ run } = await get(`/api/runs/${run.id}`));
       }
-      request.state = terminal.has(run.status)
+      request.state = isTerminalRun(run.status)
         ? 'terminal'
         : 'observation-timeout';
       request.run = runSummary(run);

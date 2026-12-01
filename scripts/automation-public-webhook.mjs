@@ -1,5 +1,6 @@
 // Public acceptance observes GitHub's own deliveries. It never sends a local
 // signed substitute or retries a mutation whose outcome is unknown.
+import { execFile } from 'node:child_process';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -13,6 +14,32 @@ export class PublicWebhookVerificationError extends Error {
     super(message);
     this.name = 'PublicWebhookVerificationError';
   }
+}
+
+export function ghCommand(args, input) {
+  return new Promise((resolve, reject) => {
+    const command = execFile(
+      'gh',
+      args,
+      {
+        encoding: 'utf8',
+        timeout: 30000,
+        maxBuffer: 2 << 20,
+        windowsHide: true,
+      },
+      (error, stdout) => {
+        if (error)
+          reject(
+            new PublicWebhookVerificationError(
+              'GitHub CLI request failed; no request was retried.',
+            ),
+          );
+        else resolve(stdout);
+      },
+    );
+    command.stdin.on('error', () => {});
+    command.stdin.end(input);
+  });
 }
 
 // GitHub delivery IDs exceed Number.MAX_SAFE_INTEGER. Reviver source preserves
