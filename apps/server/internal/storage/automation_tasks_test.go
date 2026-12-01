@@ -269,7 +269,7 @@ func TestAutomationTaskCreationUsesSponsorAndFiniteGrantWithoutHumanAuthorship(t
 		t.Fatal(err)
 	}
 	event := orchestration.SourceEvent{ID: "room:" + message.Message.ID, RoomID: room.ID, SourceID: "room", ThreadKey: room.ID + ":room", MessageID: message.Message.ID, Content: message.Message.Content, ActorKind: "user", ActorID: owner.ID, OccurredAt: now()}
-	candidate := orchestration.Candidate{ID: newID(), Policy: policy, Events: []orchestration.SourceEvent{event}, Budget: orchestration.ExecutionBudget{Model: roomBudget.Model, RuntimeKey: roomBudget.RuntimeKey, MaxTokens: roomBudget.MaxTokens, MaxSteps: roomBudget.MaxSteps, TimeoutSeconds: roomBudget.TimeoutSeconds}}
+	candidate := orchestration.Candidate{ID: newID(), Policy: policy, Events: []orchestration.SourceEvent{event}, Budget: roomBudget}
 	var task CollaborationTask
 	if err = s.transaction(ctx, func(tx *sql.Tx) (err error) {
 		task, err = createAutomationTask(ctx, sqlgen.New(tx), candidate, orchestration.Assessment{Outcome: "accept", Goal: "Prepare a useful document."})

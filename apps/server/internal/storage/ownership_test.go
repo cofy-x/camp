@@ -231,9 +231,7 @@ func TestOwnedAgentSharingDoesNotDelegateRunnerManagement(t *testing.T) {
 	requireCode(t, err, "forbidden")
 	_, err = s.CreateSourceImport(member, SourceImportInput{RequestID: "private", RunnerID: runner.ID, SourceID: "project", ExpectedSourceRevision: "v1", RoomName: "Private"})
 	requireCode(t, err, "forbidden")
-	budget := roomBudget
-	budget.RequireRunner = true
-	sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "delegated", Content: "Write a document", RecipientAgentIDs: []string{agent.ID}}, budget)
+	sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequireRunner: true, RequestID: "delegated", Content: "Write a document", RecipientAgentIDs: []string{agent.ID}}, roomBudget)
 	if err != nil || len(sent.Runs) != 1 || sent.Runs[0].RunnerID != runner.ID {
 		t.Fatal("Room sharing did not allow invocation", sent, err)
 	}

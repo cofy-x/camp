@@ -35,7 +35,7 @@ func githubProjectAuthority(ctx context.Context, q *sqlgen.Queries, w orchestrat
 	return automationAuthority(ctx, q, policy)
 }
 
-func startGitHubRepair(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, d *orchestration.GitHubDelivery, budget Budget) error {
+func startGitHubRepair(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, d *orchestration.GitHubDelivery, budget orchestration.ExecutionBudget) error {
 	if d.PullRequestEnvelope == "" {
 		d.PullRequestEnvelope = d.PullRequestBody()
 	}
@@ -171,7 +171,7 @@ func startGitHubRepair(ctx context.Context, q *sqlgen.Queries, w *orchestration.
 
 // A person may approve one additional finite repair after inspecting the known
 // failure. This does not resend an uncertain write or replace changed scope.
-func repairGitHubDelivery(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, revision int64, budget Budget) error {
+func repairGitHubDelivery(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, revision int64, budget orchestration.ExecutionBudget) error {
 	if actorID(ctx) != w.OwnerUserID {
 		return problem("forbidden", "Only the delivery owner can authorize a repair.")
 	}

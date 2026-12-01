@@ -2,6 +2,7 @@ package remoteruns
 
 import (
 	"context"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 	"os"
 	"path/filepath"
@@ -27,7 +28,7 @@ func (m *Manager) CreateTask(ctx context.Context, room string, in storage.Create
 		}
 	}
 	revision, model := m.models.Snapshot()
-	t, err := m.store.CreateTask(ctx, room, in, storage.Budget{RequireRunner: true, RuntimeKey: revision, Model: model.Model, MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: model.TimeoutSeconds})
+	t, err := m.store.CreateTask(ctx, room, in, model.ExecutionBudget(revision))
 	if err == nil {
 		m.Wake()
 	}
@@ -53,9 +54,9 @@ func (m *Manager) OperateTask(ctx context.Context, id, action string, in storage
 	var err error
 	if action == "continue" && in.RefreshModelSettings {
 		revision, model := m.models.Snapshot()
-		current := storage.Budget{}
+		current := orchestration.ExecutionBudget{}
 		if model.APIKey != "" || m.config.AllowFixture {
-			current = storage.Budget{RequireRunner: true, RuntimeKey: revision, Model: model.Model, MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: model.TimeoutSeconds}
+			current = model.ExecutionBudget(revision)
 		}
 		// Storage replays the original receipt before consulting these settings,
 		// even if an administrator has since removed the current connection.

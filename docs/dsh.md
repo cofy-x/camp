@@ -40,6 +40,8 @@ Agent execution has an optional **Reasoning effort** control under Settings → 
 
 Explicit reasoning requires a Runner advertising `reasoningEffortVersion: 1`. An older Runner remains eligible for provider-default work, but readiness and input preparation reject an explicit mode with an upgrade instruction. Upgrading is an operator action; the Server does not retry work or replace the mode.
 
+[Model configuration](../apps/server/internal/configuration/models.go) projects a selected revision into the [execution budget](../apps/server/internal/orchestration/events.go) shared by task admission, assessments and delivery repair. It contains the model name, private revision reference, output token and step limits, and timeout. Provider credentials and connection settings stay with the revision owner.
+
 Changing settings does not rewrite queued Runs or an existing task grant. An explicit continuation may select **Use current model settings** to freeze the current configuration for subsequent rounds, retaining earlier Runs and the existing cumulative turn/request ceilings. Its durable request identity includes that choice; an uncertain response retries the accepted authorization without adopting a later setting. A changed private model revision invalidates native session resume, including changes that keep the same model name.
 
 | Setting                         | Default | Maximum |

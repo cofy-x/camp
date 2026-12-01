@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/collaboration"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -90,7 +91,7 @@ func (f fixtureRoomService) ImportResource(ctx context.Context, name, path strin
 	return f.store.CreateResource(ctx, storage.Resource{Name: name, SourcePath: path, CurrentCommit: strings.Repeat("b", 40), Environment: env})
 }
 func (f fixtureRoomService) Send(ctx context.Context, id string, in storage.SendMessageInput) (storage.SendResult, error) {
-	return f.store.SendMessage(ctx, id, in, storage.Budget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180})
+	return f.store.SendMessage(ctx, id, in, orchestration.ExecutionBudget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180})
 }
 func (f fixtureRoomService) Cancel(ctx context.Context, id string) (storage.Run, error) {
 	r, e := f.store.GetRun(ctx, id)
@@ -314,7 +315,7 @@ func TestWorkspaceSSEReconnectUsesCommittedCursor(t *testing.T) {
 	if response.StatusCode != 200 || response.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatal(response.StatusCode)
 	}
-	if _, e = s.SendMessage(context.Background(), room.ID, storage.SendMessageInput{RequestID: "sse", Content: "Saved first", PostOnly: true}, storage.Budget{MaxTokens: 100, MaxSteps: 1, TimeoutSeconds: 10}); e != nil {
+	if _, e = s.SendMessage(context.Background(), room.ID, storage.SendMessageInput{RequestID: "sse", Content: "Saved first", PostOnly: true}, orchestration.ExecutionBudget{MaxTokens: 100, MaxSteps: 1, TimeoutSeconds: 10}); e != nil {
 		t.Fatal(e)
 	}
 	scanner := bufio.NewScanner(response.Body)

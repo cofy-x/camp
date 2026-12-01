@@ -105,7 +105,7 @@ func unavailableAutomationCandidate(c orchestration.Candidate) (orchestration.Ca
 // Claim reserves the charge and records the frozen candidate before a provider
 // call. The write transaction claims at most one candidate per Room because
 // different sources or threads can refer to the same matter.
-func (s *Store) ClaimAutomationEvaluation(ctx context.Context, modelRevision string, b Budget) (out *orchestration.Candidate, err error) {
+func (s *Store) ClaimAutomationEvaluation(ctx context.Context, modelRevision string, b orchestration.ExecutionBudget) (out *orchestration.Candidate, err error) {
 	ready, err := s.queries().ClaimableAutomationEventIDs(ctx, 1)
 	if err != nil || len(ready) == 0 {
 		return nil, err
@@ -178,7 +178,7 @@ func (s *Store) ClaimAutomationEvaluation(ctx context.Context, modelRevision str
 			if e != nil {
 				return e
 			}
-			c := orchestration.Candidate{ID: newID(), Policy: p, Events: []orchestration.SourceEvent{}, ModelRevision: modelRevision, Budget: orchestration.ExecutionBudget{Model: b.Model, RuntimeKey: b.RuntimeKey, MaxTokens: b.MaxTokens, MaxSteps: b.MaxSteps, TimeoutSeconds: b.TimeoutSeconds}}
+			c := orchestration.Candidate{ID: newID(), Policy: p, Events: []orchestration.SourceEvent{}, ModelRevision: modelRevision, Budget: b}
 			for _, r := range batch {
 				v, e := automationEvent(r)
 				if e != nil {

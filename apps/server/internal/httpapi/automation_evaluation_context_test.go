@@ -22,14 +22,14 @@ func TestAutomationEvaluationContextHTTPFrozenReadsAndBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	message, err := f.store.SendMessage(actor, f.room.ID, storage.SendMessageInput{RequestID: "assess-context", Content: "Review the request"}, storage.Budget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180})
+	message, err := f.store.SendMessage(actor, f.room.ID, storage.SendMessageInput{RequestID: "assess-context", Content: "Review the request"}, orchestration.ExecutionBudget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = f.store.CreateWorkItem(actor, f.room.ID, orchestration.WorkItemInput{RequestID: "matter", Goal: "Follow request", CompletionCriteria: "A confirmed answer", PolicyID: policy.ID, EvidenceIDs: []string{"room:" + message.Message.ID}}); err != nil {
 		t.Fatal(err)
 	}
-	candidate, err := f.store.ClaimAutomationEvaluation(context.Background(), "frozen-model", storage.Budget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180})
+	candidate, err := f.store.ClaimAutomationEvaluation(context.Background(), "frozen-model", orchestration.ExecutionBudget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180})
 	if err != nil || candidate == nil {
 		t.Fatal(candidate, err)
 	}

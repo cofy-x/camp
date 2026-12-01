@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -44,7 +45,7 @@ func TestRunActivityValidatesHistoryPositionsAndLeavesOriginalReadsExplicit(t *t
 
 func TestRunActivityRequiresCurrentEnabledMember(t *testing.T) {
 	f := newTeamFixture(t)
-	result, err := f.store.SendMessage(storage.WithUser(context.Background(), f.admin), f.room.ID, storage.SendMessageInput{RequestID: "activity-auth", Content: "Work", RecipientAgentIDs: []string{f.room.DefaultAgentID}}, storage.Budget{MaxTokens: 32, MaxSteps: 2, TimeoutSeconds: 2})
+	result, err := f.store.SendMessage(storage.WithUser(context.Background(), f.admin), f.room.ID, storage.SendMessageInput{RequestID: "activity-auth", Content: "Work", RecipientAgentIDs: []string{f.room.DefaultAgentID}}, orchestration.ExecutionBudget{MaxTokens: 32, MaxSteps: 2, TimeoutSeconds: 2})
 	if err != nil || len(result.Runs) != 1 {
 		t.Fatal(err)
 	}

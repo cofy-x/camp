@@ -442,10 +442,10 @@ func appendWorkDecision(ctx context.Context, q *sqlgen.Queries, w orchestration.
 	return q.InsertWorkDecision(ctx, sqlgen.InsertWorkDecisionParams{ID: d.ID, WorkItemID: w.ID, Value: string(raw)})
 }
 func (s *Store) CreateWorkItem(ctx context.Context, room string, in orchestration.WorkItemInput) (orchestration.WorkItem, error) {
-	return s.CreateWorkItemWithBudget(ctx, room, in, Budget{})
+	return s.CreateWorkItemWithBudget(ctx, room, in, orchestration.ExecutionBudget{})
 }
 
-func (s *Store) CreateWorkItemWithBudget(ctx context.Context, room string, in orchestration.WorkItemInput, b Budget) (out orchestration.WorkItem, err error) {
+func (s *Store) CreateWorkItemWithBudget(ctx context.Context, room string, in orchestration.WorkItemInput, b orchestration.ExecutionBudget) (out orchestration.WorkItem, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		if e := requireActor(ctx, q, false); e != nil {
@@ -521,7 +521,7 @@ func workNotice(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkIte
 	return q.InsertWorkAction(ctx, sqlgen.InsertWorkActionParams{ID: id, WorkItemID: w.ID, Kind: "inbox", Status: "delivered", Body: text, CreatedAt: now()})
 }
 
-func (s *Store) OperateWorkItem(ctx context.Context, id string, in orchestration.WorkItemOperation, b Budget) (out orchestration.WorkItem, err error) {
+func (s *Store) OperateWorkItem(ctx context.Context, id string, in orchestration.WorkItemOperation, b orchestration.ExecutionBudget) (out orchestration.WorkItem, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		if e := requireActor(ctx, q, false); e != nil {

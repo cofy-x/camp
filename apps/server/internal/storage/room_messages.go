@@ -144,7 +144,7 @@ func (s *Store) FindSendMessage(ctx context.Context, room string, input SendMess
 	}
 	return findSend(ctx, s.queries(), room, in, f)
 }
-func (s *Store) SendMessage(ctx context.Context, room string, input SendMessageInput, b Budget) (result SendResult, err error) {
+func (s *Store) SendMessage(ctx context.Context, room string, input SendMessageInput, b orchestration.ExecutionBudget) (result SendResult, err error) {
 	in, f, e := normalizedSend(input)
 	if e != nil {
 		return result, e
@@ -210,10 +210,10 @@ func (s *Store) SendMessage(ctx context.Context, room string, input SendMessageI
 			if err := enabledOwner(ctx, q, agent.OwnerUserID); err != nil {
 				return err
 			}
-			if !b.RequireRunner && !r.RunnerID.Valid && agent.PreferredRunnerID == "" {
+			if !in.RequireRunner && !r.RunnerID.Valid && agent.PreferredRunnerID == "" {
 				continue
 			}
-			if b.RequireRunner && agent.OwnerUserID == "" && agent.PreferredRunnerID == "" && r.RunnerID.Valid && (in.RunnerRevision == nil || *in.RunnerRevision != r.RunnerRevision) {
+			if in.RequireRunner && agent.OwnerUserID == "" && agent.PreferredRunnerID == "" && r.RunnerID.Valid && (in.RunnerRevision == nil || *in.RunnerRevision != r.RunnerRevision) {
 				return problem("runner_revision_conflict", "The Room execution fallback changed. Refresh before assigning work.")
 			}
 			runner, err := resolveAgentRunner(ctx, q, r, agent)

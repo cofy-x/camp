@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 )
 
 func TestTaskModelRefreshIsExplicitAndRetainsEarlierRunsAndReceipts(t *testing.T) {
@@ -28,7 +30,7 @@ func TestTaskModelRefreshIsExplicitAndRetainsEarlierRunsAndReceipts(t *testing.T
 	if err != nil || paused.Status != "needs_attention" {
 		t.Fatal("task did not retain a recoverable failed execution", err)
 	}
-	fresh := Budget{RequireRunner: true, Model: "current-model", RuntimeKey: "current-private-revision", MaxTokens: 2048, MaxSteps: 16, TimeoutSeconds: 600}
+	fresh := orchestration.ExecutionBudget{Model: "current-model", RuntimeKey: "current-private-revision", MaxTokens: 2048, MaxSteps: 16, TimeoutSeconds: 600}
 	plain := TaskOperation{RequestID: newID(), Revision: paused.Revision}
 	kept, err := s.OperateTaskWithModel(admin, paused.ID, "continue", plain, fresh)
 	if err != nil || !reflect.DeepEqual(kept.Budget, paused.Budget) {
@@ -67,10 +69,8 @@ func TestTaskModelRefreshIsExplicitAndRetainsEarlierRunsAndReceipts(t *testing.T
 		t.Fatal("refresh rewrote an earlier execution", err)
 	}
 	// An uncertain response is recovered even if today's model is unavailable.
-	replay, err := s.OperateTaskWithModel(admin, task.ID, "continue", in, Budget{})
-	retained := fresh
-	retained.RequireRunner = false // Admission-only hint, excluded from persisted settings.
-	if err != nil || replay.ActiveRunID != updated.ActiveRunID || !reflect.DeepEqual(replay.Budget, retained) || replay.TurnsUsed != updated.TurnsUsed {
+	replay, err := s.OperateTaskWithModel(admin, task.ID, "continue", in, orchestration.ExecutionBudget{})
+	if err != nil || replay.ActiveRunID != updated.ActiveRunID || !reflect.DeepEqual(replay.Budget, fresh) || replay.TurnsUsed != updated.TurnsUsed {
 		t.Fatal("replaying the accepted authorization used newer settings or ran twice", err)
 	}
 	changed := in

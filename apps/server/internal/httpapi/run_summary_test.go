@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
@@ -88,7 +89,7 @@ func TestRunSummaryDoesNotFallBackToManagedFullGet(t *testing.T) {
 
 func TestRunSummaryAndReplyRequireCurrentEnabledMember(t *testing.T) {
 	f := newTeamFixture(t)
-	sent, err := f.store.SendMessage(storage.WithUser(context.Background(), f.admin), f.room.ID, storage.SendMessageInput{RequestID: "summary-auth", Content: "Work", RecipientAgentIDs: []string{f.room.DefaultAgentID}}, storage.Budget{MaxTokens: 32, MaxSteps: 2, TimeoutSeconds: 2})
+	sent, err := f.store.SendMessage(storage.WithUser(context.Background(), f.admin), f.room.ID, storage.SendMessageInput{RequestID: "summary-auth", Content: "Work", RecipientAgentIDs: []string{f.room.DefaultAgentID}}, orchestration.ExecutionBudget{MaxTokens: 32, MaxSteps: 2, TimeoutSeconds: 2})
 	if err != nil || len(sent.Runs) != 1 {
 		t.Fatal(err)
 	}

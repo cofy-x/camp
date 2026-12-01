@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/collaboration"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -102,7 +103,7 @@ func TestSchedulerSettlesRevokedLegacyQueueWithoutAssigningRunner(t *testing.T) 
 	}
 	sent, err := store.SendMessage(actor, room.ID, storage.SendMessageInput{
 		RequestID: "legacy-request", Content: "Draft a note.", RecipientAgentIDs: []string{room.DefaultAgentID},
-	}, storage.Budget{Model: "legacy-model", MaxTokens: 1024, MaxSteps: 2, TimeoutSeconds: 60})
+	}, orchestration.ExecutionBudget{Model: "legacy-model", MaxTokens: 1024, MaxSteps: 2, TimeoutSeconds: 60})
 	if err != nil || len(sent.Runs) != 1 || sent.Runs[0].RunnerID != "" {
 		t.Fatal("could not record a legacy local request", sent, err)
 	}

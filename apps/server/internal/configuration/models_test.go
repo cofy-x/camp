@@ -227,3 +227,18 @@ func TestImportPolicyDefaultsAndSymlinkBoundary(t *testing.T) {
 		t.Fatal("prefix sibling accepted")
 	}
 }
+
+func TestExecutionBudgetProjectsOnlyFrozenModelLimits(t *testing.T) {
+	model := Model{
+		Model: "configured-model", BaseURL: "https://provider.invalid", APIKey: "synthetic-key",
+		ReasoningEffort: "high", MaxTokens: 2560, MaxSteps: 11, TimeoutSeconds: 90,
+	}
+	budget := model.ExecutionBudget("frozen-revision")
+	body, err := json.Marshal(budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != `{"model":"configured-model","runtimeKey":"frozen-revision","maxTokens":2560,"maxSteps":11,"timeoutSeconds":90}` {
+		t.Fatal("execution budget does not match its public persisted fields")
+	}
+}

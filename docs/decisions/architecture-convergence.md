@@ -316,6 +316,10 @@ The setup form derives defaults before taking ownership. If another stopped setu
 
 Runner verification resolves its selected Room against the current authorized catalog before creating an Agent or sending a sample. Runner permissions read the Agent catalog and selected Runner's grants only while that view is visible. The former local reads retained a Room or grant controls after access changed. The browser regressions covered denied and omitted Rooms, restored access, denial of either grant catalog, suspension on another tab and a lost reply after a committed grant removal. An explicit refresh recovered the outcome with one write. Ten cases passed across five browser configurations and all 27 Chromium Runner cases passed. Read-store tests distinguish the encoded Runner identity during invalidation.
 
+### Frozen execution budgets
+
+Configuration projects a model revision into one orchestration execution budget. Seven production call sites now use this projection. Task and evaluation storage use the same five persisted fields. The model settings endpoint and Work's cumulative allowance have different consumers and bounds. Room routing is a transient admission check and remains outside request fingerprints and persisted budgets. The original and migrated task/evaluation fixtures produced identical historical JSON. The new package guard detected a team storage dependency through the old event processor on both supported targets and passed after migration. Targeted route replay, repair, model refresh and assessment race tests passed, together with the complete configuration, eventflow, delivery, remote execution and HTTP race suites.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

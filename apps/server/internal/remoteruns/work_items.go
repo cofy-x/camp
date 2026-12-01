@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
-	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
 func (m *Manager) OperateWorkItem(ctx context.Context, id string, in orchestration.WorkItemOperation) (orchestration.WorkItem, error) {
@@ -13,7 +12,7 @@ func (m *Manager) OperateWorkItem(ctx context.Context, id string, in orchestrati
 	if old, found, err := m.store.FindWorkItemOperation(ctx, id, in); err != nil || found {
 		return old, err
 	}
-	var budget storage.Budget
+	var budget orchestration.ExecutionBudget
 	needsGrant := in.Kind == "execute" || in.Kind == "answer_continue" || in.Kind == "repair_delivery"
 	if in.Kind == "answer_continue" {
 		taskID, err := m.store.WorkItemActiveTask(ctx, id)
@@ -27,7 +26,7 @@ func (m *Manager) OperateWorkItem(ctx context.Context, id string, in orchestrati
 			return orchestration.WorkItem{}, problem("execution_unavailable", reason)
 		}
 		revision, model := m.models.Snapshot()
-		budget = storage.Budget{RequireRunner: true, RuntimeKey: revision, Model: model.Model, MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: model.TimeoutSeconds}
+		budget = model.ExecutionBudget(revision)
 	}
 	w, err := m.store.OperateWorkItem(ctx, id, in, budget)
 	if err == nil {
@@ -47,7 +46,7 @@ func (m *Manager) CreateWorkItem(ctx context.Context, room string, in orchestrat
 		return orchestration.WorkItem{}, problem("execution_unavailable", reason)
 	}
 	revision, model := m.models.Snapshot()
-	w, err := m.store.CreateWorkItemWithBudget(ctx, room, in, storage.Budget{RequireRunner: true, RuntimeKey: revision, Model: model.Model, MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: model.TimeoutSeconds})
+	w, err := m.store.CreateWorkItemWithBudget(ctx, room, in, model.ExecutionBudget(revision))
 	if err == nil {
 		m.Wake()
 	}

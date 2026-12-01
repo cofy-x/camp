@@ -304,7 +304,7 @@ func recordWorkHumanFact(ctx context.Context, q *sqlgen.Queries, w *orchestratio
 	return ev.ID, insertWorkFact(ctx, q, w, ev)
 }
 
-func startWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, ids []string, first, comment, requestID, hash string, b Budget) (string, error) {
+func startWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, ids []string, first, comment, requestID, hash string, b orchestration.ExecutionBudget) (string, error) {
 	if workTerminal(*w) || workExpired(*w) {
 		return "", problem("work_budget_exhausted", "This matter no longer authorizes execution.")
 	}

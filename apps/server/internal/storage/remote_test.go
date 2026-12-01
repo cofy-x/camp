@@ -49,9 +49,7 @@ func remoteTestRoom(t *testing.T, s *Store, actor context.Context, runner Runner
 }
 func sendRemoteTestRun(t *testing.T, s *Store, actor context.Context, room Room, agent Agent, request string) Run {
 	t.Helper()
-	budget := roomBudget
-	budget.RequireRunner = true
-	result, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: request, Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}, budget)
+	result, err := s.SendMessage(actor, room.ID, SendMessageInput{RequireRunner: true, RequestID: request, Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,10 +154,8 @@ func TestRemoteAdmissionFreezesRouteAndReplaysBeforeRevision(t *testing.T) {
 	room, agent := remoteTestRoom(t, s, owner, a)
 	_, err := s.SetRoomRunner(member, room.ID, b.ID, room.RunnerRevision)
 	requireCode(t, err, "forbidden")
-	budget := roomBudget
-	budget.RequireRunner = true
-	input := SendMessageInput{RequestID: "original", Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}
-	first, err := s.SendMessage(owner, room.ID, input, budget)
+	input := SendMessageInput{RequireRunner: true, RequestID: "original", Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}
+	first, err := s.SendMessage(owner, room.ID, input, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,15 +163,15 @@ func TestRemoteAdmissionFreezesRouteAndReplaysBeforeRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := s.SendMessage(owner, room.ID, input, budget)
+	replay, err := s.SendMessage(owner, room.ID, input, roomBudget)
 	if err != nil || !replay.Replayed || replay.Runs[0].RunnerID != a.ID || replay.Runs[0].ID != first.Runs[0].ID {
 		t.Fatal(replay, err)
 	}
 	input.RequestID = "new-stale"
-	_, err = s.SendMessage(owner, room.ID, input, budget)
+	_, err = s.SendMessage(owner, room.ID, input, roomBudget)
 	requireCode(t, err, "runner_revision_conflict")
 	input.RunnerRevision = &changed.RunnerRevision
-	next, err := s.SendMessage(owner, room.ID, input, budget)
+	next, err := s.SendMessage(owner, room.ID, input, roomBudget)
 	if err != nil || next.Runs[0].RunnerID != b.ID {
 		t.Fatal(next, err)
 	}

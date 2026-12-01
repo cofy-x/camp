@@ -38,7 +38,7 @@ The [lifecycle map](lifecycles.md) locates state that depends on multiple record
 | [team](../apps/server/internal/team) / [configuration](../apps/server/internal/configuration) | Authentication and private versioned administrator settings. [Private file handling](../apps/server/internal/configuration/private_files.go) owns directory permissions, atomic JSON writes and credential references. |
 | [collaboration](../apps/server/internal/collaboration) | Membership, explicit message admission and immutable evidence references |
 | [orchestration](../apps/server/internal/orchestration) | Source-event vocabulary, pure Room admission planning and task decision classification; no storage or executor dependency |
-| [eventflow](../apps/server/internal/eventflow) | Follow-up and expiry scanning, bounded tool-free assessment and external delivery. Storage owns every admission and effect transition. |
+| [eventflow](../apps/server/internal/eventflow) | Follow-up and expiry scanning, bounded tool-free assessment and external delivery. The processor uses its store interface and frozen orchestration types. Storage owns every admission and effect transition. The [Go dependency check](../scripts/server-dependencies.test.mjs) enforces this boundary on both Runner targets. |
 | [remoteruns](../apps/server/internal/remoteruns) | Admission, scheduling, model proxy, transport and publication |
 | [runnerprotocol](../apps/server/internal/runnerprotocol) | Versioned, storage-independent machine wire types and terminal Runner result status values |
 | [daemon](../apps/server/internal/daemon) | Outbound connection, durable inbox/outbox, authorization watchdog and retained uploads |

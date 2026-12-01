@@ -8,10 +8,11 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
-var roomBudget = Budget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180}
+var roomBudget = orchestration.ExecutionBudget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180}
 
 func roomFixture(t *testing.T) (*Store, Room, Agent) {
 	t.Helper()
@@ -459,7 +460,7 @@ func TestFailedRunContextIncludesActualOutcomeAndAgentOutput(t *testing.T) {
 }
 
 // Fixtures that exercise execution explicitly address the room's assistant.
-func sendToAssistant(s *Store, ctx context.Context, roomID string, input SendMessageInput, budget Budget) (SendResult, error) {
+func sendToAssistant(s *Store, ctx context.Context, roomID string, input SendMessageInput, budget orchestration.ExecutionBudget) (SendResult, error) {
 	if !input.PostOnly && input.RecipientAgentIDs == nil {
 		room, err := s.GetRoom(ctx, roomID)
 		if err != nil {

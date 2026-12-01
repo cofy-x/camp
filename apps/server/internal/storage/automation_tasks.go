@@ -38,8 +38,7 @@ func createAutomationTask(ctx context.Context, q *sqlgen.Queries, c orchestratio
 			in.ThreadRootID = m.ID
 		}
 	}
-	budget := Budget{RequireRunner: true, Model: c.Budget.Model, RuntimeKey: c.Budget.RuntimeKey, MaxTokens: c.Budget.MaxTokens, MaxSteps: c.Budget.MaxSteps, TimeoutSeconds: c.Budget.TimeoutSeconds}
-	t, err := createTaskTx(ctx, q, p.RoomID, in, budget, taskCreation{RequesterUserID: p.OwnerUserID, OriginAuthorKind: "system", OriginAuthorName: "Automation", MaxTurns: p.MaxTurns, MaxModelRequests: p.MaxModelRequests})
+	t, err := createTaskTx(ctx, q, p.RoomID, in, c.Budget, taskCreation{RequesterUserID: p.OwnerUserID, OriginAuthorKind: "system", OriginAuthorName: "Automation", MaxTurns: p.MaxTurns, MaxModelRequests: p.MaxModelRequests})
 	if err != nil {
 		return t, err
 	}

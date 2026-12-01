@@ -165,7 +165,8 @@ func (m *Manager) Send(ctx context.Context, room string, input storage.SendMessa
 		}
 	}
 	revision, model := m.models.Snapshot()
-	result, err := m.store.SendMessage(ctx, room, input, storage.Budget{Model: model.Model, RuntimeKey: revision, MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: model.TimeoutSeconds, RequireRunner: true})
+	input.RequireRunner = true
+	result, err := m.store.SendMessage(ctx, room, input, model.ExecutionBudget(revision))
 	if err == nil {
 		m.Wake()
 	}

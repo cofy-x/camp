@@ -187,15 +187,8 @@ type WorkspaceEvent struct {
 	WorkItemID string `json:"workItemId,omitempty"`
 	CreatedAt  string `json:"createdAt"`
 }
-type Budget struct {
-	RequireRunner  bool   `json:"-"`
-	Model          string `json:"model"`
-	RuntimeKey     string `json:"runtimeKey"`
-	MaxTokens      int    `json:"maxTokens"`
-	MaxSteps       int    `json:"maxSteps"`
-	TimeoutSeconds int    `json:"timeoutSeconds"`
-}
 type SendMessageInput struct {
+	RequireRunner     bool             `json:"-"` // Server admission policy, excluded from client input and receipt hashes.
 	RunnerRevision    *int64           `json:"runnerRevision,omitempty"`
 	References        []ReferenceInput `json:"references,omitempty"`
 	RequestID         string           `json:"requestId"`

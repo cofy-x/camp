@@ -6,7 +6,7 @@ for (const [GOOS, GOARCH] of [
   ['linux', 'amd64'],
   ['darwin', 'arm64'],
 ]) {
-  test(`the ${GOOS} Runner has no dependency on team storage`, () => {
+  test(`the ${GOOS} Runner and event processor have no dependency on team storage`, () => {
     const dependencies = execFileSync(
       process.env.GO || 'go',
       [
@@ -14,6 +14,7 @@ for (const [GOOS, GOARCH] of [
         '-deps',
         './apps/server/internal/daemon',
         './apps/server/internal/nativeexecutor',
+        './apps/server/internal/eventflow',
       ],
       {
         encoding: 'utf8',

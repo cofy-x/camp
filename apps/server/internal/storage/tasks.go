@@ -174,7 +174,7 @@ func taskParticipant(t CollaborationTask, id string) (TaskParticipant, bool) {
 	}
 	return TaskParticipant{}, false
 }
-func (s *Store) CreateTask(ctx context.Context, roomID string, in CreateTaskInput, b Budget) (out CollaborationTask, err error) {
+func (s *Store) CreateTask(ctx context.Context, roomID string, in CreateTaskInput, b orchestration.ExecutionBudget) (out CollaborationTask, err error) {
 	in.Goal = strings.TrimSpace(in.Goal)
 	if !validText(in.Goal, MaxRunPromptSize, false) {
 		return out, problem("invalid_task", "Provide a collaboration goal of at most 8192 bytes.")
@@ -246,7 +246,7 @@ type taskCreation struct {
 
 // createTaskTx freezes the grant and creates its visible origin. Callers append
 // initial evidence and enqueue the first round in this same transaction.
-func createTaskTx(ctx context.Context, q *sqlgen.Queries, roomID string, in CreateTaskInput, b Budget, grant taskCreation) (out CollaborationTask, err error) {
+func createTaskTx(ctx context.Context, q *sqlgen.Queries, roomID string, in CreateTaskInput, b orchestration.ExecutionBudget, grant taskCreation) (out CollaborationTask, err error) {
 	if !validText(in.Goal, MaxRunPromptSize, false) || b.MaxTokens < 1 || b.MaxSteps < 1 || b.TimeoutSeconds < 1 || grant.MaxTurns < 1 || grant.MaxModelRequests < 1 {
 		return out, problem("invalid_task", "Provide a goal and finite execution allowance.")
 	}
@@ -363,11 +363,11 @@ func (s *Store) OperateTask(ctx context.Context, id, action string, in TaskOpera
 
 // OperateTaskWithModel applies trusted current settings only when the requester
 // explicitly refreshes the model for future rounds. Earlier Runs stay immutable.
-func (s *Store) OperateTaskWithModel(ctx context.Context, id, action string, in TaskOperation, model Budget) (CollaborationTask, error) {
+func (s *Store) OperateTaskWithModel(ctx context.Context, id, action string, in TaskOperation, model orchestration.ExecutionBudget) (CollaborationTask, error) {
 	return s.operateTask(ctx, id, action, in, &model)
 }
 
-func (s *Store) operateTask(ctx context.Context, id, action string, in TaskOperation, model *Budget) (out CollaborationTask, err error) {
+func (s *Store) operateTask(ctx context.Context, id, action string, in TaskOperation, model *orchestration.ExecutionBudget) (out CollaborationTask, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		if e := requireActor(ctx, q, false); e != nil {
