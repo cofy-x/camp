@@ -45,7 +45,7 @@ type Config struct {
 }
 
 // Run serves the desktop until its caller cancels ctx or the listener fails.
-func Run(ctx context.Context, config Config) error {
+func Run(ctx context.Context, config Config) (result error) {
 	if (config.TLSCert == "") != (config.TLSKey == "") {
 		return errors.New("TLS certificate and key must be configured together")
 	}
@@ -83,7 +83,11 @@ func Run(ctx context.Context, config Config) error {
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	defer store.Close()
+	defer func() {
+		if err := store.DrainAndClose(); err != nil {
+			result = errors.Join(result, fmt.Errorf("close database: %w", err))
+		}
+	}()
 	auth, err := team.Open(ctx, store, config.DataDir)
 	if err != nil {
 		return fmt.Errorf("initialize team authentication: %w", err)

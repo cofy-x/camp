@@ -241,7 +241,7 @@ Brief WSS loss can preserve an Attempt while an independent model stream continu
 
 [Native session eligibility](../apps/server/internal/nativeexecutor/executor.go) requires completed native work, acknowledged shutdown, normal exit and accepted Camp completion, plus matching Runner/storage/runtime/generation. Cancellation, missing state or uncertain exit invalidates resume. The next explicit request rebuilds bounded visible context and announces it; an uncertain prompt is never replayed automatically. File-version changes are announced without necessarily resetting context; Agent/resource/configuration changes can require a generation.
 
-Server claims its ownership fence before migration/recovery. Each daemon owns its journal and bridge lock; startup resets only its private runtime home. Other Runners remain untouched. Server shutdown closes SSE/control streams and model streams, then drains HTTP and closes SQLite. Daemons enforce their own leases.
+Server claims its ownership fence before migration/recovery. Each daemon owns its journal and bridge lock; startup resets only its private runtime home. Other Runners remain untouched. Server shutdown closes SSE/control streams and model streams, then drains HTTP and its workers. It waits for pending SQLite connection opens and rollbacks to finish before closing the database and releasing the data-directory lock. Daemons enforce their own leases.
 
 ## Human review and delivery
 
