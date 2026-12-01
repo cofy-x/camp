@@ -1,8 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Select } from '@cofy-x/camp-platinum';
 import projectRuntime from '../../../../../tools/project-runtime/package.json';
-import type { Environment, Resource } from '../workspace/api';
-import { workspaceApi } from '../workspace/api';
+import {
+  readResource,
+  saveResource,
+  type Environment,
+  type Resource,
+} from './resource';
 import { APIError } from '../../shared/api/http';
 import {
   confirmEnvironmentSave,
@@ -127,7 +131,7 @@ export function EnvironmentEditor({
     desired?: Environment | null,
     editing = editVersion.current,
   ) {
-    const { resource: latest } = await workspaceApi.resource(resourceId);
+    const { resource: latest } = await readResource(resourceId);
     const matched =
       desired !== undefined && sameEnvironment(latest.environment, desired);
     setSnapshot((current) => {
@@ -175,7 +179,7 @@ export function EnvironmentEditor({
     try {
       const environment = draftEnvironment;
       desired = environment;
-      const result = await workspaceApi.saveResource(resourceId, {
+      const result = await saveResource(resourceId, {
         expectedRevision: observed.baselineRevision,
         environment,
       });

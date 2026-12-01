@@ -25,7 +25,7 @@ import {
   type EnvironmentSettings,
   type StorageSettings,
 } from './api';
-import { workspaceApi } from '../workspace/api';
+import { importResource } from '../library/resource';
 import { GettingReady } from './GettingReady';
 import { useReadiness } from './useReadiness';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
@@ -812,8 +812,7 @@ export function Settings(props: AppWindowProps) {
                         event.preventDefault();
                         setPending(true);
                         setError('');
-                        void workspaceApi
-                          .importResource(importName, importPath)
+                        void importResource(importName, importPath)
                           .then(({ resource }) => {
                             setNotice('Copy imported to Library.');
                             void team.navigate({

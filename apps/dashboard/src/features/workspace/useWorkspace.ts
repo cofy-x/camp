@@ -1,14 +1,8 @@
 import { useLayoutEffect, useState } from 'react';
 import { useTeam } from '../../team/TeamContext';
 import { useRead, useReadPage } from '../../shared/reads/useRead';
-import type {
-  Agent,
-  Message,
-  Resource,
-  Room,
-  RunTimeline,
-  WorkspaceStatus,
-} from './api';
+import type { Resource } from '../library/resource';
+import type { Agent, Message, Room, RunTimeline, WorkspaceStatus } from './api';
 import { readStored, writeStored } from './conversationState';
 
 interface MessageWindow {

@@ -1,4 +1,4 @@
-import type { EnvironmentCheck } from '../workspace/api';
+import type { EnvironmentCheck } from './resource';
 
 export interface EditableCheck {
   id: string;

@@ -1,5 +1,6 @@
 import { request } from '../../shared/api/http';
-import type { Reference, Resource, Room } from '../workspace/api';
+import type { Reference, Room } from '../workspace/api';
+import type { Resource } from './resource';
 
 export interface RunnerSourceProvenance {
   kind: 'source';

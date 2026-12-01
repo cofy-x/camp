@@ -5,7 +5,8 @@ import {
   type MenuItem,
 } from '@cofy-x/camp-platinum';
 import { goalTitle } from '../../shared/content/goal-title';
-import type { Message, Resource } from './api';
+import type { Resource } from '../library/resource';
+import type { Message } from './api';
 import { References } from './References';
 
 export function SystemMessage({

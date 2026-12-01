@@ -5,7 +5,7 @@ import { useAccount } from '../../team/AuthContext';
 import { documentDigest, useLibraryPublication } from './useLibraryPublication';
 import { readTextFile } from './textFile';
 import { registerDraftWriter } from '../../team/draftRegistry';
-import { workspaceApi } from '../workspace/api';
+import { readResource } from './resource';
 import { filePreviewByteLimit } from '../../shared/content/readFilePreview';
 
 interface Draft {
@@ -93,7 +93,7 @@ export function DocumentEditor({
     setPending(true);
     setError('');
     try {
-      const { resource: current } = await workspaceApi.resource(resourceId);
+      const { resource: current } = await readResource(resourceId);
       const text = await readTextFile(
         resourceId,
         path,

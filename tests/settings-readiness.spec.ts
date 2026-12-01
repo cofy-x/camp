@@ -1,9 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import type {
   ModelSettings,
   Readiness,
 } from '../apps/dashboard/src/features/settings/api';
-import { openApp, settings, signIn, workspace } from './team-helpers';
+import {
+  createRoom,
+  library,
+  openApp,
+  settings,
+  signIn,
+  workspace,
+} from './team-helpers';
 import { fixtureNotifications } from './fixture-notifications';
 import type { User } from '../apps/dashboard/src/team/api';
 
@@ -572,6 +580,67 @@ for (const lateStatus of [200, 403])
       app.getByText('Model settings saved.', { exact: true }),
     ).toHaveCount(0);
   });
+
+test('Storage imports the chosen Server directory and opens the returned Library resource', async ({
+  page,
+}) => {
+  await signIn(page);
+  const room = await createRoom(
+    page,
+    `Import destination ${randomUUID().slice(0, 8)}`,
+  );
+  const receipt = await (
+    await page.request.get(`/api/resources/${room.resourceId}`)
+  ).json();
+  await page.route('**/api/settings/storage', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), importRoots: ['/allowed'] },
+    });
+  });
+  const writes: unknown[] = [];
+  await page.route('**/api/resources', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const input = route.request().postDataJSON();
+    writes.push(input);
+    if (input.path !== '/allowed/notes')
+      return route.fulfill({
+        status: 403,
+        json: { error: 'The directory is outside the allowed import roots.' },
+      });
+    return route.fulfill({ json: receipt });
+  });
+  await openApp(page, 'Settings');
+  await selectPanel(page, 'storage', 'Storage');
+  const form = settings(page).getByRole('group', {
+    name: 'Import from Server',
+  });
+  const name = form.getByLabel('Name', { exact: true });
+  const path = form.getByLabel('Server directory');
+  const save = form.getByRole('button', { name: 'Import Copy' });
+  await name.fill('Project notes');
+  await path.fill('/outside');
+  await save.click();
+  await expect(settings(page).getByRole('alert')).toContainText(
+    'outside the allowed import roots',
+  );
+  await expect(name).toHaveValue('Project notes');
+  await expect(path).toHaveValue('/outside');
+  await path.fill('/allowed/notes');
+  const files = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname ===
+      `/api/resources/${room.resourceId}/files`,
+  );
+  await save.click();
+  expect((await files).ok()).toBe(true);
+  await expect(library(page)).toBeVisible();
+  expect(writes).toEqual([
+    { name: 'Project notes', path: '/outside' },
+    { name: 'Project notes', path: '/allowed/notes' },
+  ]);
+});
 
 test('remote environment settings show Server concurrency without inventing Runner limits', async ({
   page,

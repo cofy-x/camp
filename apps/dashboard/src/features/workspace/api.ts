@@ -1,4 +1,5 @@
 import { request } from '../../shared/api/http';
+import type { Environment, EnvironmentCheck } from '../library/resource';
 
 export type RunStatus =
   | 'queued'
@@ -40,31 +41,6 @@ export interface Room {
   runnerRevision?: number;
   activitySeq: number;
   lastMessageSeq: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface EnvironmentCheck {
-  name: string;
-  script?: string;
-  arguments?: string[];
-  directory?: string;
-}
-
-export interface Environment {
-  kind?: 'node' | 'command';
-  nodeVersion?: string;
-  packageManager?: string;
-  checks?: EnvironmentCheck[] | null;
-}
-
-export interface Resource {
-  id: string;
-  name: string;
-  sourcePath: string;
-  currentCommit: string;
-  environment: Environment | null;
-  revision: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -370,25 +346,6 @@ export const workspaceApi = {
     request<{ run: Run }>(`/runs/${id(runId)}/cancel`, {
       method: 'POST',
       json: {},
-    }),
-  importResource: (name: string, path: string) =>
-    request<{ resource: Resource }>('/resources', {
-      method: 'POST',
-      json: { name, path },
-    }),
-  resource: (resourceId: string, signal?: AbortSignal) =>
-    request<{ resource: Resource }>(`/resources/${id(resourceId)}`, { signal }),
-  saveResource: (
-    resourceId: string,
-    value: {
-      expectedRevision: number;
-      name?: string;
-      environment?: Environment | null;
-    },
-  ) =>
-    request<{ resource: Resource }>(`/resources/${id(resourceId)}`, {
-      method: 'PATCH',
-      json: value,
     }),
   patchURL: (runId: string) => `/api/runs/${id(runId)}/patch`,
 };

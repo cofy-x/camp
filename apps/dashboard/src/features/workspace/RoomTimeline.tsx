@@ -14,14 +14,8 @@ import {
 } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
-import type {
-  Agent,
-  Message,
-  Reference,
-  Resource,
-  Room,
-  RunTimeline,
-} from './api';
+import type { Resource } from '../library/resource';
+import type { Agent, Message, Reference, Room, RunTimeline } from './api';
 import { isActiveRun, statusLabel, workspaceApi } from './api';
 import { AgentResult } from './AgentResult';
 import { Composer } from './Composer';
