@@ -320,6 +320,10 @@ Runner verification resolves its selected Room against the current authorized ca
 
 Configuration projects a model revision into one orchestration execution budget. Seven production call sites now use this projection. Task and evaluation storage use the same five persisted fields. The model settings endpoint and Work's cumulative allowance have different consumers and bounds. Room routing is a transient admission check and remains outside request fingerprints and persisted budgets. The original and migrated task/evaluation fixtures produced identical historical JSON. The new package guard detected a team storage dependency through the old event processor on both supported targets and passed after migration. Targeted route replay, repair, model refresh and assessment race tests passed, together with the complete configuration, eventflow, delivery, remote execution and HTTP race suites.
 
+### Package ownership inventory
+
+The direct import lists on Linux amd64 and Darwin ARM64 locate the composition roots, external ingress and delivery, native process ownership, host storage, service logging, HTTP downloads, generated queries and packaging. The package map now identifies these owners beside their existing operating contracts. The inventory links to the implementation for each responsibility. The documentation checker verified all local links, anchors and toolchain pins.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.
