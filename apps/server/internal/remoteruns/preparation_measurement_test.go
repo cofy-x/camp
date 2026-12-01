@@ -205,7 +205,7 @@ func TestRemoteInputPreparationMeasurements(t *testing.T) {
 				return err
 			})
 			measure("projectArchive", func() error {
-				artifact, err := writeArtifact(filepath.Join(directory, "project.tar"), func(w io.Writer) error { return m.files.ExportArchive(h.ctx, resourceID, run.BaselineCommit, w) })
+				artifact, err := writeArtifact(filepath.Join(directory, "project.tar"), "", func(w io.Writer) error { return m.files.ExportArchive(h.ctx, resourceID, run.BaselineCommit, w) })
 				row.ArchiveBytes = artifact.Bytes
 				return err
 			})
@@ -219,7 +219,7 @@ func TestRemoteInputPreparationMeasurements(t *testing.T) {
 				if references == "" {
 					return nil
 				}
-				_, err := writeArtifact(filepath.Join(directory, "references.tar"), func(w io.Writer) error { return resources.WriteArchive(h.ctx, references, w) })
+				_, err := writeArtifact(filepath.Join(directory, "references.tar"), "", func(w io.Writer) error { return resources.WriteArchive(h.ctx, references, w) })
 				return err
 			})
 			measure("prepare", func() error { return m.prepare(h.ctx, run, attempt) })

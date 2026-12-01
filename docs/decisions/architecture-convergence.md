@@ -368,6 +368,10 @@ The Server emits UTC RFC3339Nano timestamps with variable fractional precision. 
 
 A clean checkout at daa36cc ran 1,292 browser cases. Four failed, one per project, because a nested Server read the checkout dist/camp before a separate build created it. Running the same four cases after that build passed. The launcher now records its compiled executable in the private session manifest. Nested Servers and Runners read that same path and shutdown removes the binary with the fixture. All 48 cases from the four dependent specs then passed in a fresh checkout without a dist/camp, with no skips or retries. The launcher, typecheck, lint, format and docs checks passed.
 
+### Recovering frozen input before command activation
+
+A shipped preparation sequence could retain the project digest and path before it saved the Runner command. A restart could replace those original archive bytes even when activation subsequently rejected the rebuilt digest. Recovery now verifies the current operation directory, keeps existing matching bytes, rejects a conflict without replacing either version, and recreates a missing file only after a matching digest. A stopped restore to a new directory retains the old receipt as data and serves only the verified local archive. The storage command and input mutations used by old test setups were retired. New work and tests activate through the same transactional owner. Three red archive cases and two relocated restores passed after the change, including authenticated HTTP access with the old root absent or altered. All affected ordinary Go suites, targeted recovery races and the Work gate passed.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

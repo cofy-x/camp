@@ -17,7 +17,7 @@ func TestAutomationExplicitRunStillFansOutContextWithoutAnotherAuthorization(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, attempt := prepareTaskTestAttempt(t, s, run)
+	run, attempt := prepareTestAttempt(t, s, run)
 	if run.TaskInputRevision != 0 {
 		t.Fatal("fixture did not freeze the attempt before intake", run.TaskInputRevision)
 	}

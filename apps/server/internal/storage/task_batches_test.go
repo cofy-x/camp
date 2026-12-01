@@ -43,7 +43,7 @@ func TestTaskBatchesCoverOnlySuccessfulContiguousRangesWithinFiniteGrant(t *test
 	task = appendBatch(t, s, actor, task, 141, strings.Repeat("x", 3000)+" Keep every original.")
 	for round := range 6 {
 		run, _ := s.GetRun(ctx, task.ActiveRunID)
-		run, a := prepareTaskTestAttempt(t, s, run)
+		run, a := prepareTestAttempt(t, s, run)
 		if run.TaskInputProtocol != 1 || run.TaskInputAfter != int64(round*20) || run.TaskInputRevision != int64((round+1)*20) {
 			t.Fatal("unbounded or skipped batch", run)
 		}
@@ -166,7 +166,7 @@ func TestTaskReadCapabilityIsPrivateStableFrozenAndRevoked(t *testing.T) {
 			if _, _, err := s.TaskReadCapability(ctx, run.ID, run.RunnerID); err == nil {
 				t.Fatal("Run identity was accepted as Attempt")
 			}
-			run, a := prepareTaskTestAttempt(t, s, run)
+			run, a := prepareTestAttempt(t, s, run)
 			if _, _, err := s.TaskReadCapability(ctx, a.ID, "other-runner"); err == nil {
 				t.Fatal("foreign machine received capability")
 			}
@@ -239,7 +239,7 @@ func TestLegacyPendingBodiesAndActiveRoundsSurvivePromotion(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
-	run, a := prepareTaskTestAttempt(t, s, run)
+	run, a := prepareTestAttempt(t, s, run)
 	task = appendBatch(t, s, actor, task, 130, strings.Repeat("x", 3000)+" New original")
 	again, err := s.OperateTask(actor, task.ID, "inputs", request)
 	if err != nil || again.Revision != receipt.Revision || len(again.Inputs) != 1 || again.InputProtocol != 0 {
@@ -396,7 +396,7 @@ func TestUncertainBatchRetainsOriginalsWithoutCoverageOrAutomaticRound(t *testin
 	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	task = appendBatch(t, s, actor, task, 25, strings.Repeat("x", 3000))
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
-	run, a := prepareTaskTestAttempt(t, s, run)
+	run, a := prepareTestAttempt(t, s, run)
 	run.Status = "interrupted"
 	run.Error = "Unknown provider outcome."
 	if _, err := s.FinishRemoteRun(ctx, a.ID, run.RunnerID, newID(), strings.Repeat("f", 64), run, "Uncertain", false, true); err != nil {

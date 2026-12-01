@@ -143,17 +143,7 @@ func TestRunStreamQualification(t *testing.T) {
 						t.Fatal(err)
 					}
 					queued := sendRemoteTestRun(t, s, owner, room, agent, fmt.Sprintf("stream-%d", i))
-					run, attempt, err := s.ClaimRemoteRun(ctx, queued.ID, queued.RunnerID, time.Minute)
-					if err != nil {
-						t.Fatal(err)
-					}
-					command, _ := json.Marshal(map[string]string{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start"})
-					if err = s.SaveAttemptCommand(ctx, attempt.ID, command, fmt.Sprintf("%064x", i+1)); err != nil {
-						t.Fatal(err)
-					}
-					if _, err = s.AcceptAttempt(ctx, attempt.ID, run.RunnerID); err != nil {
-						t.Fatal(err)
-					}
+					run, attempt := prepareTestAttempt(t, s, queued)
 					run.Output = strings.Repeat("x", initial)
 					run.AgentSnapshot.Instructions = strings.Repeat("Frozen instruction. ", 3200)
 					run.Prompt = strings.Repeat("Brief. ", 1000)

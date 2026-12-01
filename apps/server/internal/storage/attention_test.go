@@ -325,7 +325,7 @@ func TestAttentionTaskRecoveryLeavesHistoricalRunFailureInActivity(t *testing.T)
 		t.Fatal(err)
 	}
 	run, _ := s.GetRun(owner, task.ActiveRunID)
-	_, attempt := prepareTaskTestAttempt(t, s, run)
+	_, attempt := prepareTestAttempt(t, s, run)
 	if _, err = s.InterruptAttempt(ctx, attempt.ID, "The connection ended before completion."); err != nil {
 		t.Fatal(err)
 	}

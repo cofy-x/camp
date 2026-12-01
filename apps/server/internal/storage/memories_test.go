@@ -275,7 +275,7 @@ func TestMemoryRunFreezesOnceAndRejectsCallerReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, attempt := prepareTaskTestAttempt(t, s, run)
+	run, attempt := prepareTestAttempt(t, s, run)
 	if !run.MemoriesFrozen || len(run.Memories) != 1 || run.Memories[0].Revision != 1 {
 		t.Fatal(run.Memories)
 	}

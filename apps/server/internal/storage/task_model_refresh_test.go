@@ -16,7 +16,7 @@ func TestTaskModelRefreshIsExplicitAndRetainsEarlierRunsAndReceipts(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, attempt := prepareTaskTestAttempt(t, s, first)
+	first, attempt := prepareTestAttempt(t, s, first)
 	if err = s.BeginAttemptModel(admin, attempt.ID, first.RunnerID); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestTaskModelRefreshIsExplicitAndRetainsEarlierRunsAndReceipts(t *testing.T
 	if err != nil || second.RuntimeKey != first.RuntimeKey || second.MaxTokens != first.MaxTokens {
 		t.Fatal("ordinary Continue changed its original per-request grant", err)
 	}
-	second, nextAttempt := prepareTaskTestAttempt(t, s, second)
+	second, nextAttempt := prepareTestAttempt(t, s, second)
 	if _, err = s.InterruptAttempt(admin, nextAttempt.ID, "Explicit configuration refresh is required."); err != nil {
 		t.Fatal(err)
 	}

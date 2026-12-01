@@ -142,7 +142,7 @@ func TestOrchestrationTaskInputsReuseGrantAndContinuationRecordsAllowance(t *tes
 		}
 	}
 	run, _ := s.GetRun(ctx, answered.ActiveRunID)
-	_, attempt := prepareTaskTestAttempt(t, s, run)
+	_, attempt := prepareTestAttempt(t, s, run)
 	if _, err := s.InterruptAttempt(ctx, attempt.ID, "Simulated process interruption."); err != nil {
 		t.Fatal(err)
 	}

@@ -249,7 +249,7 @@ func (m *Manager) receiveArtifact(w http.ResponseWriter, r *http.Request, id str
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Minute))
 	r.Body = http.MaxBytesReader(w, r.Body, p.MaxArchiveBytes)
 	defer r.Body.Close()
-	manifest, err := writeArtifact(path, func(output io.Writer) error {
+	manifest, err := writeArtifact(path, "", func(output io.Writer) error {
 		h := sha256.New()
 		_, err := io.Copy(io.MultiWriter(output, h), r.Body)
 		if err != nil {

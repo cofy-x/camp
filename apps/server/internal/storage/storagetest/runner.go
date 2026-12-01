@@ -2,7 +2,9 @@
 package storagetest
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,7 +44,7 @@ func StartAttempt(t *testing.T, store *storage.Store, queued storage.Run) (stora
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = store.ActivateAttempt(ctx, attempt.ID, storage.PreparedAttempt{Conversation: *attempt.Preparation, InputDigest: strings.Repeat("a", 64), InputPath: filepath.Join(t.TempDir(), "project.tar"), Command: command, ModelTokenHash: strings.Repeat("b", 64)})
+	_, err = store.ActivateAttempt(ctx, attempt.ID, storage.PreparedAttempt{Conversation: *attempt.Preparation, InputDigest: strings.Repeat("a", 64), InputPath: filepath.Join(t.TempDir(), "project.tar"), Command: command, ModelTokenHash: fmt.Sprintf("%x", sha256.Sum256([]byte(attempt.ID)))})
 	if err != nil {
 		t.Fatal(err)
 	}

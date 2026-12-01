@@ -207,7 +207,7 @@ func TestWorkIntentOneStepStopPersistsUntilActiveCleanupAndNeverReopens(t *testi
 			var attempt Attempt
 			if running {
 				enableTaskInputs(t, s, run.RunnerID)
-				run, attempt = prepareTaskTestAttempt(t, s, run)
+				run, attempt = prepareTestAttempt(t, s, run)
 			}
 			w, e = s.GetWorkItem(actor, w.ID)
 			if e != nil {

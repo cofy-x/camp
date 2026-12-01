@@ -230,7 +230,7 @@ func TestTaskFailedRoundDoesNotCoverInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
-	run, attempt := prepareTaskTestAttempt(t, s, run)
+	run, attempt := prepareTestAttempt(t, s, run)
 	run.Status = "failed"
 	run.Error = "The fixture did not complete."
 	if _, err := s.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, "failed-receipt", strings.Repeat("e", 64), run, "", false, true); err != nil {

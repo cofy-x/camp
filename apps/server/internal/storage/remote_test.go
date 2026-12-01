@@ -61,11 +61,15 @@ func prepareTestAttempt(t *testing.T, s *Store, run Run) (Run, Attempt) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, _ := json.Marshal(map[string]string{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start"})
-	if err = s.SaveAttemptCommand(ctx, attempt.ID, command, strings.Repeat("f", 64)); err != nil {
+	if _, err = s.ActivateAttempt(ctx, attempt.ID, preparedTestInput(t, attempt)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.AcceptAttempt(ctx, attempt.ID, run.RunnerID); err != nil {
+	attempt, err = s.AcceptAttempt(ctx, attempt.ID, run.RunnerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err = s.GetRun(ctx, run.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return run, attempt
@@ -245,16 +249,16 @@ func TestRemotePublicationReceiptAndEventsAreAtomicAndIdempotent(t *testing.T) {
 	runner, _ := enrollTestRunner(t, s, owner, "alpha")
 	room, agent := remoteTestRoom(t, s, owner, runner)
 	run, attempt := prepareTestAttempt(t, s, sendRemoteTestRun(t, s, owner, room, agent, "run"))
-	if err := s.SaveAttemptCommand(ctx, attempt.ID, json.RawMessage(`{"id":"wrong"}`), strings.Repeat("f", 64)); err == nil {
-		t.Fatal("command changed after acceptance")
-	}
+	changed := PreparedAttempt{Conversation: *attempt.Preparation, InputDigest: attempt.InputDigest, InputPath: attempt.InputPath, Command: json.RawMessage(`{"id":"wrong"}`), ModelTokenHash: attempt.ModelTokenHash}
+	_, err := s.ActivateAttempt(ctx, attempt.ID, changed)
+	requireCode(t, err, "request_conflict")
 	for i := 0; i < 2; i++ {
 		replayed, err := s.RecordAttemptEvent(ctx, runner.ID, attempt.ID, 1, "assistant", "One answer.", strings.Repeat("1", 64))
 		if err != nil || replayed != (i == 1) {
 			t.Fatal(replayed, err)
 		}
 	}
-	_, err := s.RecordAttemptEvent(ctx, runner.ID, attempt.ID, 1, "assistant", "Different answer.", strings.Repeat("1", 64))
+	_, err = s.RecordAttemptEvent(ctx, runner.ID, attempt.ID, 1, "assistant", "Different answer.", strings.Repeat("1", 64))
 	requireCode(t, err, "request_conflict")
 	_, err = s.RecordAttemptEvent(ctx, runner.ID, attempt.ID, 3, "assistant", "Gap", strings.Repeat("3", 64))
 	requireCode(t, err, "event_sequence_gap")
@@ -583,8 +587,8 @@ func TestRemoteCancellationBeforeDispatchRequiresNoDaemonCleanup(t *testing.T) {
 	if _, err = s.AcquirePublicationLease(ctx, room.ResourceID); err != nil {
 		t.Fatal("cancelled preparation retained writer", err)
 	}
-	command, _ := json.Marshal(map[string]string{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start"})
-	requireCode(t, s.SaveAttemptCommand(ctx, attempt.ID, command, strings.Repeat("f", 64)), "attempt_finished")
+	_, err = s.ActivateAttempt(ctx, attempt.ID, preparedTestInput(t, attempt))
+	requireCode(t, err, "attempt_finished")
 	item, err := s.CreateSourceImport(owner, SourceImportInput{RequestID: "cancel-source", RunnerID: runner.ID, SourceID: "project", ExpectedSourceRevision: "source-v1", RoomName: "Never captured"})
 	if err != nil {
 		t.Fatal(err)
@@ -596,7 +600,7 @@ func TestRemoteCancellationBeforeDispatchRequiresNoDaemonCleanup(t *testing.T) {
 	if err != nil || item.Status != "cancelled" {
 		t.Fatal(item, err)
 	}
-	command, _ = json.Marshal(map[string]string{"id": item.CommandID, "operationId": item.ID, "kind": "source.capture"})
+	command, _ := json.Marshal(map[string]string{"id": item.CommandID, "operationId": item.ID, "kind": "source.capture"})
 	requireCode(t, s.SaveSourceImportCommand(ctx, item.ID, command), "import_expired")
 	commands, err := s.ListRunnerCommands(ctx, runner.ID)
 	if err != nil || len(commands) != 0 {

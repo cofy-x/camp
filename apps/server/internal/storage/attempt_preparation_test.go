@@ -24,12 +24,19 @@ func preparationFixture(t *testing.T, access string) (*Store, context.Context, R
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Preparation == nil {
+	return s, actor, run, a, preparedTestInput(t, a)
+}
+
+func preparedTestInput(t *testing.T, attempt Attempt) PreparedAttempt {
+	t.Helper()
+	if attempt.Preparation == nil {
 		t.Fatal("claim did not freeze preparation")
 	}
-	command, _ := json.Marshal(map[string]string{"id": a.CommandID, "operationId": a.ID, "kind": "run.start"})
-	in := PreparedAttempt{Conversation: *a.Preparation, InputDigest: strings.Repeat("a", 64), InputPath: filepath.Join(t.TempDir(), "project.tar"), Command: command, ModelTokenHash: strings.Repeat("b", 64)}
-	return s, actor, run, a, in
+	command, err := json.Marshal(map[string]string{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return PreparedAttempt{Conversation: *attempt.Preparation, InputDigest: strings.Repeat("a", 64), InputPath: filepath.Join(t.TempDir(), "project.tar"), Command: command, ModelTokenHash: remoteHash([]byte(attempt.ID))}
 }
 
 func TestAttemptPreparationFreezeAndAtomicActivation(t *testing.T) {
