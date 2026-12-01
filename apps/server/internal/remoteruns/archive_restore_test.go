@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -72,10 +73,7 @@ func TestRestoreFinishesPendingRunAndSourceArchivesUnderCurrentRoot(t *testing.T
 	if err := owner.Close(); err != nil {
 		t.Fatal(err)
 	}
-	backup := t.TempDir()
-	if err := os.CopyFS(backup, os.DirFS(oldRoot)); err != nil {
-		t.Fatal(err)
-	}
+	backup := copyStoppedServer(t, oldRoot)
 	filename := func(dir, id string) string {
 		return filepath.Join(dir, "remote", id, "result-"+digest(archives[id])+".tar")
 	}
@@ -92,10 +90,7 @@ func TestRestoreFinishesPendingRunAndSourceArchivesUnderCurrentRoot(t *testing.T
 					t.Fatal(err)
 				}
 			}
-			dir := t.TempDir()
-			if err := os.CopyFS(dir, os.DirFS(backup)); err != nil {
-				t.Fatal(err)
-			}
+			dir := copyStoppedServer(t, backup)
 			report, err := serverstorage.Inspect(t.Context(), dir, true)
 			if err != nil || !report.Complete {
 				t.Fatal("stopped restore inspection", err)
@@ -181,6 +176,17 @@ func TestRestoreFinishesPendingRunAndSourceArchivesUnderCurrentRoot(t *testing.T
 			}
 		})
 	}
+}
+
+// A stopped Server backup preserves modes on private settings and Git objects.
+func copyStoppedServer(t *testing.T, source string) string {
+	t.Helper()
+	target := filepath.Join(t.TempDir(), "server")
+	cmd := exec.CommandContext(t.Context(), "cp", "-R", "-P", "-p", source, target)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("copy stopped Server: %v\n%s", err, output)
+	}
+	return target
 }
 
 func archiveRequest(t *testing.T, m *Manager, credential, method, id, action string, body []byte, hash string) (int, p.Receipt) {

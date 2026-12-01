@@ -146,10 +146,7 @@ func TestRestoredPreparationReadsInputFromCurrentServerRoot(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	backup := t.TempDir()
-	if err := os.CopyFS(backup, os.DirFS(sourceRoot)); err != nil {
-		t.Fatal(err)
-	}
+	backup := copyStoppedServer(t, sourceRoot)
 	oldBytes := []byte("the previous Server directory is independent")
 	if err := os.WriteFile(sourcePath, oldBytes, 0600); err != nil {
 		t.Fatal(err)
@@ -161,10 +158,7 @@ func TestRestoredPreparationReadsInputFromCurrentServerRoot(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			dir := t.TempDir()
-			if err := os.CopyFS(dir, os.DirFS(backup)); err != nil {
-				t.Fatal(err)
-			}
+			dir := copyStoppedServer(t, backup)
 			restored, err := storage.Open(filepath.Join(dir, "camp.sqlite"))
 			if err != nil {
 				t.Fatal(err)
