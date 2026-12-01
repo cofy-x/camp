@@ -4,7 +4,7 @@ import { DraftRecovery } from '../../team/DraftRecovery';
 import type { AutomationPolicy } from '../automation/api';
 import type { Agent, WorkspaceStatus } from '../workspace/api';
 import { WorkGrant } from './WorkGrant';
-import { EvidenceChooser } from './WorkItemEvidence';
+import { EvidenceChooser } from '../source-events/EvidenceChooser';
 import { WorkItemAllowance } from './WorkItemAllowance';
 import type { WorkOperation } from './useWorkItemOperation';
 import type { WorkItem } from './api';

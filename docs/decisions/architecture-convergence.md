@@ -324,6 +324,10 @@ Configuration projects a model revision into one orchestration execution budget.
 
 The direct import lists on Linux amd64 and Darwin ARM64 locate the composition roots, external ingress and delivery, native process ownership, host storage, service logging, HTTP downloads, generated queries and packaging. The package map now identifies these owners beside their existing operating contracts. The inventory links to the implementation for each responsibility. The documentation checker verified all local links, anchors and toolchain pins.
 
+### Source events across Memory, Work and Automation
+
+Memory previously loaded its evidence controls before their Work stylesheet. Opening Work changed the chooser from block to grid and narrowed the form from 882 to 760 pixels in Chromium. The three features now use a source-event owner for the wire types, page and original reads, chooser and disclosure. Shared record styles load with their callers. Keeping these under Work or Automation would preserve a reverse dependency. The emitted browser owner graph grew from 22 owners and 93 edges to 23 and 97, while its single cyclic group shrank from seven owners to six and excludes Memory. Source and production-bundle checks enforce the new dependency boundary and keep Work's view and styles lazy. All 269 frontend unit tests and five graph and bundle checks passed. Five related browser cases passed in all five configurations. The cold and warm Memory case passed twice more per configuration, including keyboard use and stable dimensions.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

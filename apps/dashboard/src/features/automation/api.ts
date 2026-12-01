@@ -1,3 +1,4 @@
+import type { SourceEvent, AssessmentOutcome } from '../source-events/api';
 import { request } from '../../shared/api/http';
 import type { WorkBudget, WorkItemSummary } from '../workitems/api';
 import type { Memory } from '../memory/api';
@@ -42,64 +43,6 @@ export type PolicyValues = Pick<
   | 'allowAnswers'
   | 'allowComments'
 >;
-
-export interface SourceEvent {
-  seq: number;
-  id: string;
-  roomId: string;
-  sourceId: string;
-  threadKey: string;
-  kind: string;
-  actorId: string;
-  actorLogin: string;
-  actorKind: string;
-  messageId?: string;
-  externalEventId?: string;
-  repository?: string;
-  repositoryId?: number;
-  number?: number;
-  content: string;
-  occurredAt: string;
-  status: string;
-  reason?: string;
-  evaluationId?: string;
-  taskId?: string;
-  workItemId?: string;
-  feishu?: {
-    eventId: string;
-    appId: string;
-    tenantKey: string;
-    chatId: string;
-    messageId: string;
-    threadId: string;
-    actorOpenId: string;
-  };
-  policyRevision?: number;
-  preview?: string;
-  assessmentOutcome?: AssessmentOutcome;
-  assessmentReason?: string;
-}
-
-export type AssessmentOutcome =
-  | 'accept'
-  | 'execute'
-  | 'wait'
-  | 'request_judgment'
-  | 'complete'
-  | 'ignore'
-  | 'unavailable';
-
-export interface SourceEventPage {
-  items: AutomationActivityItem[];
-  through: number;
-  nextAfter: number | null;
-  nextBefore?: number | null;
-  hasMore: boolean;
-}
-
-export interface AutomationActivityItem extends SourceEvent {
-  relatedWorkItemId?: string;
-}
 
 export type ContextKind = 'work-items' | 'memories';
 
@@ -187,34 +130,12 @@ export interface AutomationReceipt {
 
 const id = encodeURIComponent;
 
-export interface ActivityCursor {
-  before?: number;
-  through?: number;
-}
-
-export function roomActivityPath(
-  roomId: string,
-  cursor: ActivityCursor,
-  sourceId = '',
-) {
-  const query = new URLSearchParams({ direction: 'desc', limit: '20' });
-  if (cursor.before !== undefined) query.set('before', String(cursor.before));
-  if (cursor.through !== undefined)
-    query.set('through', String(cursor.through));
-  if (sourceId) query.set('sourceId', sourceId);
-  return `/rooms/${id(roomId)}/automation-events?${query}`;
-}
-
 export function evaluationContextPath(
   evaluationId: string,
   kind: ContextKind,
   after: number,
 ) {
   return `/automation-evaluations/${id(evaluationId)}/context/${kind}?after=${after}&limit=10`;
-}
-
-export function sourceEventPath(eventId: string) {
-  return `/automation-events/${id(eventId)}`;
 }
 
 export interface RoomPolicies {

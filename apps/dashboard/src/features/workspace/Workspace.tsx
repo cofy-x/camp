@@ -41,7 +41,7 @@ import { TaskAttention, TaskList } from '../collaboration/TaskList';
 import { StartCollaboration } from '../collaboration/StartCollaboration';
 import { TaskDetail } from '../collaboration/TaskDetail';
 import { Automation } from '../automation/Automation';
-import type { SourceEvent } from '../automation/api';
+import type { SourceEvent } from '../source-events/api';
 import { RoomMemory } from '../memory/RoomMemory';
 import {
   useRoomNameOperation,

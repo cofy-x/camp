@@ -14,7 +14,7 @@ import { flushPrivateDrafts } from './draftRegistry';
 import { useRead, useReadStore } from '../shared/reads/useRead';
 import type { Message, Reference, Run } from '../features/workspace/api';
 import type { WorkspaceEvent } from '../shared/reads/invalidation';
-import type { SourceEvent } from '../features/automation/api';
+import type { SourceEvent } from '../features/source-events/api';
 import type { AttentionPage } from '../features/attention/api';
 
 export type NavigationTarget =

@@ -9,6 +9,7 @@ import {
   openMessageAction,
   openInboxActivity,
   openRoomMore,
+  post,
   signIn,
   work,
   openWorkAction,
@@ -25,10 +26,8 @@ import type {
 } from '../apps/dashboard/src/features/workitems/api';
 import type { Agent, Run } from '../apps/dashboard/src/features/workspace/api';
 import type { Task } from '../apps/dashboard/src/features/collaboration/api';
-import type {
-  Evaluation,
-  SourceEventPage,
-} from '../apps/dashboard/src/features/automation/api';
+import type { SourceEventPage } from '../apps/dashboard/src/features/source-events/api';
+import type { Evaluation } from '../apps/dashboard/src/features/automation/api';
 import type { Memory } from '../apps/dashboard/src/features/memory/api';
 
 const automation = (page: Page) =>
@@ -2983,6 +2982,101 @@ test('linked task and run inspection stay inside Work and return to the same mat
   ).toHaveCount(0);
   await expect(work(page)).toHaveCount(1);
   expect(errors.errors).toEqual([]);
+});
+
+test('Room notes choose and read source evidence before and after opening Work', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const room = await createRoom(
+    page,
+    `Evidence source ${randomUUID().slice(0, 8)}`,
+  );
+  const text = 'Keep the exact room discussion with this note.';
+  await post(page, room.name, text);
+  await openRoomMore(page, 'Team notes…');
+  const notes = workspace(page).getByRole('region', { name: 'Room memory' });
+  await notes.getByRole('button', { name: 'New note…' }).click();
+  await notes
+    .getByLabel('Note', { exact: true })
+    .fill('Review the discussion.');
+  const source = notes.locator('summary').filter({ hasText: /^Source$/ });
+  const evidence = notes.locator('summary').filter({ hasText: /^Evidence/ });
+  await source.click();
+  await notes
+    .getByRole('combobox', { name: 'Source' })
+    .selectOption('source_event');
+  await evidence.click();
+  const option = notes.getByRole('checkbox', { name: new RegExp(text) });
+  await option.check();
+  await expect(work(page)).toHaveCount(0);
+  const options = notes.locator('.work-item-evidence-options');
+  const styles = () =>
+    options.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const label = getComputedStyle(el.querySelector('label')!);
+      return {
+        labelFont: label.fontFamily,
+        labelWeight: label.fontWeight,
+        display: style.display,
+        gap: style.gap,
+        maxHeight: style.maxHeight,
+        overflow: style.overflowY,
+        width: Math.round(el.getBoundingClientRect().width),
+      };
+    });
+  const first = await styles();
+  await options.screenshot({
+    path: info.outputPath('memory-evidence-first.png'),
+  });
+  const save = notes.getByRole('button', { name: 'Save note', exact: true });
+  const original = notes
+    .locator('summary')
+    .filter({ hasText: /^Source event$/ });
+  const openOriginal = async () => {
+    if ((await original.locator('..').getAttribute('open')) === null)
+      await original.press('Enter');
+    await expect(notes.getByText(text, { exact: true })).toBeVisible();
+    await expect(original.locator('..').locator('time')).toHaveAttribute(
+      'datetime',
+      /^\d{4}-/,
+    );
+    return original.evaluate((el) => ({
+      display: getComputedStyle(el).display,
+      width: Math.round(el.getBoundingClientRect().width),
+    }));
+  };
+  await save.click();
+  const coldOriginal = await openOriginal();
+  expect(coldOriginal.display).toBe('flex');
+  await notes.getByRole('button', { name: 'Revise…', exact: true }).click();
+  await notes.getByLabel('Note', { exact: true }).fill('Reviewed discussion.');
+  await source.click();
+  await evidence.click();
+  await expect(option).toBeChecked();
+
+  await openApp(page, 'Work');
+  await expect(
+    work(page).getByRole('button', { name: 'New work…', exact: true }),
+  ).toBeVisible();
+  await openApp(page, 'Workspace');
+  await expect(option).toBeChecked();
+  const second = await styles();
+  await options.screenshot({
+    path: info.outputPath('memory-evidence-after-work.png'),
+  });
+  expect(second).toMatchObject({
+    display: 'grid',
+    gap: '9px',
+    maxHeight: '260px',
+    overflow: 'auto',
+  });
+  expect(first).toEqual(second);
+  await save.click();
+  await expect(
+    notes.getByText('Reviewed discussion.', { exact: true }),
+  ).toBeVisible();
+  expect(await openOriginal()).toEqual(coldOriginal);
 });
 
 test('memory is room-scoped, versioned and recoverable without granting work', async ({

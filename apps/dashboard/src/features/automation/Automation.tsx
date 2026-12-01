@@ -11,15 +11,17 @@ import { GitHubVerification } from '../github/GitHubSourceVerification';
 import {
   roomActivityPath,
   type ActivityCursor,
-  roomPoliciesPath,
-  type RoomPolicies,
-  sourceEventPath,
+  useSourceEvent,
   type AutomationActivityItem,
-  type AutomationPolicy,
   type SourceEventPage,
   type SourceEvent,
+} from '../source-events/api';
+import {
+  roomPoliciesPath,
+  type RoomPolicies,
+  type AutomationPolicy,
 } from './api';
-import { sourceEventLabels as eventLabels } from './event-labels';
+import { sourceEventLabels as eventLabels } from '../source-events/event-labels';
 import { CommentCredential, PolicyEditor } from './AutomationPolicy';
 import { FollowEvent } from './FollowEvent';
 import { EvaluationDecision } from './EvaluationDecision';
@@ -87,9 +89,7 @@ function eventStatus(event: AutomationActivityItem) {
 }
 
 function OriginalEvent({ event }: { event: SourceEvent }) {
-  const read = useRead<{ event: SourceEvent }>(sourceEventPath(event.id), {
-    enabled: !event.content,
-  });
+  const read = useSourceEvent(event.id, !event.content);
   const content =
     event.content ||
     (read.data ? read.data.event.content || 'This event has no text.' : '');

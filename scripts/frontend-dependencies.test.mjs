@@ -23,7 +23,6 @@ test('runtime owner cycles stay within the reviewed features', () => {
     'features/automation',
     'features/collaboration',
     'features/github',
-    'features/memory',
     'features/runners',
     'features/workitems',
     'features/workspace',
@@ -73,6 +72,12 @@ test('shared Dashboard modules, the desktop package and feature startup dependen
       const edge = `${file} -> ${target}`;
       if (file.startsWith('packages/platinum/'))
         assert.ok(!target.startsWith(dashboard), edge);
+      if (file.startsWith(dashboard + 'features/source-events/'))
+        assert.ok(
+          !target.startsWith(dashboard + 'features/') ||
+            target.startsWith(dashboard + 'features/source-events/'),
+          edge,
+        );
       if (file.startsWith(dashboard + 'features/reviews/'))
         assert.ok(!target.startsWith(dashboard + 'features/workspace/'), edge);
       if (file === dashboard + 'team/AuthGate.tsx')

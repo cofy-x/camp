@@ -15,11 +15,8 @@ import {
 } from '../workspace/api';
 import { findRunReply } from '../workspace/runMessages';
 import { taskSummaryPath, type TaskSummary } from '../collaboration/api';
-import {
-  roomPoliciesPath,
-  type RoomPolicies,
-  type SourceEvent,
-} from '../automation/api';
+import type { SourceEvent } from '../source-events/api';
+import { roomPoliciesPath, type RoomPolicies } from '../automation/api';
 import {
   workItemDetailPath,
   type WorkItem,

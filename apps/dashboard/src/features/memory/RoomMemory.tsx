@@ -2,13 +2,14 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button, PixelIcon, Select } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
+import '../../shared/content/record-layout.css';
 import { useRead, useReadPage } from '../../shared/reads/useRead';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
 import { useRecordedOperation } from '../../team/useRecordedOperation';
 import { DraftRecovery } from '../../team/DraftRecovery';
-import { EvidenceChooser } from '../workitems/WorkItemEvidence';
-import { EvidenceRecord } from '../workitems/WorkRecord';
+import { EvidenceChooser } from '../source-events/EvidenceChooser';
+import { EvidenceRecord } from '../source-events/EvidenceRecord';
 import type { Message } from '../workspace/api';
 import {
   memoryApi,

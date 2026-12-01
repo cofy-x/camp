@@ -9,7 +9,8 @@ import {
   writeSessionReceipt,
 } from '../../shared/sessionReceipt';
 import type { Task } from '../collaboration/api';
-import { automationApi, type SourceEvent, type Subscription } from './api';
+import type { SourceEvent } from '../source-events/api';
+import { automationApi, type Subscription } from './api';
 import { useAutomationOperation } from './useAutomationOperation';
 
 export function FollowEvent({ event }: { event: SourceEvent }) {

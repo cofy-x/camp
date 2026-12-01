@@ -6,7 +6,8 @@ import {
   type ActivityCursor,
   type SourceEvent,
   type SourceEventPage,
-} from '../automation/api';
+} from './api';
+import './evidence.css';
 
 function eventTitle(event: SourceEvent) {
   return event.preview || event.content || event.kind;
