@@ -1,6 +1,6 @@
 # Camp API
 
-Web/API share one origin; Vite proxies `/api` in development. Responses are JSON unless downloading bytes or streaming events. Errors are `{error,code}`; clients must check HTTP status before marking writes saved. IDs are opaque. File selectors use safe relative paths and retained exact commits, never Git expressions.
+Web/API share one origin; Vite proxies `/api` in development. Responses are JSON unless downloading bytes or streaming events. Errors are `{error,code}`; clients must check HTTP status before marking writes saved. When configuring a webhook or GitHub comment credential, invalid input returns HTTP 400 with a validation code. Private credential write failures return HTTP 500 with `internal_error`. IDs are opaque. File selectors use safe relative paths and retained exact commits, never Git expressions.
 
 Route handlers in [httpapi](../apps/server/internal/httpapi) and machine handlers in [remoteruns/http.go](../apps/server/internal/remoteruns/http.go) define wire parsing; [storage types](../apps/server/internal/storage/room_types.go) and [runnerprotocol](../apps/server/internal/runnerprotocol/protocol.go) define models. This document owns externally meaningful permissions, replay and version semantics.
 

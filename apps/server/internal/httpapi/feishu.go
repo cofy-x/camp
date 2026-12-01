@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -95,13 +94,8 @@ func (a *API) saveFeishuCredentials(w http.ResponseWriter, r *http.Request, toke
 		return "", false
 	}
 	ref, err := a.feishuCredentials.Write(token, key)
-	var problem *configuration.Error
-	if errors.As(err, &problem) {
-		writeError(w, 400, problem.Code, problem.Message)
-		return "", false
-	}
 	if err != nil {
-		a.fail(w, r, err)
+		a.settingsRespond(w, r, nil, err)
 		return "", false
 	}
 	return ref, true

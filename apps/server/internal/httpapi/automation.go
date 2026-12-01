@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
@@ -133,12 +132,7 @@ func (a *API) automationRoutes(mux *http.ServeMux) {
 		}
 		ref, e := a.commentCredentials.Write(in.Token, in.ActorID)
 		if e != nil {
-			var p *configuration.Error
-			if errors.As(e, &p) {
-				writeError(w, 400, p.Code, p.Message)
-			} else {
-				a.fail(w, r, e)
-			}
+			a.settingsRespond(w, r, nil, e)
 			return
 		}
 		v, e := a.store.SetAutomationCredential(r.Context(), r.PathValue("id"), in, ref)
