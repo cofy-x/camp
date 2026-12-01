@@ -376,6 +376,10 @@ A shipped preparation sequence could retain the project digest and path before i
 
 The owner graph already required Platinum to be independent of applications. A direct Dashboard import of the private controls module nevertheless passed all four previous graph tests while bypassing the package interface. The existing dependency traversal now checks Dashboard specifiers against Platinum's declared exports, including imports erased by TypeScript and stylesheet side effects outside its module graph. The original probe now reports the importing file and the private path. Public component, type and stylesheet imports pass. The graph, bundle and two-target Go boundary tests, lint, formatting and documentation checks passed.
 
+### Enforcing the tool-free orchestration boundary
+
+The Go dependency check originally rejected team storage anywhere in the Runner and assessment dependencies. An overlay adding the concrete native executor to pure orchestration still passed that check on both supported targets. The check now reads each named package's transitive dependencies and enforces its own storage and execution boundaries. The same overlay failed on Linux amd64 and Darwin arm64 with the importing owner named. Both unmodified graphs passed with their existing value-type dependencies, including storage and event processing depending on orchestration and the native executor depending on execution.
+
 ## Remaining work
 
 - Decide whether overlapping administrator edits to one model setting require a conflict response. Current field-level PATCH semantics and the decision boundary are documented under [concurrent model settings edits](../architecture.md#concurrent-model-settings-edits).
