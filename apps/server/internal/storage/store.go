@@ -101,6 +101,21 @@ func databaseDSN(filename string) string {
 
 func (s *Store) Close() error { return s.db.Close() }
 
+// DrainAndClose shuts down a Server-owned Store after its callers have exited.
+// A cancelled waiter can leave database/sql opening a replacement connection.
+// Acquiring the pool's single slot waits for that open or rollback. Holding it
+// while closing the pool prevents another open before the data lock is released.
+func (s *Store) DrainAndClose() error {
+	if s.db.Stats().OpenConnections == 0 {
+		return s.Close()
+	}
+	conn, err := s.db.Conn(context.Background())
+	if err != nil {
+		return errors.Join(err, s.Close())
+	}
+	return errors.Join(s.Close(), conn.Close())
+}
+
 func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 
 func (s *Store) transaction(ctx context.Context, fn func(*sql.Tx) error) error {

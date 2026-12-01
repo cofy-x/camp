@@ -13,8 +13,6 @@ import (
 const OrchestrationPageLimit = 20
 const OrchestrationPageBytes = 64 << 10
 
-// planRoomMessage is shared by readiness preflight and transactional admission.
-// Only the latter can authorize work, using the membership it reads itself.
 func planRoomMessage(ctx context.Context, q *sqlgen.Queries, room string, in SendMessageInput) (orchestration.Decision, error) {
 	input := orchestration.RoomInput{Content: in.Content, RecipientAgentIDs: in.RecipientAgentIDs, PostOnly: in.PostOnly}
 	if !in.PostOnly {
@@ -121,12 +119,7 @@ func recordTaskAdmission(ctx context.Context, q *sqlgen.Queries, t Collaboration
 	// Explicit commands are canonical facts, never pending automatic candidates.
 	// Their readable source remains the original request receipt and task.
 	source := orchestration.SourceEvent{ID: "task:" + record.Trigger.EventID, RoomID: t.RoomID, SourceID: "task", ThreadKey: t.RoomID + ":" + t.ThreadRootID, Kind: string(kind), ActorID: actor.ID, ActorLogin: actor.Name, ActorKind: "user", MessageID: messageID, TaskID: t.ID, Request: &request, OccurredAt: t.UpdatedAt, Status: status, Reason: decision.Reason}
-	raw, err := json.Marshal(source)
-	if err != nil {
-		return err
-	}
-	source.Seq, err = q.InsertAutomationEvent(ctx, sqlgen.InsertAutomationEventParams{ID: source.ID, RoomID: source.RoomID, SourceID: source.SourceID, ThreadKey: source.ThreadKey, Kind: source.Kind, ActorID: source.ActorID, ActorKind: source.ActorKind, MessageID: source.MessageID, Status: source.Status, Value: string(raw)})
-	if err != nil {
+	if _, err = insertAutomationEvent(ctx, q, source); err != nil {
 		return err
 	}
 	return updateAutomationEvent(ctx, q, source)

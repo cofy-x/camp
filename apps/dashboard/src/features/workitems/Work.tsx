@@ -17,6 +17,7 @@ import {
 } from './presentation';
 import { AttentionList } from '../attention/AttentionList';
 import { goalTitle } from '../../shared/content/goal-title';
+import '../../shared/content/record-layout.css';
 import './workitems.css';
 import './work-list.css';
 

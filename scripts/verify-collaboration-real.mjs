@@ -14,7 +14,7 @@ import {
   runSummary,
   syncDirectory,
   validatePreflight,
-} from './verify-remote-real.mjs';
+} from './verification-client.mjs';
 
 function check(value, message) {
   if (!value) throw new Error(message);

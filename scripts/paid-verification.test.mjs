@@ -1,13 +1,70 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createHmac } from 'node:crypto';
 import { main } from './verify-collaboration-real.mjs';
-import { privateJSON } from './verify-remote-real.mjs';
+import {
+  privateJSON,
+  readAccess,
+  validatePreflight,
+} from './verification-client.mjs';
 import { installDemoDispatchGuard } from './demo-remote-ui-driver.mjs';
+
+test('verification access stays private, exclusive and scoped to its Camp origin', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'camp-verification-access-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const filename = join(directory, 'access.json');
+  const origin = 'http://127.0.0.1:13010';
+  const admin = { username: 'fixture-user', password: 'fixture-password' };
+  await privateJSON(filename, { origin, admin });
+  await assert.rejects(privateJSON(filename, {}), { code: 'EEXIST' });
+  assert.deepEqual(await readAccess(filename, origin), admin);
+  await assert.rejects(
+    readAccess(filename, 'http://127.0.0.1:13011'),
+    /different origin/,
+  );
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(filename)).mode & 0o077, 0);
+    await chmod(filename, 0o640);
+    await assert.rejects(readAccess(filename, origin), /inaccessible to group/);
+  }
+});
+
+test('preflight enforces the default budget and freezes revision under campaign-specific ceilings', () => {
+  const defaults = { maxTokens: 4096, maxSteps: 8, timeoutSeconds: 180 };
+  const settings = { ...defaults, apiKeyConfigured: true, revision: 'frozen' };
+  const runner = {
+    enabled: true,
+    revoked: false,
+    online: true,
+    slots: 1,
+    capabilities: { executor: 'native', ready: true },
+  };
+  assert.deepEqual(validatePreflight(settings, runner), defaults);
+  for (const [key, limit] of Object.entries(defaults)) {
+    assert.throws(
+      () => validatePreflight({ ...settings, [key]: limit + 1 }, runner),
+      new RegExp(key),
+    );
+  }
+  const repair = { maxTokens: 8192, maxSteps: 32, timeoutSeconds: 600 };
+  const repairSettings = { ...settings, ...repair };
+  assert.deepEqual(
+    validatePreflight(repairSettings, runner, 'frozen', repair),
+    repair,
+  );
+  assert.throws(
+    () => validatePreflight(repairSettings, runner, 'changed', repair),
+    /configuration changed/,
+  );
+  assert.throws(
+    () => validatePreflight(settings, { ...runner, online: false }),
+    /online and ready/,
+  );
+});
 
 async function browserDispatchFixture({ failSave = false } = {}) {
   const ledger = {

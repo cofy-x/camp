@@ -105,7 +105,8 @@ func TestRemoteInputPreparationMeasurements(t *testing.T) {
 	// shutdown state. All dependencies still belong to the temporary fixture.
 	m = &Manager{store: h.store, files: m.files, models: m.models, config: m.config, logger: m.logger, ctx: h.ctx, lastGC: time.Now()}
 	revision, model := m.models.Snapshot()
-	budget := storage.Budget{RequireRunner: true, RuntimeKey: revision, Model: model.Model, MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: 180}
+	budget := model.ExecutionBudget(revision)
+	budget.TimeoutSeconds = 180
 	for _, workload := range []struct {
 		name                            string
 		files, size, references, inputs int
@@ -171,7 +172,7 @@ func TestRemoteInputPreparationMeasurements(t *testing.T) {
 				run, err = h.store.GetRun(h.ctx, task.ActiveRunID)
 			} else {
 				var sent storage.SendResult
-				sent, err = h.store.SendMessage(h.actor, room.ID, storage.SendMessageInput{RequestID: newID(), Content: "Inspect the immutable input.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision, References: refs}, budget)
+				sent, err = h.store.SendMessage(h.actor, room.ID, storage.SendMessageInput{RequestID: newID(), Content: "Inspect the immutable input.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision, References: refs}, storage.RoomExecution{Budget: budget, AllowFixture: true})
 				if err == nil {
 					run = sent.Runs[0]
 				}
@@ -204,7 +205,7 @@ func TestRemoteInputPreparationMeasurements(t *testing.T) {
 				return err
 			})
 			measure("projectArchive", func() error {
-				artifact, err := writeArtifact(filepath.Join(directory, "project.tar"), func(w io.Writer) error { return m.files.ExportArchive(h.ctx, resourceID, run.BaselineCommit, w) })
+				artifact, err := writeArtifact(filepath.Join(directory, "project.tar"), "", func(w io.Writer) error { return m.files.ExportArchive(h.ctx, resourceID, run.BaselineCommit, w) })
 				row.ArchiveBytes = artifact.Bytes
 				return err
 			})
@@ -218,7 +219,7 @@ func TestRemoteInputPreparationMeasurements(t *testing.T) {
 				if references == "" {
 					return nil
 				}
-				_, err := writeArtifact(filepath.Join(directory, "references.tar"), func(w io.Writer) error { return resources.WriteArchive(h.ctx, references, w) })
+				_, err := writeArtifact(filepath.Join(directory, "references.tar"), "", func(w io.Writer) error { return resources.WriteArchive(h.ctx, references, w) })
 				return err
 			})
 			measure("prepare", func() error { return m.prepare(h.ctx, run, attempt) })

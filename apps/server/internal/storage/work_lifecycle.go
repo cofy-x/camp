@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -135,11 +134,7 @@ func ensureWorkSource(ctx context.Context, q *sqlgen.Queries, room, sourceID, me
 				actorID = "system"
 			}
 			ev := orchestration.SourceEvent{ID: canonical, RoomID: room, SourceID: "room", ThreadKey: room + ":" + thread, Kind: "room.message", ActorKind: m.AuthorKind, ActorID: actorID, ActorLogin: m.AuthorName, MessageID: m.ID, Content: m.Content, OccurredAt: m.CreatedAt, Status: "context"}
-			raw, e := json.Marshal(ev)
-			if e != nil {
-				return "", e
-			}
-			if _, e = q.InsertAutomationEvent(ctx, sqlgen.InsertAutomationEventParams{ID: ev.ID, RoomID: room, SourceID: ev.SourceID, ThreadKey: ev.ThreadKey, Kind: ev.Kind, ActorID: ev.ActorID, ActorKind: ev.ActorKind, MessageID: ev.MessageID, Status: "context", Value: string(raw)}); e != nil {
+			if _, e = insertAutomationEvent(ctx, q, ev); e != nil {
 				return "", e
 			}
 			if e = event(ctx, q, "automation.event.updated", room, ev.ID); e != nil {
@@ -309,7 +304,7 @@ func recordWorkHumanFact(ctx context.Context, q *sqlgen.Queries, w *orchestratio
 	return ev.ID, insertWorkFact(ctx, q, w, ev)
 }
 
-func startWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, ids []string, first, comment, requestID, hash string, b Budget) (string, error) {
+func startWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, ids []string, first, comment, requestID, hash string, b orchestration.ExecutionBudget) (string, error) {
 	if workTerminal(*w) || workExpired(*w) {
 		return "", problem("work_budget_exhausted", "This matter no longer authorizes execution.")
 	}

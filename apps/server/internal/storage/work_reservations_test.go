@@ -22,7 +22,7 @@ func TestFinalWorkTaskReleasesOnlyUnspentReservationAndKeepsItsOriginalGrant(t *
 	}
 	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
-	run, attempt := prepareTaskTestAttempt(t, s, run)
+	run, attempt := prepareTestAttempt(t, s, run)
 	for range 3 {
 		if err = s.BeginAttemptModel(actor, attempt.ID, run.RunnerID); err != nil {
 			t.Fatal(err)
@@ -143,7 +143,7 @@ func TestWorkReservationRetainsAnUnknownModelRequestAfterCancellation(t *testing
 	task, _ := s.GetTaskState(ctx, w.ActiveTaskID)
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
 	enableTaskInputs(t, s, task.Participants[0].RunnerID)
-	run, attempt := prepareTaskTestAttempt(t, s, run)
+	run, attempt := prepareTestAttempt(t, s, run)
 	if err = s.BeginAttemptModel(actor, attempt.ID, run.RunnerID); err != nil {
 		t.Fatal(err)
 	}

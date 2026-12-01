@@ -9,6 +9,7 @@ import {
   openMessageAction,
   openInboxActivity,
   openRoomMore,
+  post,
   signIn,
   work,
   openWorkAction,
@@ -25,10 +26,8 @@ import type {
 } from '../apps/dashboard/src/features/workitems/api';
 import type { Agent, Run } from '../apps/dashboard/src/features/workspace/api';
 import type { Task } from '../apps/dashboard/src/features/collaboration/api';
-import type {
-  Evaluation,
-  SourceEventPage,
-} from '../apps/dashboard/src/features/automation/api';
+import type { SourceEventPage } from '../apps/dashboard/src/features/source-events/api';
+import type { Evaluation } from '../apps/dashboard/src/features/automation/api';
 import type { Memory } from '../apps/dashboard/src/features/memory/api';
 
 const automation = (page: Page) =>
@@ -141,7 +140,7 @@ async function capture(page: Page, scene: string, includeShort = false) {
 
 async function presentation(
   page: Page,
-  reload: (item: WorkItem) => Promise<void>,
+  reload: (item: WorkItem, agent: Agent) => Promise<void>,
   initial: Partial<WorkItem> = {},
 ) {
   await signIn(page);
@@ -265,7 +264,7 @@ async function presentation(
       'evidence' | 'decisions' | 'tasks' | 'timers' | 'actions';
     return route.fulfill({ json: { items: item[kind], nextCursor: '' } });
   });
-  await reload(item);
+  await reload(item, agent);
   return {
     room,
     agent,
@@ -1219,7 +1218,36 @@ test('starting work freezes the actual finite grant and recovers the same reques
   browserName,
 }) => {
   const errors = watchPageErrors(page, browserName);
-  const value = await presentation(page, errors.reload);
+  const policyId = 'fixture-rule';
+  const value = await presentation(page, async (item, agent) => {
+    const policy = {
+      id: policyId,
+      roomId: item.roomId,
+      sourceId: 'room',
+      revision: 3,
+      ownerUserId: item.ownerUserId,
+      enabled: true,
+      mode: 'auto',
+      rules: 'Follow customer replies.',
+      allowedActorIds: [item.ownerUserId],
+      participantAgentIds: [agent.id],
+      firstAgentId: agent.id,
+      maxTurns: 4,
+      maxModelRequests: 12,
+      dailyEvaluations: 12,
+      dailyTasks: 4,
+      allowAnswers: false,
+      allowComments: false,
+      credentialConfigured: false,
+      startAfter: 0,
+    };
+    // The Room composer can read the shared policy list during reload.
+    await page.route(
+      `**/api/rooms/${item.roomId}/automation-policies`,
+      (route) => route.fulfill({ json: { policies: [policy] } }),
+    );
+    await errors.reload();
+  });
   let receipt: WorkItem | null = null;
   const bodies: WorkItemInput[] = [];
   await page.route(
@@ -1242,31 +1270,6 @@ test('starting work freezes the actual finite grant and recovers the same reques
     receipt
       ? route.fulfill({ json: { item: receipt } })
       : route.fulfill({ status: 404, json: { error: 'Not confirmed' } }),
-  );
-  const policy = {
-    id: 'fixture-rule',
-    roomId: value.room.id,
-    sourceId: 'room',
-    revision: 3,
-    ownerUserId: value.item.ownerUserId,
-    enabled: true,
-    mode: 'auto',
-    rules: 'Follow customer replies.',
-    allowedActorIds: [value.item.ownerUserId],
-    participantAgentIds: [value.agent.id],
-    firstAgentId: value.agent.id,
-    maxTurns: 4,
-    maxModelRequests: 12,
-    dailyEvaluations: 12,
-    dailyTasks: 4,
-    allowAnswers: false,
-    allowComments: false,
-    credentialConfigured: false,
-    startAfter: 0,
-  };
-  await page.route(
-    `**/api/rooms/${value.room.id}/automation-policies`,
-    (route) => route.fulfill({ json: { policies: [policy] } }),
   );
   let releaseDefaults!: () => void;
   const defaultsReady = new Promise<void>((resolve) => {
@@ -1347,7 +1350,7 @@ test('starting work freezes the actual finite grant and recovers the same reques
   await work(page).getByText('Details', { exact: true }).click();
   await work(page)
     .getByLabel('Future follow-up', { exact: true })
-    .selectOption(policy.id);
+    .selectOption(policyId);
   await expect(
     work(page).getByText(
       'Up to 6 turns · 24 model requests per collaboration',
@@ -2985,6 +2988,101 @@ test('linked task and run inspection stay inside Work and return to the same mat
   expect(errors.errors).toEqual([]);
 });
 
+test('Room notes choose and read source evidence before and after opening Work', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const room = await createRoom(
+    page,
+    `Evidence source ${randomUUID().slice(0, 8)}`,
+  );
+  const text = 'Keep the exact room discussion with this note.';
+  await post(page, room.name, text);
+  await openRoomMore(page, 'Team notes…');
+  const notes = workspace(page).getByRole('region', { name: 'Room memory' });
+  await notes.getByRole('button', { name: 'New note…' }).click();
+  await notes
+    .getByLabel('Note', { exact: true })
+    .fill('Review the discussion.');
+  const source = notes.locator('summary').filter({ hasText: /^Source$/ });
+  const evidence = notes.locator('summary').filter({ hasText: /^Evidence/ });
+  await source.click();
+  await notes
+    .getByRole('combobox', { name: 'Source' })
+    .selectOption('source_event');
+  await evidence.click();
+  const option = notes.getByRole('checkbox', { name: new RegExp(text) });
+  await option.check();
+  await expect(work(page)).toHaveCount(0);
+  const options = notes.locator('.work-item-evidence-options');
+  const styles = () =>
+    options.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const label = getComputedStyle(el.querySelector('label')!);
+      return {
+        labelFont: label.fontFamily,
+        labelWeight: label.fontWeight,
+        display: style.display,
+        gap: style.gap,
+        maxHeight: style.maxHeight,
+        overflow: style.overflowY,
+        width: Math.round(el.getBoundingClientRect().width),
+      };
+    });
+  const first = await styles();
+  await options.screenshot({
+    path: info.outputPath('memory-evidence-first.png'),
+  });
+  const save = notes.getByRole('button', { name: 'Save note', exact: true });
+  const original = notes
+    .locator('summary')
+    .filter({ hasText: /^Source event$/ });
+  const openOriginal = async () => {
+    if ((await original.locator('..').getAttribute('open')) === null)
+      await original.press('Enter');
+    await expect(notes.getByText(text, { exact: true })).toBeVisible();
+    await expect(original.locator('..').locator('time')).toHaveAttribute(
+      'datetime',
+      /^\d{4}-/,
+    );
+    return original.evaluate((el) => ({
+      display: getComputedStyle(el).display,
+      width: Math.round(el.getBoundingClientRect().width),
+    }));
+  };
+  await save.click();
+  const coldOriginal = await openOriginal();
+  expect(coldOriginal.display).toBe('flex');
+  await notes.getByRole('button', { name: 'Revise…', exact: true }).click();
+  await notes.getByLabel('Note', { exact: true }).fill('Reviewed discussion.');
+  await source.click();
+  await evidence.click();
+  await expect(option).toBeChecked();
+
+  await openApp(page, 'Work');
+  await expect(
+    work(page).getByRole('button', { name: 'New work…', exact: true }),
+  ).toBeVisible();
+  await openApp(page, 'Workspace');
+  await expect(option).toBeChecked();
+  const second = await styles();
+  await options.screenshot({
+    path: info.outputPath('memory-evidence-after-work.png'),
+  });
+  expect(second).toMatchObject({
+    display: 'grid',
+    gap: '9px',
+    maxHeight: '260px',
+    overflow: 'auto',
+  });
+  expect(first).toEqual(second);
+  await save.click();
+  await expect(
+    notes.getByText('Reviewed discussion.', { exact: true }),
+  ).toBeVisible();
+  expect(await openOriginal()).toEqual(coldOriginal);
+});
+
 test('memory is room-scoped, versioned and recoverable without granting work', async ({
   page,
   browserName,
@@ -3036,9 +3134,57 @@ test('memory is room-scoped, versioned and recoverable without granting work', a
     .getByRole('button', { name: 'Previous Revision', exact: true })
     .click();
   await expect(memory.locator('pre')).toHaveText(original);
-  await memory
-    .getByRole('button', { name: 'Current Revision', exact: true })
-    .click();
+  let status = 403;
+  const revisions: (string | null)[] = [];
+  await page.route('**/api/memories/*', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    revisions.push(new URL(route.request().url()).searchParams.get('revision'));
+    return status === 200
+      ? route.fallback()
+      : route.fulfill({ status, json: { error: `Revision read ${status}` } });
+  });
+  const current = memory.getByRole('button', {
+    name: 'Current Revision',
+    exact: true,
+  });
+  const previous = memory.getByRole('button', {
+    name: 'Previous Revision',
+    exact: true,
+  });
+  const retry = memory.getByRole('button', {
+    name: 'Retry Revision',
+    exact: true,
+  });
+  await current.click();
+  await expect(memory.getByRole('alert')).toContainText('Revision read 403');
+  await memory.screenshot({
+    path: test.info().outputPath('denied-note-revision.png'),
+  });
+  await expect(memory.locator('pre')).toHaveCount(0);
+  await expect(current).toHaveCount(0);
+  await expect(memory.getByRole('button', { name: 'Revise…' })).toHaveCount(0);
+  status = 503;
+  await retry.click();
+  await expect(memory.getByRole('alert')).toContainText('Revision read 503');
+  await expect(memory.locator('pre')).toHaveCount(0);
+  status = 200;
+  await retry.click();
+  await expect(memory.locator('pre')).toHaveText(updated);
+  expect(revisions.at(-1)).toBeNull();
+  status = 503;
+  await previous.click();
+  await expect(memory.getByRole('alert')).toContainText('Revision read 503');
+  await expect(memory.locator('pre')).toHaveText(original);
+  status = 403;
+  await retry.click();
+  await expect(memory.getByRole('alert')).toContainText('Revision read 403');
+  await expect(memory.locator('pre')).toHaveCount(0);
+  status = 200;
+  await retry.click();
+  await expect(memory.locator('pre')).toHaveText(original);
+  expect(revisions.at(-1)).toBe('1');
+  await current.click();
+  await expect(memory.locator('pre')).toHaveText(updated);
   await memory
     .getByRole('button', { name: 'Remove note', exact: true })
     .click();
@@ -3160,12 +3306,23 @@ test('assessment context pages retain frozen work and memory revisions after cur
     '**/api/automation-evaluations/fixture-frozen-context',
     (route) => route.fulfill({ json: evaluation }),
   );
+  let workStatus = 503;
+  let memoryStatus = 200;
+  const memoryOffsets: number[] = [];
   await page.route(
     '**/api/automation-evaluations/fixture-frozen-context/context/*?*',
     (route) => {
       const url = new URL(route.request().url());
       const after = Number(url.searchParams.get('after'));
-      if (url.pathname.endsWith('/work-items'))
+      const workContext = url.pathname.endsWith('/work-items');
+      if (!workContext) memoryOffsets.push(after);
+      const status = workContext ? workStatus : memoryStatus;
+      if (status !== 200)
+        return route.fulfill({
+          status,
+          json: { error: `Context read ${status}` },
+        });
+      if (workContext)
         return route.fulfill({
           json: { items: [frozenWork], nextAfter: 1, hasMore: false, total: 1 },
         });
@@ -3216,6 +3373,31 @@ test('assessment context pages retain frozen work and memory revisions after cur
   await expect(
     record.getByText(`Open · Revision ${item.revision}`, { exact: true }),
   ).toBeVisible();
+  const workContext = record.locator('details').filter({
+    has: page.locator(':scope > summary', { hasText: 'Work items assessed' }),
+  });
+  const memoryContext = record.locator('details').filter({
+    has: page.locator(':scope > summary', { hasText: 'Memory assessed' }),
+  });
+  await expect(workContext.getByRole('alert')).toContainText(
+    'Context read 503',
+  );
+  workStatus = 403;
+  await workContext.getByRole('button', { name: 'Retry Context' }).click();
+  await expect(workContext.getByRole('alert')).toContainText(
+    'Context read 403',
+  );
+  await expect(
+    workContext.getByRole('button', { name: 'Open Current Work Item' }),
+  ).toHaveCount(0);
+  await expect(workContext.getByText(item.goal, { exact: true })).toHaveCount(
+    0,
+  );
+  workStatus = 200;
+  await workContext.getByRole('button', { name: 'Retry Context' }).click();
+  await expect(
+    workContext.getByRole('strong').filter({ hasText: item.goal }),
+  ).toBeVisible();
   await record.getByText('Memory assessed', { exact: true }).click();
   await expect(
     record.getByText(notes[0].content, { exact: true }),
@@ -3225,11 +3407,57 @@ test('assessment context pages retain frozen work and memory revisions after cur
       exact: true,
     }),
   ).toHaveCount(0);
-  await record
-    .getByRole('button', { name: 'More Context', exact: true })
-    .click();
+  const more = memoryContext.getByRole('button', { name: 'More Context' });
+  await expect(more).toBeVisible();
+  memoryStatus = 503;
+  await more.click();
+  await expect(memoryContext.getByRole('alert')).toContainText(
+    'Context read 503',
+  );
   await expect(
-    record.getByText(notes[1].content, { exact: true }),
+    memoryContext.getByText(notes[0].content, { exact: true }),
+  ).toHaveCount(0);
+  memoryStatus = 200;
+  const retryMemory = memoryContext.getByRole('button', {
+    name: 'Retry Context',
+  });
+  await retryMemory.click();
+  const secondNote = memoryContext.getByText(notes[1].content, { exact: true });
+  await expect(secondNote).toBeVisible();
+  await expect(memoryContext.getByText('2–2 of 2')).toBeVisible();
+
+  const assessmentSummary = record.getByText('Assessment decision', {
+    exact: true,
+  });
+  await assessmentSummary.click();
+  await expect(secondNote).toBeHidden();
+  memoryStatus = 503;
+  await assessmentSummary.click();
+  await expect(memoryContext.getByRole('alert')).toContainText(
+    'Context read 503',
+  );
+  await expect(secondNote).toBeVisible();
+  memoryStatus = 403;
+  await retryMemory.click();
+  await expect(memoryContext.getByRole('alert')).toContainText(
+    'Context read 403',
+  );
+  await memoryContext.scrollIntoViewIfNeeded();
+  await automation(page).screenshot({
+    path: test.info().outputPath('denied-assessment-context.png'),
+  });
+  await expect(secondNote).toHaveCount(0);
+  await expect(memoryContext.getByText('2–2 of 2')).toHaveCount(0);
+  await expect(
+    memoryContext.getByRole('button', { name: 'Previous Context' }),
+  ).toHaveCount(0);
+  memoryStatus = 200;
+  await retryMemory.click();
+  await expect(secondNote).toBeVisible();
+  expect(memoryOffsets.at(-1)).toBe(1);
+  await memoryContext.getByRole('button', { name: 'Previous Context' }).click();
+  await expect(
+    memoryContext.getByText(notes[0].content, { exact: true }),
   ).toBeVisible();
   await record
     .getByRole('button', { name: 'Open Current Work Item', exact: true })

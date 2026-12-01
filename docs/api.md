@@ -1,6 +1,6 @@
 # Camp API
 
-Web/API share one origin; Vite proxies `/api` in development. Responses are JSON unless downloading bytes or streaming events. Errors are `{error,code}`; clients must check HTTP status before marking writes saved. IDs are opaque. File selectors use safe relative paths and retained exact commits, never Git expressions.
+Web/API share one origin; Vite proxies `/api` in development. Responses are JSON unless downloading bytes or streaming events. Errors are `{error,code}`; clients must check HTTP status before marking writes saved. When configuring a webhook or GitHub comment credential, invalid input returns HTTP 400 with a validation code. Private credential write failures return HTTP 500 with `internal_error`. IDs are opaque. File selectors use safe relative paths and retained exact commits, never Git expressions.
 
 Route handlers in [httpapi](../apps/server/internal/httpapi) and machine handlers in [remoteruns/http.go](../apps/server/internal/remoteruns/http.go) define wire parsing; [storage types](../apps/server/internal/storage/room_types.go) and [runnerprotocol](../apps/server/internal/runnerprotocol/protocol.go) define models. This document owns externally meaningful permissions, replay and version semantics.
 
@@ -463,7 +463,7 @@ Members list Runners and create their own enrollment credentials. Owner/admin co
 
 Omitted Runner patch fields retain current transactional values. Disabling cancels queued/active work; renaming cannot re-enable or undo revocation. Agents expose `ownerUserId,preferredRunnerId`; Runners expose `ownerUserId,teamShared`. Empty owner denotes a legacy team object. Native first-task fields require execution provenance; fixture or unattributed historical success is not upgraded to native success by changing the Runner's current capabilities.
 
-Personal Agent routing stays on its saved target. Team Agent order is explicit Agent target → Room target → team default, falling back only for absent configuration. Admission freezes the target; offline/busy queues never change it. A message's `runnerRevision` checks a saved Room route only when that route is used; replays return their original receipt before checking a changed route.
+Personal Agent routing stays on its saved target. Team Agent order is explicit Agent target → Room target → team default, falling back only for absent configuration. Every new Room message Run requires a permitted target and freezes it at admission. If any addressed Agent lacks a permitted target, the whole send fails and its request ID remains available for retry. Offline and busy queues keep their frozen targets. A message's `runnerRevision` checks a saved Room route only when that route is used; replays return their original receipt before checking current routing, including historical Runs that have no Runner.
 
 Permanent Runner revocation clears matching personal and team defaults in the same transaction and increments their revisions. The existing `runner.updated` event refreshes the machine and default reads. A read from an older database reports a revoked default as empty and retains its saved revision for replacement.
 
@@ -516,6 +516,8 @@ Machine routes reject Cookie/Origin headers and obey Host policy. Non-loopback c
 | PUT | `/api/daemon/operations/:id/artifact` | Whole bounded tar with `X-Camp-SHA256` |
 | POST | `/api/daemon/operations/:id/complete` | Restricted Result → `{disposition,runId?,status?,reason?}` |
 | POST | `/api/daemon/model/:attempt/v1/messages` | Attempt capability in `x-api-key`; frozen Messages JSON/SSE |
+
+Run results and source imports retain the accepted upload digest through Server relocation. A retry verifies the archive in the current Server's operation directory, preserves the original upload receipt, and can restore a missing transfer from the same verified bytes. Completion verifies the recorded digest and declared length before consuming the archive. Once committed, the Runner can recover its completion receipt after the transfer files have been removed.
 
 The model proxy returns HTTP 403 with `error.code:task_budget_exhausted` only when the task's model request counter has reached its approved ceiling, after current execution authority checks. The denial sends no upstream request and charges no request. Revocation and other authorization failures retain their separate generic errors. Exhaustion is terminal for that request; only an explicit continuation can add an allowance. Task and Run execution errors remain recorded as received; the UI can show exhausted paused-task counters separately without reclassifying a historic failure.
 

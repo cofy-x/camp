@@ -18,7 +18,7 @@ import {
 } from '@cofy-x/camp-platinum';
 import type { AppWindowProps, DesktopAPI } from '@cofy-x/camp-platinum';
 import type { Message, Reference, Room, Run, RunTimeline } from './api';
-import { isActiveRun, statusLabel, workspaceApi } from './api';
+import { isActiveRun, runStatusLabel, workspaceApi } from './api';
 import { AgentsPanel } from './AgentsPanel';
 import { RoomTimeline } from './RoomTimeline';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
@@ -41,7 +41,7 @@ import { TaskAttention, TaskList } from '../collaboration/TaskList';
 import { StartCollaboration } from '../collaboration/StartCollaboration';
 import { TaskDetail } from '../collaboration/TaskDetail';
 import { Automation } from '../automation/Automation';
-import type { SourceEvent } from '../automation/api';
+import type { SourceEvent } from '../source-events/api';
 import { RoomMemory } from '../memory/RoomMemory';
 import {
   useRoomNameOperation,
@@ -846,7 +846,7 @@ export function Workspace({ window, desktop }: AppWindowProps) {
                           {!agent.enabled ? (
                             <span>Disabled</span>
                           ) : state ? (
-                            <span>{statusLabel[state]}</span>
+                            <span>{runStatusLabel(state)}</span>
                           ) : null}
                         </button>
                       );

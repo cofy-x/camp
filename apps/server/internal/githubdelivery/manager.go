@@ -64,11 +64,11 @@ func (m *Manager) run() {
 			}
 		}
 		if claim != nil {
-			var budget storage.Budget
+			var budget orchestration.ExecutionBudget
 			if m.models != nil {
 				revision, model := m.models.Snapshot()
 				if model.APIKey != "" {
-					budget = storage.Budget{RequireRunner: true, RuntimeKey: revision, Model: model.Model, MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: model.TimeoutSeconds}
+					budget = model.ExecutionBudget(revision)
 				}
 			}
 			if err := m.store.CompleteGitHubDelivery(m.ctx, claim.Delivery.ID, claim.Delivery.Revision, result, budget); err == nil {

@@ -370,7 +370,7 @@ func githubDeliveryAttention(ctx context.Context, q *sqlgen.Queries, w *orchestr
 	return event(ctx, q, "work_item.updated", d.RoomID, d.WorkItemID)
 }
 
-func (s *Store) CompleteGitHubDelivery(ctx context.Context, id string, revision int64, result orchestration.GitHubDeliveryResult, budgets ...Budget) error {
+func (s *Store) CompleteGitHubDelivery(ctx context.Context, id string, revision int64, result orchestration.GitHubDeliveryResult, budgets ...orchestration.ExecutionBudget) error {
 	return s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		rawResult, _ := json.Marshal(result)
@@ -416,7 +416,7 @@ func (s *Store) CompleteGitHubDelivery(ctx context.Context, id string, revision 
 		}
 		if d.Status == "blocked" || d.Status == "unknown" {
 			if current && d.Status == "blocked" && d.HasRepairEvidence() && (d.FailureCode == "ci_source_failed" || d.FailureCode == "review_changes") && d.Spec.MaxRepairs > d.Repairs && !d.Reconcile {
-				var budget Budget
+				var budget orchestration.ExecutionBudget
 				if len(budgets) > 0 {
 					budget = budgets[0]
 				}

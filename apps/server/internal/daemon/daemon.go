@@ -17,7 +17,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/cofy-x/camp/apps/server/internal/dsh"
-	"github.com/cofy-x/camp/apps/server/internal/execution"
 	"github.com/cofy-x/camp/apps/server/internal/nativeexecutor"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
@@ -54,7 +53,8 @@ type connectionRefusedError struct{ reason string }
 func (e *connectionRefusedError) Error() string   { return e.reason }
 func (e *connectionRefusedError) Permanent() bool { return true }
 
-func Run(ctx context.Context, config Config, output io.Writer) error {
+func (r *Registration) Run(ctx context.Context, output io.Writer) error {
+	config := r.Config
 	if err := validateSources(config.Sources); err != nil {
 		return err
 	}
@@ -66,25 +66,6 @@ func Run(ctx context.Context, config Config, output io.Writer) error {
 	}
 	if config.Slots < 1 || config.Slots > p.MaxSlots {
 		return fmt.Errorf("Runner slots must be between 1 and %d", p.MaxSlots)
-	}
-	var err error
-	config.DataDir, err = filepath.Abs(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(config.DataDir, 0700); err != nil {
-		return err
-	}
-	config.DataDir, err = filepath.EvalSymlinks(config.DataDir)
-	if err != nil {
-		return err
-	}
-	lock, err := execution.AcquireLock(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if lock != nil {
-		defer lock.Close()
 	}
 	client, err := httpClient(config)
 	if err != nil {
@@ -103,13 +84,9 @@ func Run(ctx context.Context, config Config, output io.Writer) error {
 	}
 	cleanupConfirmed := true
 	if config.Executor == "native" {
+		config.Native = r.NativeConfig(config.Native)
 		config.Native.DataDir = config.DataDir
-		config.Native.Lock = lock
 		config.Native.CAFile = config.CAFile
-		config.Native.ToolRoots = append([]string(nil), config.ToolRoots...)
-		config.Native.WorkspaceBackend = config.WorkspaceBackend
-		config.Native.DockerBinary = config.DockerBinary
-		config.Native.RunnerID, config.Native.StorageID = config.RunnerID, config.StorageID
 		initCtx, stop := context.WithTimeout(ctx, 90*time.Second)
 		if config.NativeUnavailable != "" {
 			err = errors.New(config.NativeUnavailable)

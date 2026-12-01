@@ -49,9 +49,7 @@ func remoteTestRoom(t *testing.T, s *Store, actor context.Context, runner Runner
 }
 func sendRemoteTestRun(t *testing.T, s *Store, actor context.Context, room Room, agent Agent, request string) Run {
 	t.Helper()
-	budget := roomBudget
-	budget.RequireRunner = true
-	result, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: request, Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}, budget)
+	result, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: request, Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,11 +61,15 @@ func prepareTestAttempt(t *testing.T, s *Store, run Run) (Run, Attempt) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, _ := json.Marshal(map[string]string{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start"})
-	if err = s.SaveAttemptCommand(ctx, attempt.ID, command, strings.Repeat("f", 64)); err != nil {
+	if _, err = s.ActivateAttempt(ctx, attempt.ID, preparedTestInput(t, attempt)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.AcceptAttempt(ctx, attempt.ID, run.RunnerID); err != nil {
+	attempt, err = s.AcceptAttempt(ctx, attempt.ID, run.RunnerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err = s.GetRun(ctx, run.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return run, attempt
@@ -148,6 +150,66 @@ func TestRunnerPatchPreservesIndependentChanges(t *testing.T) {
 	}
 }
 
+func TestRoomAdmissionRequiresRunnerBeforeWritingAndFreezesTeamDefault(t *testing.T) {
+	s, room, agent := roomFixture(t)
+	input := SendMessageInput{RequestID: "same-request", Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}}
+	_, err := s.SendMessage(ctx, room.ID, input, roomExecution)
+	requireCode(t, err, "runner_required")
+	for _, table := range []string{"messages", "runs", "orchestration_records", "automation_events"} {
+		assertScalar(t, s, "SELECT count(*) FROM "+table, 0)
+	}
+	runner, _ := enrollTestRunner(t, s, ctx, "alpha")
+	if _, err := s.SetExecutionDefault(ctx, ExecutionDefaultInput{Scope: "team", RunnerID: runner.ID}); err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := s.SendMessage(ctx, room.ID, input, roomExecution)
+	if err != nil || accepted.Replayed || len(accepted.Runs) != 1 || accepted.Runs[0].RunnerID != runner.ID || accepted.Runs[0].RunnerName != runner.Name {
+		t.Fatal("the retried request lost its selected team destination", accepted, err)
+	}
+}
+
+func TestRoomAdmissionChecksTheResolvedRunnerBeforePersisting(t *testing.T) {
+	s := testStore(t)
+	owner, _ := teamUsers(t, s)
+	runner, _ := enrollTestRunner(t, s, owner, "alpha")
+	room, agent := remoteTestRoom(t, s, owner, runner)
+	input := SendMessageInput{RequestID: "runner-readiness", Content: "Review the file.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}
+	_, err := s.SendMessage(owner, room.ID, input, RoomExecution{Budget: roomBudget})
+	requireCode(t, err, "runner_unavailable")
+
+	connection := RunnerConnection{StorageID: runner.StorageID, Slots: 1, Runtime: "native", Capabilities: json.RawMessage(`{"executor":"native","ready":false,"reason":"Preparing the runtime."}`)}
+	if _, err = s.ConnectRunner(owner, runner.ID, connection); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.SendMessage(owner, room.ID, input, RoomExecution{Budget: roomBudget})
+	requireCode(t, err, "runner_unavailable")
+	if err.Error() != "Preparing the runtime." {
+		t.Fatal("the resolved Runner's readiness detail was lost", err)
+	}
+	assertScalar(t, s, "SELECT count(*) FROM messages", 0)
+	assertScalar(t, s, "SELECT count(*) FROM runs", 0)
+
+	connection.Capabilities = json.RawMessage(`{"executor":"native","ready":true}`)
+	if _, err = s.ConnectRunner(owner, runner.ID, connection); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.SendMessage(owner, room.ID, input, RoomExecution{Budget: roomBudget})
+	if err != nil || len(result.Runs) != 1 || result.Runs[0].RunnerID != runner.ID {
+		t.Fatal("a ready destination did not accept the original request", err)
+	}
+	replay, err := s.SendMessage(owner, room.ID, input, RoomExecution{Unavailable: problem("execution_unavailable", "Server stopping")})
+	if err != nil || !replay.Replayed || replay.Message.ID != result.Message.ID {
+		t.Fatal("execution availability reinterpreted a recorded receipt", err)
+	}
+}
+
+func TestRoomSendPreservesHistoricalReceiptFingerprint(t *testing.T) {
+	_, fingerprint, err := normalizedSend(SendMessageInput{RequestID: "original", Content: "Saved request"})
+	if err != nil || fingerprint != "74573b8941300ae70743412a2f880953cfa41f30a04dfac2be42ac016c0102c9" {
+		t.Fatal("normalized request changed its stored receipt identity", fingerprint, err)
+	}
+}
+
 func TestRemoteAdmissionFreezesRouteAndReplaysBeforeRevision(t *testing.T) {
 	s := testStore(t)
 	owner, member := teamUsers(t, s)
@@ -156,10 +218,8 @@ func TestRemoteAdmissionFreezesRouteAndReplaysBeforeRevision(t *testing.T) {
 	room, agent := remoteTestRoom(t, s, owner, a)
 	_, err := s.SetRoomRunner(member, room.ID, b.ID, room.RunnerRevision)
 	requireCode(t, err, "forbidden")
-	budget := roomBudget
-	budget.RequireRunner = true
 	input := SendMessageInput{RequestID: "original", Content: "Prepare a document.", RecipientAgentIDs: []string{agent.ID}, RunnerRevision: &room.RunnerRevision}
-	first, err := s.SendMessage(owner, room.ID, input, budget)
+	first, err := s.SendMessage(owner, room.ID, input, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,15 +227,15 @@ func TestRemoteAdmissionFreezesRouteAndReplaysBeforeRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := s.SendMessage(owner, room.ID, input, budget)
+	replay, err := s.SendMessage(owner, room.ID, input, roomExecution)
 	if err != nil || !replay.Replayed || replay.Runs[0].RunnerID != a.ID || replay.Runs[0].ID != first.Runs[0].ID {
 		t.Fatal(replay, err)
 	}
 	input.RequestID = "new-stale"
-	_, err = s.SendMessage(owner, room.ID, input, budget)
+	_, err = s.SendMessage(owner, room.ID, input, roomExecution)
 	requireCode(t, err, "runner_revision_conflict")
 	input.RunnerRevision = &changed.RunnerRevision
-	next, err := s.SendMessage(owner, room.ID, input, budget)
+	next, err := s.SendMessage(owner, room.ID, input, roomExecution)
 	if err != nil || next.Runs[0].RunnerID != b.ID {
 		t.Fatal(next, err)
 	}
@@ -189,16 +249,16 @@ func TestRemotePublicationReceiptAndEventsAreAtomicAndIdempotent(t *testing.T) {
 	runner, _ := enrollTestRunner(t, s, owner, "alpha")
 	room, agent := remoteTestRoom(t, s, owner, runner)
 	run, attempt := prepareTestAttempt(t, s, sendRemoteTestRun(t, s, owner, room, agent, "run"))
-	if err := s.SaveAttemptCommand(ctx, attempt.ID, json.RawMessage(`{"id":"wrong"}`), strings.Repeat("f", 64)); err == nil {
-		t.Fatal("command changed after acceptance")
-	}
+	changed := PreparedAttempt{Conversation: *attempt.Preparation, InputDigest: attempt.InputDigest, InputPath: attempt.InputPath, Command: json.RawMessage(`{"id":"wrong"}`), ModelTokenHash: attempt.ModelTokenHash}
+	_, err := s.ActivateAttempt(ctx, attempt.ID, changed)
+	requireCode(t, err, "request_conflict")
 	for i := 0; i < 2; i++ {
 		replayed, err := s.RecordAttemptEvent(ctx, runner.ID, attempt.ID, 1, "assistant", "One answer.", strings.Repeat("1", 64))
 		if err != nil || replayed != (i == 1) {
 			t.Fatal(replayed, err)
 		}
 	}
-	_, err := s.RecordAttemptEvent(ctx, runner.ID, attempt.ID, 1, "assistant", "Different answer.", strings.Repeat("1", 64))
+	_, err = s.RecordAttemptEvent(ctx, runner.ID, attempt.ID, 1, "assistant", "Different answer.", strings.Repeat("1", 64))
 	requireCode(t, err, "request_conflict")
 	_, err = s.RecordAttemptEvent(ctx, runner.ID, attempt.ID, 3, "assistant", "Gap", strings.Repeat("3", 64))
 	requireCode(t, err, "event_sequence_gap")
@@ -527,8 +587,8 @@ func TestRemoteCancellationBeforeDispatchRequiresNoDaemonCleanup(t *testing.T) {
 	if _, err = s.AcquirePublicationLease(ctx, room.ResourceID); err != nil {
 		t.Fatal("cancelled preparation retained writer", err)
 	}
-	command, _ := json.Marshal(map[string]string{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start"})
-	requireCode(t, s.SaveAttemptCommand(ctx, attempt.ID, command, strings.Repeat("f", 64)), "attempt_finished")
+	_, err = s.ActivateAttempt(ctx, attempt.ID, preparedTestInput(t, attempt))
+	requireCode(t, err, "attempt_finished")
 	item, err := s.CreateSourceImport(owner, SourceImportInput{RequestID: "cancel-source", RunnerID: runner.ID, SourceID: "project", ExpectedSourceRevision: "source-v1", RoomName: "Never captured"})
 	if err != nil {
 		t.Fatal(err)
@@ -540,7 +600,7 @@ func TestRemoteCancellationBeforeDispatchRequiresNoDaemonCleanup(t *testing.T) {
 	if err != nil || item.Status != "cancelled" {
 		t.Fatal(item, err)
 	}
-	command, _ = json.Marshal(map[string]string{"id": item.CommandID, "operationId": item.ID, "kind": "source.capture"})
+	command, _ := json.Marshal(map[string]string{"id": item.CommandID, "operationId": item.ID, "kind": "source.capture"})
 	requireCode(t, s.SaveSourceImportCommand(ctx, item.ID, command), "import_expired")
 	commands, err := s.ListRunnerCommands(ctx, runner.ID)
 	if err != nil || len(commands) != 0 {

@@ -1,5 +1,6 @@
+import { isRunnerResultStatus } from '../../shared/api/runnerResult';
+import { compareServerTimestamps } from '../../shared/api/timestamp';
 import { useEffect, useState } from 'react';
-import { isActiveRun } from './api';
 import { useRead, useReadPage } from '../../shared/reads/useRead';
 import type { Run, RunActivityWindow, RunTimeline } from './api';
 
@@ -9,10 +10,11 @@ function newerRun<T extends Pick<Run, 'status' | 'updatedAt'>>(
 ): T {
   if (
     current &&
-    (Date.parse(incoming.updatedAt) < Date.parse(current.updatedAt) ||
-      (!isActiveRun(current) && isActiveRun(incoming)) ||
+    (compareServerTimestamps(incoming.updatedAt, current.updatedAt) < 0 ||
+      (isRunnerResultStatus(current.status) &&
+        !isRunnerResultStatus(incoming.status)) ||
       (current.status === 'cancelling' &&
-        isActiveRun(incoming) &&
+        !isRunnerResultStatus(incoming.status) &&
         incoming.status !== 'cancelling'))
   )
     return current;
@@ -29,7 +31,7 @@ export function useRunInspector(id: string) {
     `/runs/${encodeURIComponent(id)}?view=summary`,
   );
   const run = summary.data ? acceptedRun : null;
-  const active = !run || isActiveRun(run);
+  const terminal = run !== null && isRunnerResultStatus(run.status);
   const wantsDetails =
     Boolean(run) &&
     (tab === 'files' ||
@@ -51,7 +53,9 @@ export function useRunInspector(id: string) {
     const incoming = summary.data.run;
     setRun((current) => newerRun(current, incoming));
     setTab(
-      (current) => current || (isActiveRun(incoming) ? 'activity' : 'overview'),
+      (current) =>
+        current ||
+        (isRunnerResultStatus(incoming.status) ? 'overview' : 'activity'),
     );
   }, [summary.data, summary.accessDenied]);
   useEffect(() => {
@@ -76,14 +80,15 @@ export function useRunInspector(id: string) {
     full.data &&
     details?.id === id &&
     run &&
-    (active ||
-      (!isActiveRun(details) &&
-        details.updatedAt >= run.updatedAt &&
+    (!terminal ||
+      (isRunnerResultStatus(details.status) &&
+        compareServerTimestamps(details.updatedAt, run.updatedAt) >= 0 &&
         details.resultCommit === run.resultCommit &&
         details.published === run.published)),
   );
   return {
     run,
+    terminal,
     stopped(next: RunTimeline) {
       setRun((current) => current && newerRun(current, next));
     },
@@ -101,7 +106,7 @@ export function useRunInspector(id: string) {
     activityPage,
     pinActivity() {
       const last = page?.items.at(-1);
-      if (active && !position && page && last)
+      if (!terminal && !position && page && last)
         setPosition(
           new URLSearchParams({
             before: String(last.seq + 1),

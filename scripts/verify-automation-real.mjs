@@ -1,17 +1,27 @@
 // Explicit paid acceptance. Unknown outcomes spend their reservation; this
 // verifier has no resume, retry, task continuation or comment-resend operation.
-import { execFile } from 'node:child_process';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, rename } from 'node:fs/promises';
+import { rename } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
   createPublicWebhook,
+  ghCommand,
   parseGitHubJSON,
   PublicWebhookVerificationError,
 } from './automation-public-webhook.mjs';
+import {
+  AcceptanceLedger,
+  AutomationVerificationError,
+  cancelTestTasks,
+  check,
+  createPolicyRevocation,
+  id,
+  isStoppedTask,
+  limits,
+} from './automation-verification.mjs';
 import {
   client,
   normalizeOrigin,
@@ -20,324 +30,15 @@ import {
   runSummary,
   syncDirectory,
   validatePreflight,
-} from './verify-remote-real.mjs';
+} from './verification-client.mjs';
 
-export const limits = Object.freeze({
-  assessments: 4,
-  tasks: 2,
-  roundsPerTask: 3,
-  modelRequestsPerTask: 12,
-  totalRounds: 6,
-  totalModelRequests: 24,
-  githubInputWrites: 4,
-  githubComments: 8,
-});
 const usage =
   'Usage: node scripts/verify-automation-real.mjs --allow-two-real-tasks ORIGIN ACCESS_JSON NATIVE_RUNNER_ID REPOSITORY NEW_REPORT_DIR [--public-webhook HTTPS_ORIGIN]';
 const expectedFile = '# Camp Event Acceptance\nAudience: Acceptance team.\n';
 const followupFile = '# Camp Follow-up\nIndependent task: yes.\n';
-const stoppedTasks = new Set(['completed', 'cancelled', 'interrupted']);
-
-class VerificationError extends Error {}
-
-function check(condition, message) {
-  if (!condition) throw new VerificationError(message);
-}
-
-function id(value) {
-  check(
-    typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/u.test(value),
-    'Expected an opaque Camp identifier.',
-  );
-  return value;
-}
 
 function hash(value) {
   return createHash('sha256').update(value).digest('hex');
-}
-
-// The permanently claimed directory and ledger are never deleted by the tool.
-export class AcceptanceLedger {
-  static async create(directory, identity) {
-    await mkdir(directory, { mode: 0o700 });
-    // Make the exclusive report-directory claim durable before it can reserve
-    // any paid work; fsyncing only its contents does not persist its parent entry.
-    await syncDirectory(path.dirname(directory));
-    const ledger = new AcceptanceLedger(directory, {
-      schema: 1,
-      ...identity,
-      startedAt: new Date().toISOString(),
-      limits,
-      consumed: { assessments: 0, tasks: 0, githubInputWrites: 0 },
-      state: 'preparing',
-      requests: [],
-    });
-    await privateJSON(ledger.filename, ledger.value);
-    await syncDirectory(directory);
-    return ledger;
-  }
-  constructor(directory, value) {
-    this.directory = directory;
-    this.filename = path.join(directory, 'ledger.json');
-    this.value = value;
-    this.blocked = false;
-  }
-  async save() {
-    const temporary = `${this.filename}.next`;
-    await privateJSON(temporary, this.value);
-    await rename(temporary, this.filename);
-    await syncDirectory(this.directory);
-  }
-  async execute(kind, details, operation, cost = {}) {
-    check(
-      !this.blocked,
-      'An uncertain operation permanently closed this verification allowance.',
-    );
-    for (const [key, count] of Object.entries(cost)) {
-      check(
-        Object.hasOwn(this.value.consumed, key) &&
-          Number.isSafeInteger(count) &&
-          count >= 0 &&
-          this.value.consumed[key] + count <= limits[key],
-        'The fixed verification allowance is exhausted.',
-      );
-    }
-    for (const [key, count] of Object.entries(cost))
-      this.value.consumed[key] += count;
-    const reservation = {
-      sequence: this.value.requests.length + 1,
-      kind,
-      reservedAt: new Date().toISOString(),
-      ...details,
-      cost,
-      state: 'reserved-outcome-unknown',
-    };
-    this.value.requests.push(reservation);
-    try {
-      // No network mutation can precede this fsynced reservation.
-      await this.save();
-      const result = await operation();
-      reservation.state = 'confirmed';
-      await this.save();
-      return result;
-    } catch {
-      this.blocked = true;
-      reservation.state = 'outcome-unknown';
-      this.value.state = 'stopped';
-      try {
-        await this.save();
-      } catch {
-        /* Preserve the exclusive original claim. */
-      }
-      throw new VerificationError(
-        `${kind} did not produce a durable confirmed outcome. The reservation is consumed and no request was retried.`,
-      );
-    }
-  }
-}
-
-// One authority-removing write is allowed even after work admission closed.
-// A lost reply is verified only by reads; success/catch share the same attempt.
-export function createPolicyRevocation({
-  api,
-  ledger,
-  roomId,
-  sourceId,
-  policySpec,
-}) {
-  let attempt;
-  return () => (attempt ??= revoke());
-
-  async function revoke() {
-    ledger.blocked = true;
-    const receipt = {
-      policyDisabled: false,
-      state: 'unknown',
-      startedAt: new Date().toISOString(),
-      writeAttempted: false,
-      durable: false,
-    };
-    ledger.value.cleanup = receipt;
-    const route = `/api/rooms/${roomId}/automation-policies`;
-    let latest;
-
-    async function persist() {
-      receipt.finishedAt = new Date().toISOString();
-      receipt.durable = true;
-      try {
-        await ledger.save();
-      } catch {
-        receipt.durable = false;
-      }
-      return receipt;
-    }
-
-    try {
-      latest = (await api(route)).policies.find(
-        (item) => item.sourceId === sourceId,
-      );
-    } catch {
-      receipt.reason =
-        'The temporary policy could not be read. No disable request was sent.';
-      return persist();
-    }
-    receipt.policyId = latest?.id;
-    if (!latest?.enabled) {
-      receipt.policyDisabled = true;
-      receipt.state = latest ? 'already-disabled' : 'no-policy';
-      receipt.confirmedRevision = latest?.revision;
-      receipt.confirmedBy = 'readback';
-      return persist();
-    }
-    receipt.requestId = randomUUID();
-    receipt.requestedRevision = latest.revision;
-    const body = {
-      ...policySpec,
-      requestId: receipt.requestId,
-      revision: latest.revision,
-      enabled: false,
-      mode: latest.mode,
-    };
-    const reservation = {
-      sequence: ledger.value.requests.length + 1,
-      kind: 'disable-test-policy',
-      method: 'PUT',
-      route: `${route}/${sourceId}`,
-      requestId: receipt.requestId,
-      body,
-      reservedAt: new Date().toISOString(),
-      cost: {},
-      state: 'reserved-outcome-unknown',
-    };
-    ledger.value.requests.push(reservation);
-    try {
-      await ledger.save();
-    } catch {
-      receipt.reason =
-        'The disable intent could not be reserved durably. No disable request was sent.';
-      return persist();
-    }
-    receipt.writeAttempted = true;
-    try {
-      await api(reservation.route, 'PUT', body);
-    } catch {
-      receipt.responseUnknown = true;
-    }
-    try {
-      const current = (await api(route)).policies.find(
-        (item) => item.sourceId === sourceId,
-      );
-      if (!current || (current.id === latest.id && current.enabled === false)) {
-        receipt.policyDisabled = true;
-        receipt.state = 'disabled';
-        receipt.confirmedRevision = current?.revision;
-        receipt.confirmedBy = receipt.responseUnknown
-          ? 'readback-after-unknown'
-          : 'readback';
-        reservation.state = 'confirmed-disabled';
-      } else {
-        receipt.reason =
-          'The temporary policy is still enabled or changed. No second disable request was sent.';
-        reservation.state = 'outcome-unknown';
-      }
-    } catch {
-      receipt.reason =
-        'The temporary policy disable could not be verified. No second disable request was sent.';
-      reservation.state = 'outcome-unknown';
-    }
-    return persist();
-  }
-}
-
-// Failure cleanup removes only this verifier's authority. Each cancellation has
-// its own durable identity, including an unknown reply, and is never retried.
-export async function cancelTestTasks({
-  api,
-  ledger,
-  tasks,
-  policyId,
-  taskIds = [],
-}) {
-  const receipts = [];
-  for (const task of tasks) {
-    if (
-      stoppedTasks.has(task.status) ||
-      !(
-        (policyId && task.automationPolicyId === policyId) ||
-        taskIds.includes(task.id)
-      )
-    )
-      continue;
-    const route = `/api/tasks/${id(task.id)}/cancel?view=summary`;
-    const body = {
-      inputProtocol: 1,
-      requestId: randomUUID(),
-      revision: task.revision,
-    };
-    const reservation = {
-      sequence: ledger.value.requests.length + 1,
-      kind: 'cancel-test-task',
-      method: 'POST',
-      route,
-      requestId: body.requestId,
-      body,
-      reservedAt: new Date().toISOString(),
-      cost: {},
-      state: 'reserved-outcome-unknown',
-    };
-    ledger.value.requests.push(reservation);
-    const receipt = {
-      taskId: task.id,
-      requestId: body.requestId,
-      attempted: false,
-      state: 'not-dispatched',
-    };
-    receipts.push(receipt);
-    try {
-      await ledger.save();
-    } catch {
-      break;
-    }
-    receipt.attempted = true;
-    try {
-      await api(route, 'POST', body);
-      receipt.state = reservation.state = 'confirmed';
-    } catch {
-      receipt.state = reservation.state = 'outcome-unknown';
-    }
-    try {
-      await ledger.save();
-    } catch {
-      break;
-    }
-  }
-  return receipts;
-}
-
-export function ghCommand(args, input) {
-  return new Promise((resolve, reject) => {
-    const command = execFile(
-      'gh',
-      args,
-      {
-        encoding: 'utf8',
-        timeout: 30000,
-        maxBuffer: 2 << 20,
-        windowsHide: true,
-      },
-      (error, stdout) => {
-        if (error)
-          reject(
-            new VerificationError(
-              'GitHub CLI request failed; no request was retried.',
-            ),
-          );
-        else resolve(stdout);
-      },
-    );
-    command.stdin.on('error', () => {});
-    command.stdin.end(input);
-  });
 }
 
 export async function main(args = process.argv.slice(2), dependencies = {}) {
@@ -455,7 +156,7 @@ export async function main(args = process.argv.slice(2), dependencies = {}) {
     try {
       return parseGitHubJSON(output);
     } catch {
-      throw new VerificationError(
+      throw new AutomationVerificationError(
         'GitHub returned an unreadable response; no request was retried.',
       );
     }
@@ -504,7 +205,7 @@ export async function main(args = process.argv.slice(2), dependencies = {}) {
       if (result) return result;
       await poll(period);
     }
-    throw new VerificationError(
+    throw new AutomationVerificationError(
       `Timed out while observing ${description}. No request was resubmitted.`,
     );
   }
@@ -528,7 +229,7 @@ export async function main(args = process.argv.slice(2), dependencies = {}) {
       );
       after = result.nextAfter;
     }
-    throw new VerificationError(
+    throw new AutomationVerificationError(
       'The isolated verification history exceeded its expected bounded size.',
     );
   }
@@ -565,7 +266,7 @@ export async function main(args = process.argv.slice(2), dependencies = {}) {
       if (task.status === expected) return task;
       check(
         !(
-          stoppedTasks.has(task.status) ||
+          isStoppedTask(task.status) ||
           (expected === 'completed' && task.status === 'waiting_for_person')
         ),
         'The task reached an unexpected terminal state or requested another answer.',
@@ -668,7 +369,7 @@ export async function main(args = process.argv.slice(2), dependencies = {}) {
           check(response.ok, 'Signed GitHub ingress was not accepted.');
           return await response.json();
         } catch {
-          throw new VerificationError(
+          throw new AutomationVerificationError(
             'Signed ingress did not return a confirmed receipt.',
           );
         }
@@ -1189,7 +890,7 @@ export async function main(args = process.argv.slice(2), dependencies = {}) {
     report.status = ledger.value.state = 'stopped';
     report.finishedAt = ledger.value.finishedAt = new Date().toISOString();
     report.reason =
-      error instanceof VerificationError ||
+      error instanceof AutomationVerificationError ||
       error instanceof PublicWebhookVerificationError
         ? error.message
         : 'Verification stopped after an unexpected local error. No operation was retried.';
@@ -1234,7 +935,7 @@ export async function main(args = process.argv.slice(2), dependencies = {}) {
     } catch {
       /* Keep the exclusive original ledger. */
     }
-    throw new VerificationError(report.reason);
+    throw new AutomationVerificationError(report.reason);
   }
 }
 
@@ -1244,7 +945,7 @@ if (
 ) {
   main().catch((error) => {
     console.error(
-      error instanceof VerificationError
+      error instanceof AutomationVerificationError
         ? error.message
         : 'Verification could not start. Inspect private inputs and the permanent ledger; no automatic retry was performed.',
     );

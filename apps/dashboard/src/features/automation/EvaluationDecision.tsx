@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
+import '../../shared/content/record-layout.css';
 import { useRead } from '../../shared/reads/useRead';
 import type { Evaluation } from './api';
 import { taskStatus, type Task } from '../collaboration/api';
@@ -119,6 +120,7 @@ export function EvaluationDecision({
           ) && (
             <EvaluationContext
               evaluationId={id}
+              active={open}
               kind="work-items"
               initial={evaluation.workItems ?? []}
               total={
@@ -196,6 +198,7 @@ export function EvaluationDecision({
           ) && (
             <EvaluationContext
               evaluationId={id}
+              active={open}
               kind="memories"
               initial={evaluation.memories ?? []}
               total={

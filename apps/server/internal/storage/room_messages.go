@@ -12,6 +12,7 @@ import (
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
+	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -144,13 +145,19 @@ func (s *Store) FindSendMessage(ctx context.Context, room string, input SendMess
 	}
 	return findSend(ctx, s.queries(), room, in, f)
 }
-func (s *Store) SendMessage(ctx context.Context, room string, input SendMessageInput, b Budget) (result SendResult, err error) {
+
+// RoomExecution supplies the Server's model snapshot and enabled executor kinds
+// for new Runs. It is independent of the client request and its replay identity.
+type RoomExecution struct {
+	Budget       orchestration.ExecutionBudget
+	Unavailable  error
+	AllowFixture bool
+}
+
+func (s *Store) SendMessage(ctx context.Context, room string, input SendMessageInput, execution RoomExecution) (result SendResult, err error) {
 	in, f, e := normalizedSend(input)
 	if e != nil {
 		return result, e
-	}
-	if b.MaxTokens < 1 || b.MaxTokens > 65536 || b.MaxSteps < 1 || b.MaxSteps > 100 || b.TimeoutSeconds < 1 || b.TimeoutSeconds > 3600 {
-		return result, problem("invalid_run", "The execution budget is invalid.")
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
@@ -188,8 +195,15 @@ func (s *Store) SendMessage(ctx context.Context, room string, input SendMessageI
 		if e != nil {
 			return e
 		}
+		b := execution.Budget
 		agents := []Agent{}
 		if decision.Outcome == "accept" {
+			if execution.Unavailable != nil {
+				return execution.Unavailable
+			}
+			if b.MaxTokens < 1 || b.MaxTokens > 65536 || b.MaxSteps < 1 || b.MaxSteps > 100 || b.TimeoutSeconds < 1 || b.TimeoutSeconds > 3600 {
+				return problem("invalid_run", "The execution budget is invalid.")
+			}
 			for _, agentID := range decision.RecipientAgentIDs {
 				a, e := q.GetAgent(ctx, agentID)
 				if e != nil || !a.Enabled {
@@ -210,15 +224,20 @@ func (s *Store) SendMessage(ctx context.Context, room string, input SendMessageI
 			if err := enabledOwner(ctx, q, agent.OwnerUserID); err != nil {
 				return err
 			}
-			if !b.RequireRunner && !r.RunnerID.Valid && agent.PreferredRunnerID == "" {
-				continue
-			}
-			if b.RequireRunner && agent.OwnerUserID == "" && agent.PreferredRunnerID == "" && r.RunnerID.Valid && (in.RunnerRevision == nil || *in.RunnerRevision != r.RunnerRevision) {
+			if agent.OwnerUserID == "" && agent.PreferredRunnerID == "" && r.RunnerID.Valid && (in.RunnerRevision == nil || *in.RunnerRevision != r.RunnerRevision) {
 				return problem("runner_revision_conflict", "The Room execution fallback changed. Refresh before assigning work.")
 			}
 			runner, err := resolveAgentRunner(ctx, q, r, agent)
 			if err != nil {
 				return err
+			}
+			if runner.Runtime == "fixture" && !execution.AllowFixture {
+				return problem("runner_unavailable", "Test executors are disabled on this server.")
+			}
+			var capabilities runnerprotocol.Capabilities
+			_ = json.Unmarshal(runner.Capabilities, &capabilities)
+			if capabilities.Executor != "" && !capabilities.Ready {
+				return problem("runner_unavailable", capabilities.Reason)
 			}
 			targets[agent.ID] = runner
 		}
@@ -272,22 +291,6 @@ func insertMessage(ctx context.Context, q *sqlgen.Queries, m Message, f string) 
 		return err
 	}
 	return event(ctx, q, "message.created", m.RoomID, m.ID)
-}
-
-// AddRunNotice records a context reset in the same conversation without creating
-// deliveries. A retry cannot duplicate the notice for this run.
-func (s *Store) AddRunNotice(ctx context.Context, runID, text string) error {
-	if !validText(text, MaxRunErrorSize, false) {
-		return problem("invalid_message", "The context notice is invalid.")
-	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		r, e := getRun(ctx, q, runID)
-		if e != nil {
-			return e
-		}
-		return addRunNotice(ctx, q, r, text)
-	})
 }
 
 func addRunNotice(ctx context.Context, q *sqlgen.Queries, r Run, text string) error {

@@ -6,6 +6,7 @@ import { build, normalizePath } from 'vite';
 const dashboard = resolve(import.meta.dirname, '../apps/dashboard');
 const html = normalizePath(resolve(dashboard, 'index.html'));
 const shell = normalizePath(resolve(dashboard, 'src/app/App.tsx'));
+const work = normalizePath(resolve(dashboard, 'src/features/workitems')) + '/';
 const markdown = normalizePath(
   resolve(dashboard, 'src/shared/content/MarkdownContent.tsx'),
 );
@@ -39,8 +40,20 @@ async function buildRelease(plugins = []) {
   );
 
   const byName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+  const startup = staticImports(entry, byName);
+  startup.add(entry.fileName);
+  for (const chunk of chunks) {
+    if (!startup.has(chunk.fileName)) continue;
+    for (const id of chunk.moduleIds) {
+      if (id.startsWith(work))
+        assert.ok(
+          id !== work + 'Work.tsx' && !id.endsWith('.css'),
+          `The initial Room must keep the Work view and its styles on demand: ${id}`,
+        );
+    }
+  }
   assert.ok(
-    staticImports(entry, byName).has(renderer.fileName),
+    startup.has(renderer.fileName),
     'The initial Room must have a synchronous Markdown renderer',
   );
   const rendererImports = staticImports(renderer, byName);
@@ -54,7 +67,7 @@ async function buildRelease(plugins = []) {
   };
 }
 
-test('a shell update reuses the immutable Markdown bundle', async () => {
+test('a shell update reuses Markdown and keeps the Work view and styles on demand', async () => {
   const before = await buildRelease();
   const after = await buildRelease([
     {

@@ -88,7 +88,14 @@ npx --yes pnpm@12.11.2 exec playwright install chromium firefox webkit
 make test-e2e E2E_ARGS="--project=chromium --project=firefox --project=webkit --project=touch"
 ```
 
-`E2E_PORT` overrides the test listener (default 13009); the runner refuses an occupied port. Reports and screenshots remain ignored. Failed CI browser jobs retain reports, screenshots and traces as workflow artifacts. See [remote validation](tools/remote-dev/README.md) and the [UI review checklist](docs/design.md#review-checklist) for their distinct scopes. A native skip is not a pass. Real-provider checks require an explicit allowance under [execution](docs/dsh.md#real-provider-verification).
+`E2E_PORT` overrides the test listener (default 13009); the runner refuses an occupied port. Decimal values with leading zeros select the same listener as their canonical port number. Each browser run builds the current working source in a private directory with its own frontend assets and binaries. After the listener is healthy, the test launcher publishes the private binary path and data directory in the session manifest. Tests use that binary for nested Servers and Runners. Reports and screenshots remain ignored. Failed CI browser jobs retain reports, screenshots and traces as workflow artifacts. See [remote validation](tools/remote-dev/README.md) and the [UI review checklist](docs/design.md#review-checklist) for their distinct scopes. A native skip is not a pass. Real-provider checks require an explicit allowance under [execution](docs/dsh.md#real-provider-verification).
+
+For concurrent local suites in one checkout, run these commands in separate terminals. Each suite uses its own port and results directory and writes the line report to its terminal.
+
+```sh
+E2E_PORT=13010 pnpm run test:e2e --project=chromium --output=test-results/chromium-local --reporter=line
+E2E_PORT=13011 pnpm run test:e2e --project=firefox --output=test-results/firefox-local --reporter=line
+```
 
 SQL migrations and named queries live in `apps/server/internal/storage`. After changing them, run `make generate` and `make generate-check`; maintain generated sqlc output with its inputs. Use `make format` or `make lint-fix-format` for formatting and safe lint fixes. Preserve existing data through append-only migrations; never reset a database to repair an upgrade.
 

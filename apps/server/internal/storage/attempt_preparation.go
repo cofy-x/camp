@@ -136,7 +136,7 @@ func (s *Store) ActivateAttempt(ctx context.Context, id string, in PreparedAttem
 				return problem("resource_conflict", "Room files changed during writer preparation.")
 			}
 		}
-		if a.InputDigest != "" && (a.InputDigest != in.InputDigest || a.InputPath != in.InputPath) {
+		if (a.InputDigest != "" || a.InputPath != "") && (a.InputDigest != in.InputDigest || a.InputPath != in.InputPath) {
 			return problem("request_conflict", "This Attempt already froze different input bytes.")
 		}
 		r.SessionID, r.SessionGeneration, r.SessionMode = conv.SessionID, conv.Generation, "new"

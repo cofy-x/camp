@@ -20,7 +20,7 @@ func TestAttentionHTTPBusinessStateSurvivesReadAndCurrentActorControlsVisibility
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = f.store.OperateWorkItem(member, item.ID, orchestration.WorkItemOperation{RequestID: fmt.Sprintf("attention-ask-%d", index), Revision: item.Revision, Kind: "request_judgment", Question: "Which audience?"}, storage.Budget{}); err != nil {
+		if _, err = f.store.OperateWorkItem(member, item.ID, orchestration.WorkItemOperation{RequestID: fmt.Sprintf("attention-ask-%d", index), Revision: item.Revision, Kind: "request_judgment", Question: "Which audience?"}, orchestration.ExecutionBudget{}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestTaskSummaryExposesOnlyCurrentCapturedRecoveryCandidate(t *testing.T) {
@@ -25,17 +25,11 @@ func TestTaskSummaryExposesOnlyCurrentCapturedRecoveryCandidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	run, attempt, err := f.store.ClaimRemoteRun(ctx, data.Task.ActiveRunID, runner.ID, time.Minute)
+	queued, err := f.store.GetRun(ctx, data.Task.ActiveRunID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, _ := json.Marshal(map[string]string{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start"})
-	if err = f.store.SaveAttemptCommand(ctx, attempt.ID, command, strings.Repeat("d", 64)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = f.store.AcceptAttempt(ctx, attempt.ID, runner.ID); err != nil {
-		t.Fatal(err)
-	}
+	run, attempt := storagetest.StartAttempt(t, f.store, queued)
 	run.Status, run.ResultCommit = "failed", strings.Repeat("b", 40)
 	run.Files = []runfiles.File{{Path: "index.html", Status: "added"}}
 	if _, err = f.store.FinishRemoteRun(ctx, attempt.ID, runner.ID, "captured", strings.Repeat("c", 64), run, "Captured partial files.", false, true); err != nil {

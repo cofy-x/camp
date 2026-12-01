@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Environment } from '../workspace/api';
+import type { Environment } from './resource';
 import {
   confirmEnvironmentSave,
   environmentChanged,

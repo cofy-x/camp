@@ -1,3 +1,4 @@
+import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { isActiveRun } from './api';
 import { useRead } from '../../shared/reads/useRead';
 import type { Run, RunActivityWindow } from './api';
@@ -28,7 +29,7 @@ export function WorkActivity({
   return (
     <div className="workspace-work-activity">
       <p>
-        {!active
+        {isRunnerResultStatus(run.status)
           ? 'Work ended.'
           : stage ||
             latest?.label ||

@@ -8,7 +8,7 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 )
 
-func failDeliveryCI(t *testing.T, s *Store, claim *GitHubDeliveryClaim, budgets ...Budget) orchestration.GitHubDeliveryResult {
+func failDeliveryCI(t *testing.T, s *Store, claim *GitHubDeliveryClaim, budgets ...orchestration.ExecutionBudget) orchestration.GitHubDeliveryResult {
 	t.Helper()
 	d := claim.Delivery
 	d.Stage, d.Status, d.FailureCode, d.Reason, d.Diagnostics = "checks", "blocked", "ci_source_failed", "CI failed for this head.", "Expected a nonempty title."

@@ -1,8 +1,6 @@
 package remoteruns
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -225,33 +223,31 @@ func (m *Manager) finalizing(w http.ResponseWriter, r *http.Request, runner stor
 	}
 	sendJSON(w, 200, leaseReceipt(a.LeaseUntil))
 }
-func artifactManifest(path string) (p.Artifact, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return p.Artifact{}, err
-	}
-	defer f.Close()
-	h := sha256.New()
-	size, err := io.Copy(h, f)
-	return p.Artifact{SHA256: hex.EncodeToString(h.Sum(nil)), Bytes: size}, err
-}
-func (m *Manager) receiveArtifact(w http.ResponseWriter, r *http.Request, id string) (string, string, error) {
+
+func (m *Manager) receiveArtifact(w http.ResponseWriter, r *http.Request, id, savedDigest, savedPath string) (string, string, error) {
 	hash := r.Header.Get("X-Camp-SHA256")
-	if raw, e := hex.DecodeString(hash); e != nil || len(raw) != 32 {
-		return "", "", problem("invalid_artifact", "Archive digest is invalid.")
+	name, err := resultArchiveName(hash)
+	if err != nil {
+		return "", "", err
+	}
+	if savedDigest != "" && savedDigest != hash {
+		return "", "", problem("request_conflict", "A different archive was already accepted for this operation.")
+	}
+	receiptPath, err := m.archiveReceiptPath(id, name, savedDigest, savedPath)
+	if err != nil {
+		return "", "", err
 	}
 	dir := m.operationDir(id)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", "", err
 	}
-	path := filepath.Join(dir, "result-"+hash+".tar")
+	path := filepath.Join(dir, name)
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Minute))
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Minute))
 	r.Body = http.MaxBytesReader(w, r.Body, p.MaxArchiveBytes)
 	defer r.Body.Close()
-	manifest, err := writeArtifact(path, func(output io.Writer) error {
-		h := sha256.New()
-		_, err := io.Copy(io.MultiWriter(output, h), r.Body)
+	copyUpload := func(output io.Writer) error {
+		manifest, err := readArtifactManifest(io.TeeReader(r.Body, output))
 		if err != nil {
 			var limit *http.MaxBytesError
 			if errors.As(err, &limit) {
@@ -259,18 +255,32 @@ func (m *Manager) receiveArtifact(w http.ResponseWriter, r *http.Request, id str
 			}
 			return err
 		}
-		if hex.EncodeToString(h.Sum(nil)) != hash {
+		if manifest.SHA256 != hash {
 			return problem("invalid_artifact", "Archive digest does not match its contents.")
 		}
 		return nil
-	})
+	}
+	if savedDigest != "" {
+		existing, err := m.openUploadedArchive(id, savedPath, hash, nil)
+		if err == nil {
+			_ = existing.Close()
+			if err := copyUpload(io.Discard); err != nil {
+				return "", "", err
+			}
+			return hash, receiptPath, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", "", err
+		}
+	}
+	manifest, err := writeArtifact(path, "", copyUpload)
 	if err != nil {
 		return "", "", err
 	}
 	if manifest.SHA256 != hash {
 		return "", "", errors.New("Stored archive digest mismatch")
 	}
-	return hash, path, nil
+	return hash, receiptPath, nil
 }
 func (m *Manager) upload(w http.ResponseWriter, r *http.Request, runner storage.Runner) {
 	a, err := m.store.GetAttempt(r.Context(), r.PathValue("id"))
@@ -302,7 +312,7 @@ func (m *Manager) upload(w http.ResponseWriter, r *http.Request, runner storage.
 		m.rejectResult(w, r, a, problem("attempt_conflict", "Finish execution before uploading."))
 		return
 	}
-	hash, path, err := m.receiveArtifact(w, r, a.ID)
+	hash, path, err := m.receiveArtifact(w, r, a.ID, a.ArtifactDigest, a.ArtifactPath)
 	if err == nil {
 		err = m.store.SaveAttemptArtifact(r.Context(), a.ID, runner.ID, hash, path)
 	}

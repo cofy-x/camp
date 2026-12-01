@@ -2,10 +2,8 @@ package storage
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
@@ -41,7 +39,7 @@ func finishTaskTestRound(t *testing.T, s *Store, task CollaborationTask, commit 
 	if e != nil {
 		t.Fatal(e)
 	}
-	r, a := prepareTaskTestAttempt(t, s, r)
+	r, a := prepareTestAttempt(t, s, r)
 	r.Status = "succeeded"
 	r.ResultCommit = commit
 	r.Intent = &intent
@@ -134,7 +132,7 @@ func TestTaskWaitingQuestionFirstAnswerAndFiniteBudget(t *testing.T) {
 	_, e = s.OperateTask(admin, task.ID, "answers", answer)
 	requireCode(t, e, "question_answered")
 	r, _ := s.GetRun(ctx, answered.ActiveRunID)
-	r, a := prepareTaskTestAttempt(t, s, r)
+	r, a := prepareTestAttempt(t, s, r)
 	for range answered.MaxModelRequests {
 		if e = s.BeginAttemptModel(ctx, a.ID, r.RunnerID); e != nil {
 			t.Fatal(e)
@@ -160,7 +158,7 @@ func TestTaskDraftDoesNotBlockHumanAndConflictPreservesDraft(t *testing.T) {
 	s, admin, _, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, admin, room, writer, reviewer)
 	r, _ := s.GetRun(ctx, task.ActiveRunID)
-	r, a := prepareTaskTestAttempt(t, s, r)
+	r, a := prepareTestAttempt(t, s, r)
 	humanCommit := strings.Repeat("d", 40)
 	_, e := publishTestVersion(t, s, admin, PublishInput{ResourceID: room.ResourceID, ExpectedCommit: task.BaseSharedCommit, Commit: humanCommit, Kind: "edit", RequestID: "human", RequestHash: strings.Repeat("e", 64)})
 	if e != nil {
@@ -195,7 +193,7 @@ func TestTaskCancelWinsAndLateInputRequiresAnotherRound(t *testing.T) {
 	s, admin, member, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, admin, room, writer, reviewer)
 	r, _ := s.GetRun(ctx, task.ActiveRunID)
-	r, a := prepareTaskTestAttempt(t, s, r)
+	r, a := prepareTestAttempt(t, s, r)
 	task, e := s.OperateTask(member, task.ID, "inputs", TaskOperation{RequestID: "more", Content: "Add a recovery section."})
 	if e != nil {
 		t.Fatal(e)
@@ -211,7 +209,7 @@ func TestTaskCancelWinsAndLateInputRequiresAnotherRound(t *testing.T) {
 		t.Fatal("unprocessed input allowed finish", task)
 	}
 	r, _ = s.GetRun(ctx, task.ActiveRunID)
-	r, a = prepareTaskTestAttempt(t, s, r)
+	r, a = prepareTestAttempt(t, s, r)
 	task, _ = s.GetTask(ctx, task.ID)
 	task, e = s.OperateTask(admin, task.ID, "cancel", TaskOperation{RequestID: "stop", Revision: task.Revision})
 	if e != nil {
@@ -231,34 +229,18 @@ func TestTaskCancelWinsAndLateInputRequiresAnotherRound(t *testing.T) {
 	}
 }
 
-func prepareTaskTestAttempt(t *testing.T, s *Store, r Run) (Run, Attempt) {
-	t.Helper()
-	r, a, e := s.ClaimRemoteRun(ctx, r.ID, r.RunnerID, time.Minute)
-	if e != nil {
-		t.Fatal(e)
-	}
-	command, _ := json.Marshal(map[string]string{"id": a.CommandID, "operationId": a.ID, "kind": "run.start"})
-	if e = s.SaveAttemptCommand(ctx, a.ID, command, remoteHash([]byte(a.ID))); e != nil {
-		t.Fatal(e)
-	}
-	if _, e = s.AcceptAttempt(ctx, a.ID, r.RunnerID); e != nil {
-		t.Fatal(e)
-	}
-	return r, a
-}
-
 func TestTaskWaitingRevocationIsStickyAndSessionsAreIsolated(t *testing.T) {
 	s, admin, _, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, admin, room, writer, reviewer)
 	r, _ := s.GetRun(ctx, task.ActiveRunID)
-	r, a := prepareTaskTestAttempt(t, s, r)
-	taskConv, e := s.GetConversation(ctx, r)
+	r, a := prepareTestAttempt(t, s, r)
+	taskConv, e := s.prepareTestConversation(ctx, r)
 	if e != nil {
 		t.Fatal(e)
 	}
 	ordinary := r
 	ordinary.TaskID = ""
-	chatConv, e := s.GetConversation(ctx, ordinary)
+	chatConv, e := s.prepareTestConversation(ctx, ordinary)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -317,7 +299,7 @@ func TestTaskHandoffDatabaseFailureRollsBackCompletionAndRetriesSameReceipt(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, attempt := prepareTaskTestAttempt(t, s, run)
+	run, attempt := prepareTestAttempt(t, s, run)
 	beforeRoom, _ := s.GetRoom(ctx, room.ID)
 	if _, err = s.db.Exec(`CREATE TRIGGER reject_next_round BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT,'injected queue failure'); END;`); err != nil {
 		t.Fatal(err)
@@ -406,7 +388,7 @@ func TestTaskInputsBeforePublicationUseClaimedContextSnapshot(t *testing.T) {
 		t.Fatal("early publication", resource)
 	}
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
-	run, _ = prepareTaskTestAttempt(t, s, run)
+	run, _ = prepareTestAttempt(t, s, run)
 	task, err = s.OperateTask(member, task.ID, "inputs", TaskOperation{RequestID: "after-claim", Content: "This later input must wait for another round."})
 	if err != nil {
 		t.Fatal(err)

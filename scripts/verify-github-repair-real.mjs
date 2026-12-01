@@ -5,14 +5,14 @@ import { join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import {
   createPublicWebhook,
+  ghCommand,
   parseGitHubJSON,
 } from './automation-public-webhook.mjs';
 import {
   AcceptanceLedger,
   cancelTestTasks,
   createPolicyRevocation,
-  ghCommand,
-} from './verify-automation-real.mjs';
+} from './automation-verification.mjs';
 import {
   client,
   normalizeOrigin,
@@ -20,7 +20,7 @@ import {
   readAccess,
   syncDirectory,
   validatePreflight,
-} from './verify-remote-real.mjs';
+} from './verification-client.mjs';
 
 const workflow = 'camp-ci-repair.yml';
 const variable = 'CAMP_CI_REPAIR_CASE';

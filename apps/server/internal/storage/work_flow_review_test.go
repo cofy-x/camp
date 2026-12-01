@@ -317,7 +317,7 @@ func TestWorkFlowReviewUnfollowAndSourceDisableFenceInflightWatchedAssessment(t 
 func TestWorkFlowReviewExplicitRunAddsContextWithoutAnotherAssessment(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	w, _ := reviewWaitingWork(t, s, actor, room, writer, false)
-	request, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: "@" + writer.Handle + " prepare the release explicitly.", RecipientAgentIDs: []string{writer.ID}, RunnerRevision: &room.RunnerRevision}, roomBudget)
+	request, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: "@" + writer.Handle + " prepare the release explicitly.", RecipientAgentIDs: []string{writer.ID}, RunnerRevision: &room.RunnerRevision}, roomExecution)
 	if err != nil || len(request.Runs) != 1 {
 		t.Fatal(request, err)
 	}
@@ -337,7 +337,7 @@ func TestWorkFlowReviewBlockedTimerRequiresFreshAuthorizedFollowUp(t *testing.T)
 		t.Run(change, func(t *testing.T) {
 			s, actor, _, room, writer, _ := taskFixture(t)
 			w, policy := reviewWaitingWork(t, s, actor, room, writer, true)
-			runner, err := s.ResolveAgentRunner(actor, room.ID, writer.ID)
+			runner, err := s.testAgentRoute(actor, room.ID, writer.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -566,7 +566,7 @@ func TestWorkFlowReviewManualWaitArrivalNotifiesOnceWithoutGrantingWork(t *testi
 	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "wait", WaitCondition: "A person reviews the new evidence.", ResumeAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)})
 	input := SendMessageInput{RequestID: newID(), Content: "New evidence for the manually tracked matter."}
 	for range 2 {
-		if _, err := s.SendMessage(actor, room.ID, input, roomBudget); err != nil {
+		if _, err := s.SendMessage(actor, room.ID, input, roomExecution); err != nil {
 			t.Fatal(err)
 		}
 	}

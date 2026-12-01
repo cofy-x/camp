@@ -3,10 +3,10 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import {
   deliveryIdentifier,
+  ghCommand,
   parseGitHubJSON,
 } from './automation-public-webhook.mjs';
-import { ghCommand } from './verify-automation-real.mjs';
-import { client, normalizeOrigin, readAccess } from './verify-remote-real.mjs';
+import { client, normalizeOrigin, readAccess } from './verification-client.mjs';
 
 const pageSize = 100;
 const guidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;

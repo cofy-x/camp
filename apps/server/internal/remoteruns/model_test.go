@@ -22,9 +22,14 @@ import (
 
 func proxyFixture(t *testing.T, upstream string, reasoning ...string) (*Manager, *storage.Store, context.Context, storage.Attempt, p.Command) {
 	t.Helper()
+	return proxyFixtureDatabase(t, "camp.sqlite", upstream, reasoning...)
+}
+
+func proxyFixtureDatabase(t *testing.T, database, upstream string, reasoning ...string) (*Manager, *storage.Store, context.Context, storage.Attempt, p.Command) {
+	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
-	store, err := storage.OpenContext(ctx, filepath.Join(dir, "camp.sqlite"))
+	store, err := storage.OpenContext(ctx, filepath.Join(dir, database))
 	if err != nil {
 		t.Fatal(err)
 	}

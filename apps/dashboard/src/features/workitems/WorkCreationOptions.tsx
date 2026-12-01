@@ -3,7 +3,7 @@ import { Select } from '@cofy-x/camp-platinum';
 import type { AutomationPolicy } from '../automation/api';
 import { GitHubDeliveryChooser } from '../github-delivery/GitHubDeliveryChooser';
 import { WorkBudgetEditor } from './WorkBudgetEditor';
-import { EvidenceChooser } from './WorkItemEvidence';
+import { EvidenceChooser } from '../source-events/EvidenceChooser';
 import type { WorkItemDefaults, WorkItemInput } from './api';
 import { initialWorkBudget, localDateTime } from './workSettings';
 

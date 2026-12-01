@@ -398,6 +398,7 @@ export function RunnersPanel({
                       </p>
                     )}
                     <RunnerPermissions
+                      active={!connecting}
                       runner={selected}
                       defaults={defaults}
                       onSaved={refresh}

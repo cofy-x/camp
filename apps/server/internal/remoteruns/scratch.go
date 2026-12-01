@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
 
 // Terminal receipts live in SQLite and published bytes live in Git. Transfer
@@ -18,6 +16,7 @@ func (m *Manager) collectTerminalScratch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	before := time.Now().Add(-time.Minute)
 	for _, entry := range entries {
 		if !entry.IsDir() || len(entry.Name()) != 32 {
 			continue
@@ -29,34 +28,11 @@ func (m *Manager) collectTerminalScratch(ctx context.Context) error {
 		if job := m.currentPreparation(); job != nil && job.attempt.ID == id {
 			continue
 		}
-		stamp := ""
-		unregisteredResource := ""
-		attempt, err := m.store.GetAttempt(ctx, id)
-		if err == nil {
-			if attempt.Phase != "finished" {
-				continue
-			}
-			stamp = attempt.UpdatedAt
-		} else if errorCode(err) == "not_found" {
-			item, err := m.store.GetSourceImport(ctx, id)
-			if errorCode(err) == "not_found" {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if !runnerprotocol.ValidResultStatus(item.Status) {
-				continue
-			}
-			stamp = item.UpdatedAt
-			if item.Status != "succeeded" {
-				unregisteredResource = item.ResourceID
-			}
-		} else {
+		eligible, unregisteredResource, err := m.store.CollectibleTransfer(ctx, id, before)
+		if err != nil {
 			return err
 		}
-		finished, err := time.Parse(time.RFC3339Nano, stamp)
-		if err != nil || time.Since(finished) < time.Minute {
+		if !eligible {
 			continue
 		}
 		if unregisteredResource != "" {

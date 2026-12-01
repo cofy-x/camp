@@ -1,13 +1,17 @@
 package remoteruns
 
 import (
+	"database/sql"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/collaboration"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 )
 
 func TestAgentOwnerCanDisableAgentWhileTeammateWorkIsRunning(t *testing.T) {
@@ -100,11 +104,28 @@ func TestSchedulerSettlesRevokedLegacyQueueWithoutAssigningRunner(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	sent, err := store.SendMessage(actor, room.ID, storage.SendMessageInput{
-		RequestID: "legacy-request", Content: "Draft a note.", RecipientAgentIDs: []string{room.DefaultAgentID},
-	}, storage.Budget{Model: "legacy-model", MaxTokens: 1024, MaxSteps: 2, TimeoutSeconds: 60})
-	if err != nil || len(sent.Runs) != 1 || sent.Runs[0].RunnerID != "" {
-		t.Fatal("could not record a legacy local request", sent, err)
+	defaults := storagetest.SetTeamRunner(t, store)
+	input := storage.SendMessageInput{RequestID: "legacy-request", Content: "Draft a note.", RecipientAgentIDs: []string{room.DefaultAgentID}}
+	budget := orchestration.ExecutionBudget{Model: "legacy-model", MaxTokens: 1024, MaxSteps: 2, TimeoutSeconds: 60}
+	sent, err := store.SendMessage(actor, room.ID, input, storage.RoomExecution{Budget: budget, AllowFixture: true})
+	if err != nil || len(sent.Runs) != 1 {
+		t.Fatal(sent, err)
+	}
+	// Install the original snapshot shape from before Runner routing existed.
+	db, err := sql.Open("sqlite", filepath.Join(m.config.DataDir, "camp.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(t.Context(), `UPDATE runs SET snapshot=json_remove(snapshot,'$.runnerId','$.runnerName') WHERE id=?`, sent.Runs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetExecutionDefault(actor, storage.ExecutionDefaultInput{Scope: "team", Revision: defaults.TeamRevision}); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := m.Send(actor, room.ID, input)
+	if err != nil || !replay.Replayed || replay.Message.ID != sent.Message.ID || len(replay.Runs) != 1 || replay.Runs[0].ID != sent.Runs[0].ID || replay.Runs[0].RunnerID != "" || replay.Runs[0].RunnerName != "" {
+		t.Fatal("legacy receipt changed under current admission policy", replay, err)
 	}
 	if err := store.LeaveRoom(actor, room.ID, room.DefaultAgentID); err != nil {
 		t.Fatal(err)

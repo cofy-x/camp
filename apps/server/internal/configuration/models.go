@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 )
 
 type Model struct {
@@ -24,6 +26,15 @@ type Model struct {
 	MaxTokens       int    `json:"maxTokens"`
 	MaxSteps        int    `json:"maxSteps"`
 	TimeoutSeconds  int    `json:"timeoutSeconds"`
+}
+
+// ExecutionBudget is the part of a model revision frozen with an admitted Run,
+// task or assessment. Private provider settings stay with the revision owner.
+func (m Model) ExecutionBudget(revision string) orchestration.ExecutionBudget {
+	return orchestration.ExecutionBudget{
+		Model: m.Model, RuntimeKey: revision, MaxTokens: m.MaxTokens,
+		MaxSteps: m.MaxSteps, TimeoutSeconds: m.TimeoutSeconds,
+	}
 }
 
 type Overrides struct{ Environment, EnvFile map[string]string }

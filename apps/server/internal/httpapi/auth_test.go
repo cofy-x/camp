@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 	"github.com/cofy-x/camp/apps/server/internal/team"
 )
 
@@ -63,6 +64,12 @@ func newTeamFixture(t *testing.T) teamFixture {
 	t.Cleanup(api.StopStreams)
 	return teamFixture{api, s, auth, admin, member, &http.Cookie{Name: sessionCookie, Value: session}, &http.Cookie{Name: sessionCookie, Value: session2}, room}
 }
+func routedTeamFixture(t *testing.T) teamFixture {
+	t.Helper()
+	f := newTeamFixture(t)
+	storagetest.SetTeamRunner(t, f.store)
+	return f
+}
 func teamRequest(t *testing.T, f teamFixture, cookie *http.Cookie, method, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	encoded, _ := json.Marshal(body)
@@ -84,7 +91,7 @@ func requireHTTP(t *testing.T, r *httptest.ResponseRecorder, status int) {
 	}
 }
 func TestTeamAuthenticationAttributionAndPermissions(t *testing.T) {
-	f := newTeamFixture(t)
+	f := routedTeamFixture(t)
 	for _, path := range []string{"/api/bootstrap", "/api/rooms", "/api/workspace/events", "/api/resources/files/file?path=a", "/api/me/drafts?kind=document", "/api/team/members"} {
 		requireHTTP(t, teamRequest(t, f, nil, "GET", path, nil), 401)
 	}
@@ -270,7 +277,7 @@ func TestTeamInviteOneUseLogoutAndSecureCookie(t *testing.T) {
 	}
 }
 func TestTeamLogoutEndsLiveSSEWithoutCancellingRun(t *testing.T) {
-	f := newTeamFixture(t)
+	f := routedTeamFixture(t)
 	work := teamRequest(t, f, f.memberCookie, "POST", "/api/rooms/"+f.room.ID+"/messages", map[string]any{"requestId": "work", "content": "@assistant inspect files"})
 	requireHTTP(t, work, 200)
 	var turn storage.SendResult

@@ -1,5 +1,6 @@
 import { Select, Checkbox, Button } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
+import '../../shared/content/record-layout.css';
 import { useRead } from '../../shared/reads/useRead';
 import type { GitHubDeliverySpec, GitHubRepository } from './api';
 

@@ -69,6 +69,9 @@ UPDATE runs SET status=?,snapshot=?,updated_at=? WHERE id=?;
 SELECT snapshot FROM run_records WHERE status='queued' ORDER BY created_at,id;
 -- name: ListUnfinishedRuns :many
 SELECT snapshot FROM run_records WHERE status IN ('preparing','running','checking','cancelling') ORDER BY created_at,id;
+-- name: NextUnfinishedLocalRunID :one
+SELECT id FROM runs WHERE status IN ('preparing','running','checking','cancelling')
+ AND coalesce(json_extract(snapshot,'$.runnerId'),'')='' ORDER BY created_at,id LIMIT 1;
 -- name: ListRoomRuns :many
 SELECT snapshot FROM run_records WHERE room_id=? ORDER BY created_at,id;
 -- name: ListMessageRuns :many

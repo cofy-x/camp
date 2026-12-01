@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { Button, PixelIcon } from '@cofy-x/camp-platinum';
-import type { Reference, Resource, RunStatus } from './api';
-import { statusLabel } from './api';
+import type { Resource } from '../library/resource';
+import type { Reference } from './api';
+import { runStatusLabel } from './api';
 import { FilePreview } from '../../shared/content/FilePreview';
 import { attachmentSize } from './uploadState';
 import { referenceKey } from './conversationState';
@@ -27,8 +28,7 @@ function ReferenceCard({
   const file = reference.kind === 'file';
   const { resourceId, path, commit } = reference;
   const status = reference.sourceStatus
-    ? (statusLabel[reference.sourceStatus as RunStatus] ??
-      reference.sourceStatus)
+    ? runStatusLabel(reference.sourceStatus)
     : '';
   return (
     <div className="workspace-reference-card">

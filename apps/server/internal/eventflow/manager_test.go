@@ -15,7 +15,6 @@ import (
 
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
-	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
 type queueStore struct {
@@ -42,7 +41,7 @@ func (s *queueStore) RecoverAutomationWork(context.Context) error {
 	s.recovered = true
 	return nil
 }
-func (s *queueStore) ClaimAutomationEvaluation(_ context.Context, revision string, budget storage.Budget) (*orchestration.Candidate, error) {
+func (s *queueStore) ClaimAutomationEvaluation(_ context.Context, revision string, budget orchestration.ExecutionBudget) (*orchestration.Candidate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.recovered {

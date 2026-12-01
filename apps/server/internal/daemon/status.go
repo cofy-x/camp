@@ -107,23 +107,6 @@ func (b *observationBinding) matches(config Config) bool {
 	return *b == current
 }
 
-// Legacy callers can retain a failed observation before an executor opens.
-// Successful readiness without an execution fingerprint is historical evidence.
-func WriteReadiness(directory string, report p.ReadinessReport) error {
-	config, err := LoadConfig(directory)
-	if err == nil {
-		return WriteBoundReadiness(config, report, "")
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	data, err := json.Marshal(report)
-	if err != nil {
-		return err
-	}
-	return writePrivate(filepath.Join(directory, "readiness.json"), data)
-}
-
 func WriteBoundReadiness(config Config, report p.ReadinessReport, fingerprint string) error {
 	binding := bindObservation(config, fingerprint)
 	data, err := json.Marshal(readinessRecord{ReadinessReport: report, Schema: 1, Binding: &binding})

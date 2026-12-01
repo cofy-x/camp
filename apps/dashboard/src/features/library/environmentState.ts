@@ -1,4 +1,4 @@
-import type { Environment } from '../workspace/api';
+import type { Environment } from './resource';
 
 export interface EnvironmentSnapshot {
   currentRevision: number;

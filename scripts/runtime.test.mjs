@@ -3,11 +3,35 @@ import { createServer } from 'node:net';
 import { createServer as createHTTPServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { access, mkdtemp, rm } from 'node:fs/promises';
+import {
+  access,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import { browserFixture, readBrowserManifest } from './browser-fixture.ts';
 import { command, root, stop, waitFor } from './lib.mjs';
+
+test('browser fixture canonicalizes decimal ports for listener and navigation', () => {
+  const defaults = browserFixture('');
+  assert.equal(defaults.port, 13009);
+  assert.deepEqual(browserFixture('013009'), defaults);
+  const fixture = browserFixture('00080');
+  assert.deepEqual(fixture, {
+    port: 80,
+    baseURL: 'http://127.0.0.1:80',
+  });
+  assert.equal(browserFixture('65535').port, 65535);
+  for (const port of ['0', '65536', '-2', '0x33', '1e2', ' 80', '1.5'])
+    assert.throws(() => browserFixture(port), /E2E_PORT/);
+});
 
 test('browser tests refuse an occupied listener without terminating its owner', async () => {
   const listener = createServer();
@@ -37,6 +61,90 @@ test('browser tests refuse an occupied listener without terminating its owner', 
     await new Promise((resolve) => listener.close(resolve));
   }
 });
+
+test(
+  'a losing browser startup cannot remove the listening Server session',
+  { skip: process.platform === 'win32', timeout: 10000 },
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'camp browser race-'));
+    const launchers = [];
+    t.after(async () => {
+      await Promise.all(launchers.map(stop));
+      await rm(dir, { recursive: true, force: true });
+    });
+    await mkdir(join(dir, 'scripts'));
+    for (const file of [
+      'package.json',
+      'scripts/e2e-server.mjs',
+      'scripts/browser-fixture.ts',
+      'scripts/lib.mjs',
+    ])
+      await copyFile(join(root, file), join(dir, file));
+    await writeFile(
+      join(dir, 'scripts/build.mjs'),
+      `
+      import { mkdirSync, copyFileSync } from 'node:fs';
+      import { join } from 'node:path';
+      const dist = join(process.argv[3], 'dist');
+      mkdirSync(dist, { recursive: true });
+      copyFileSync('scripts/fake-server', join(dist, 'camp'));
+      console.log('build ready');
+      process.stdin.once('data', () => process.exit(0));
+    `,
+    );
+    await writeFile(
+      join(dir, 'scripts/fake-server'),
+      `#!/usr/bin/env node
+      import { createServer } from 'node:http';
+      const [host, port] = process.env.ADDR.split(':');
+      createServer((_, reply) => reply.end(process.argv[1])).listen(+port, host, () => {
+        console.error('msg="desktop listening" url=http://' + process.env.ADDR + ' data=fixture');
+      });
+    `,
+      { mode: 0o700 },
+    );
+    const probe = createServer();
+    await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const { port } = probe.address();
+    await new Promise((resolve) => probe.close(resolve));
+
+    async function start() {
+      const proc = spawn(process.execPath, ['scripts/e2e-server.mjs'], {
+        cwd: dir,
+        env: { ...process.env, E2E_PORT: String(port), TMPDIR: dir },
+        stdio: ['pipe', 'pipe', 'ignore'],
+      });
+      launchers.push(proc);
+      const lines = createInterface({
+        input: proc.stdout,
+        signal: AbortSignal.timeout(5000),
+      })[Symbol.asyncIterator]();
+      const exited = once(proc, 'exit');
+      assert.equal((await lines.next()).value, 'build ready');
+      return { proc, lines, exited };
+    }
+
+    const winner = await start();
+    const loser = await start();
+    winner.proc.stdin.end('go');
+    const ready = (await winner.lines.next()).value;
+    assert.match(ready, /^Camp browser fixture ready file:/);
+    const manifest = new URL(ready.slice('Camp browser fixture ready '.length));
+    const original = await readFile(manifest, 'utf8');
+    const { manifest: session } = await readBrowserManifest(manifest.href);
+    const response = await fetch(`http://127.0.0.1:${port}/api/health`);
+    assert.equal(session.binary, await response.text());
+    loser.proc.stdin.end('go');
+    assert.equal((await loser.exited)[0], 1);
+    assert.equal((await loser.lines.next()).done, true);
+    assert.equal(await readFile(manifest, 'utf8'), original);
+    assert.equal(winner.proc.exitCode, null);
+    winner.proc.kill('SIGTERM');
+    assert.equal((await winner.exited)[0], 0);
+    await assert.rejects(access(manifest), { code: 'ENOENT' });
+    await assert.rejects(access(session.binary), { code: 'ENOENT' });
+  },
+);
 
 test(
   'cancelling during a nested build stops its processes before removing scratch data',

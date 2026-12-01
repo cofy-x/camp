@@ -17,7 +17,7 @@ func TestAutomationExplicitRunStillFansOutContextWithoutAnotherAuthorization(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, attempt := prepareTaskTestAttempt(t, s, run)
+	run, attempt := prepareTestAttempt(t, s, run)
 	if run.TaskInputRevision != 0 {
 		t.Fatal("fixture did not freeze the attempt before intake", run.TaskInputRevision)
 	}
@@ -73,7 +73,7 @@ func TestAutomationExplicitRunStillFansOutContextWithoutAnotherAuthorization(t *
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 2)
 	assertScalar(t, s, "SELECT count(*) FROM runs", 3)
 	assertScalar(t, s, "SELECT count(*) FROM automation_evaluations", 0)
-	posted, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: "@" + writer.Handle + " post-only discussion.", PostOnly: true}, roomBudget)
+	posted, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: "@" + writer.Handle + " post-only discussion.", PostOnly: true}, RoomExecution{})
 	if err != nil || len(posted.Runs) != 0 {
 		t.Fatal(posted, err)
 	}

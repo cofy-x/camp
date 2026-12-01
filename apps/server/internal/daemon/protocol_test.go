@@ -129,7 +129,12 @@ func TestIncompatibleProtocolStopsAndPersistsActionableStatus(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			err := Run(ctx, config, io.Discard)
+			runner, err := OpenRegistration(directory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer runner.Close()
+			err = runner.Run(ctx, io.Discard)
 			if err == nil || !strings.Contains(err.Error(), fixture.reason) {
 				t.Fatal("Protocol mismatch did not stop with upgrade instructions", err)
 			}

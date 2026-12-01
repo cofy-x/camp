@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button, Checkbox } from '@cofy-x/camp-platinum';
+import { useRead } from '../../shared/reads/useRead';
 import {
-  automationApi,
+  roomActivityPath,
+  type ActivityCursor,
   type SourceEvent,
   type SourceEventPage,
-} from '../automation/api';
+} from './api';
+import './evidence.css';
 
 function eventTitle(event: SourceEvent) {
   return event.preview || event.content || event.kind;
@@ -14,47 +17,20 @@ export function EvidenceChooser({
   roomId,
   selected,
   onChange,
-  seed,
   initiallyOpen = false,
 }: {
   roomId: string;
   selected: string[];
   onChange: (ids: string[]) => void;
-  seed?: SourceEvent;
   initiallyOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(initiallyOpen || Boolean(seed));
-  const [cursor, setCursor] = useState<{ before?: number; through?: number }>(
-    {},
-  );
-  const [previous, setPrevious] = useState<(typeof cursor)[]>([]);
-  const [page, setPage] = useState<SourceEventPage | null>(null);
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    void automationApi
-      .activity(roomId, cursor, controller.signal)
-      .then((page) => {
-        if (!controller.signal.aborted) {
-          setPage(page);
-          setError('');
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            error instanceof Error ? error.message : 'Could not load evidence.',
-          );
-      });
-    return () => controller.abort();
-  }, [roomId, cursor, open, retry]);
-  const items = page?.items ?? [];
-  const events =
-    seed && !items.some((event) => event.id === seed.id)
-      ? [seed, ...items]
-      : items;
+  const [open, setOpen] = useState(initiallyOpen);
+  const [cursor, setCursor] = useState<ActivityCursor>({});
+  const [previous, setPrevious] = useState<ActivityCursor[]>([]);
+  const read = useRead<SourceEventPage>(roomActivityPath(roomId, cursor), {
+    enabled: open,
+  });
+  const page = read.data;
   return (
     <details
       className="work-item-evidence-picker"
@@ -64,18 +40,16 @@ export function EvidenceChooser({
       <summary>
         Evidence{selected.length ? ` (${selected.length} selected)` : ''}
       </summary>
-      {error && (
+      {read.error && (
         <p className="app-error" role="alert">
-          {error}{' '}
-          <Button onClick={() => setRetry((value) => value + 1)}>
-            Retry Evidence
-          </Button>
+          {read.error}{' '}
+          <Button onClick={() => void read.refresh()}>Retry Evidence</Button>
         </p>
       )}
-      {!page && !error && open && <p role="status">Loading evidence…</p>}
-      {open && (
+      {!page && !read.error && open && <p role="status">Loading evidence…</p>}
+      {open && page && (
         <div className="work-item-evidence-options">
-          {events.map((event) => (
+          {page.items.map((event) => (
             <Checkbox
               key={event.id}
               checked={selected.includes(event.id)}
@@ -89,17 +63,17 @@ export function EvidenceChooser({
               label={`${eventTitle(event).slice(0, 240)} · ${event.actorLogin || event.actorId}`}
             />
           ))}
-          {page && !events.length && <p>No events in this range.</p>}
+          {!page.items.length && <p>No events in this range.</p>}
         </div>
       )}
-      {open && (
+      {open && !read.accessDenied && (
         <div className="app-actions">
           <Button
             onClick={() => {
-              setCursor({});
-              setPrevious([]);
-              setPage(null);
-              setRetry((value) => value + 1);
+              if (previous.length) {
+                setPrevious([]);
+                setCursor({});
+              } else void read.refresh();
             }}
           >
             Refresh Evidence
@@ -109,7 +83,6 @@ export function EvidenceChooser({
               onClick={() => {
                 setCursor(previous.at(-1)!);
                 setPrevious(previous.slice(0, -1));
-                setPage(null);
               }}
             >
               Newer Evidence
@@ -120,7 +93,6 @@ export function EvidenceChooser({
               onClick={() => {
                 setPrevious([...previous, cursor]);
                 setCursor({ before: page.nextBefore!, through: page.through });
-                setPage(null);
               }}
             >
               Older Evidence

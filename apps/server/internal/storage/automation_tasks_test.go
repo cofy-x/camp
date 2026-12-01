@@ -27,7 +27,7 @@ func TestAutomationSubscriptionsFanOutIndependentInputsAndFreezeHistory(t *testi
 		subscribeTaskTest(t, s, admin, task, "room", room.ID+":room")
 	}
 	request := SendMessageInput{RequestID: newID(), Content: "New evidence for both collaborations."}
-	result, err := s.SendMessage(admin, room.ID, request, roomBudget)
+	result, err := s.SendMessage(admin, room.ID, request, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestAutomationSubscriptionsFanOutIndependentInputsAndFreezeHistory(t *testi
 	if inputs[0].ID == inputs[1].ID {
 		t.Fatal("fan-out reused an input identity")
 	}
-	if _, err = s.SendMessage(admin, room.ID, request, roomBudget); err != nil {
+	if _, err = s.SendMessage(admin, room.ID, request, roomExecution); err != nil {
 		t.Fatal(err)
 	}
 	for _, task := range []CollaborationTask{first, second} {
@@ -71,7 +71,7 @@ func TestAutomationSubscriptionsFanOutIndependentInputsAndFreezeHistory(t *testi
 	if _, err = s.db.Exec("CREATE TRIGGER reject_subscription_input BEFORE INSERT ON task_inputs BEGIN SELECT RAISE(ABORT,'reject input'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: "This whole source transaction must roll back."}, roomBudget); err == nil {
+	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: "This whole source transaction must roll back."}, roomExecution); err == nil {
 		t.Fatal("source committed without its subscribed inputs")
 	}
 	assertScalar(t, s, "SELECT count(*) FROM messages WHERE content='This whole source transaction must roll back.'", 0)
@@ -107,7 +107,7 @@ func TestAutomationSubscriptionReceiptsScopeAndTerminalTask(t *testing.T) {
 	if _, err = s.OperateTask(admin, task.ID, "cancel", TaskOperation{RequestID: newID(), Revision: state.Revision, PagedResponse: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: "Cancelled tasks cannot be resumed by subscribed discussion."}, roomBudget); err != nil {
+	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: "Cancelled tasks cannot be resumed by subscribed discussion."}, roomExecution); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = s.GetTaskState(ctx, task.ID)
@@ -264,12 +264,12 @@ func TestAutomationTaskCreationUsesSponsorAndFiniteGrantWithoutHumanAuthorship(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	message, err := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: "Please prepare a useful document."}, roomBudget)
+	message, err := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: "Please prepare a useful document."}, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
 	event := orchestration.SourceEvent{ID: "room:" + message.Message.ID, RoomID: room.ID, SourceID: "room", ThreadKey: room.ID + ":room", MessageID: message.Message.ID, Content: message.Message.Content, ActorKind: "user", ActorID: owner.ID, OccurredAt: now()}
-	candidate := orchestration.Candidate{ID: newID(), Policy: policy, Events: []orchestration.SourceEvent{event}, Budget: orchestration.ExecutionBudget{Model: roomBudget.Model, RuntimeKey: roomBudget.RuntimeKey, MaxTokens: roomBudget.MaxTokens, MaxSteps: roomBudget.MaxSteps, TimeoutSeconds: roomBudget.TimeoutSeconds}}
+	candidate := orchestration.Candidate{ID: newID(), Policy: policy, Events: []orchestration.SourceEvent{event}, Budget: roomBudget}
 	var task CollaborationTask
 	if err = s.transaction(ctx, func(tx *sql.Tx) (err error) {
 		task, err = createAutomationTask(ctx, sqlgen.New(tx), candidate, orchestration.Assessment{Outcome: "accept", Goal: "Prepare a useful document."})
@@ -288,7 +288,7 @@ func TestAutomationTaskCreationUsesSponsorAndFiniteGrantWithoutHumanAuthorship(t
 	if _, err = s.db.Exec("UPDATE automation_policies SET enabled=0 WHERE id=?", policy.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: strings.Repeat("Context ", 100)}, roomBudget); err != nil {
+	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: strings.Repeat("Context ", 100)}, roomExecution); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := getTask(ctx, sqlgen.New(s.db), task.ID)

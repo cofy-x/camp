@@ -1,9 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import type {
   ModelSettings,
   Readiness,
 } from '../apps/dashboard/src/features/settings/api';
-import { openApp, settings, signIn, workspace } from './team-helpers';
+import {
+  createRoom,
+  library,
+  openApp,
+  settings,
+  signIn,
+  workspace,
+} from './team-helpers';
+import { fixtureNotifications } from './fixture-notifications';
+import type { User } from '../apps/dashboard/src/team/api';
 
 const observation: Readiness = {
   ready: true,
@@ -286,6 +296,350 @@ test('failed model saves preserve edits until save or discard', async ({
   await close.click();
   await expect(app).toHaveCount(0);
   expect(writes).toBe(1);
+});
+
+test('Models observes other administrators while preserving staged edits and original write receipts', async ({
+  page,
+}, info) => {
+  const notify = await fixtureNotifications(page);
+  await signIn(page);
+  let observed: ModelSettings = {
+    model: 'initial-model',
+    baseUrl: 'https://provider.example/v1',
+    maxTokens: 4096,
+    maxSteps: 8,
+    timeoutSeconds: 180,
+    apiKeyConfigured: false,
+    revision: 'initial',
+    fields: {},
+  };
+  let readStarted = false;
+  let releaseRead = () => {};
+  const heldRead = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let hold = false;
+  let failure = 0;
+  const writes: unknown[] = [];
+  await page.route('**/api/settings/models', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      const patch = route.request().postDataJSON();
+      writes.push(patch);
+      observed = {
+        ...observed,
+        model: patch.model,
+        apiKeyConfigured: true,
+        revision: 'saved',
+      };
+      return route.fulfill({ json: observed });
+    }
+    const snapshot = observed;
+    if (hold) {
+      hold = false;
+      readStarted = true;
+      await heldRead;
+    }
+    if (failure)
+      return route.fulfill({
+        status: failure,
+        json: { error: 'Cannot read model settings.' },
+      });
+    return route.fulfill({ json: snapshot });
+  });
+  await openApp(page, 'Settings');
+  await selectPanel(page, 'models', 'Models');
+  const app = settings(page);
+  const form = app.getByRole('form', { name: 'Model settings' });
+  const model = form.getByLabel('Model', { exact: true });
+  const url = form.getByLabel('API base URL', { exact: true });
+  const key = form.getByLabel('API key', { exact: true });
+  await expect(model).toHaveValue('initial-model');
+
+  async function notifyModel() {
+    await notify('management.updated', '', observed.revision);
+  }
+
+  observed = { ...observed, model: 'another-admin-model', revision: 'remote' };
+  await notifyModel();
+  await expect(model).toHaveValue('another-admin-model');
+  await model.fill('local-model');
+  await key.fill('synthetic-private-test-key');
+  observed = {
+    ...observed,
+    model: 'newer-remote-model',
+    baseUrl: 'https://new.example/v1',
+    revision: 'newer',
+  };
+  await notifyModel();
+  await expect(url).toHaveValue(observed.baseUrl);
+  await expect(model).toHaveValue('local-model');
+  await expect(key).toHaveValue('synthetic-private-test-key');
+  await form.screenshot({
+    path: info.outputPath('models-preserved-edits.png'),
+  });
+
+  failure = 503;
+  await notifyModel();
+  await expect(app.getByRole('alert')).toContainText(
+    'Cannot read model settings.',
+  );
+  await expect(model).toHaveValue('local-model');
+  failure = 0;
+  await app.getByRole('button', { name: 'Retry Model Settings' }).click();
+  await expect(app.getByRole('alert')).toHaveCount(0);
+
+  hold = true;
+  await notifyModel();
+  await expect.poll(() => readStarted).toBe(true);
+  try {
+    await form
+      .getByRole('button', { name: 'Save Model Settings', exact: true })
+      .click();
+    await expect(
+      app.getByText('Model settings saved.', { exact: true }),
+    ).toBeVisible();
+    await expect(key).toHaveValue('');
+    await expect(model).toHaveValue('local-model');
+    expect(writes).toEqual([
+      { model: 'local-model', apiKey: 'synthetic-private-test-key' },
+    ]);
+  } finally {
+    releaseRead();
+  }
+  await expect(model).toHaveValue('local-model');
+  await expect(
+    form.getByRole('button', { name: 'Save Model Settings', exact: true }),
+  ).toBeDisabled();
+
+  await model.fill('discard-on-denial');
+  await key.fill('synthetic-withdrawn-key');
+  failure = 403;
+  await notifyModel();
+  await expect(model).toHaveCount(0);
+  await expect(key).toHaveCount(0);
+  failure = 0;
+  await app.getByRole('button', { name: 'Retry Model Settings' }).click();
+  await expect(model).toHaveValue('local-model');
+  await expect(key).toHaveValue('');
+  await expect(form.getByRole('button', { name: 'Discard Edits' })).toHaveCount(
+    0,
+  );
+});
+
+test('a forbidden model save immediately removes settings and private edits through a transient retry', async ({
+  page,
+}) => {
+  await signIn(page);
+  const current = (await (
+    await page.request.get('/api/settings/models')
+  ).json()) as ModelSettings;
+  let status = 200;
+  await page.route('**/api/settings/models', (route) => {
+    if (route.request().method() === 'PATCH') {
+      status = 503;
+      return route.fulfill({
+        status: 403,
+        json: { error: 'Administrator access was withdrawn.' },
+      });
+    }
+    return status === 200
+      ? route.fulfill({ json: current })
+      : route.fulfill({
+          status,
+          json: { error: 'Settings could not be rechecked.' },
+        });
+  });
+  await openApp(page, 'Settings');
+  await selectPanel(page, 'models', 'Models');
+  const app = settings(page);
+  const key = app.getByLabel('API key', { exact: true });
+  const model = app.getByLabel('Model', { exact: true });
+  await model.fill('withdrawn-model-edit');
+  await key.fill('synthetic-withdrawn-key');
+  await app
+    .getByRole('button', { name: 'Save Model Settings', exact: true })
+    .click();
+  await expect(app.getByRole('alert')).toContainText(
+    'Administrator access was withdrawn.',
+  );
+  await expect(model).toHaveCount(0);
+  await app.getByRole('button', { name: 'Retry Model Settings' }).click();
+  await expect(app.getByRole('alert')).toContainText(
+    'Settings could not be rechecked.',
+  );
+  await expect(key).toHaveCount(0);
+  status = 200;
+  await app.getByRole('button', { name: 'Retry Model Settings' }).click();
+  await expect(model).toHaveValue(current.model);
+  await expect(key).toHaveValue('');
+  await expect(app.getByRole('button', { name: 'Discard Edits' })).toHaveCount(
+    0,
+  );
+});
+
+for (const lateStatus of [200, 403])
+  test(`losing administrator access discards the private editor through a delayed model write (${lateStatus})`, async ({
+    page,
+  }) => {
+    const notify = await fixtureNotifications(page);
+    await signIn(page);
+    const user = (await (await page.request.get('/api/auth/status')).json())
+      .user as User;
+    const members = (await (await page.request.get('/api/team/members')).json())
+      .members as User[];
+    const stored = (await (
+      await page.request.get('/api/settings/models')
+    ).json()) as ModelSettings;
+    let allowed = true;
+    let observed = stored;
+    let saving = false;
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/api/team/members', (route) =>
+      route.fulfill({
+        json: {
+          members: members.map((member) =>
+            member.id === user.id
+              ? { ...member, role: allowed ? 'admin' : 'member' }
+              : member,
+          ),
+        },
+      }),
+    );
+    await page.route('**/api/settings/models', async (route) => {
+      if (route.request().method() === 'PATCH') {
+        saving = true;
+        await pending;
+        return lateStatus === 200
+          ? route.fulfill({
+              json: { ...stored, model: 'late-receipt', revision: 'late' },
+            })
+          : route.fulfill({
+              status: 403,
+              json: { error: 'Past permission denied.' },
+            });
+      }
+      return allowed
+        ? route.fulfill({ json: observed })
+        : route.fulfill({
+            status: 403,
+            json: { error: 'Administrator access required.' },
+          });
+    });
+    await openApp(page, 'Settings');
+    await selectPanel(page, 'models', 'Models');
+    const app = settings(page);
+    const model = app.getByLabel('Model', { exact: true });
+    const key = app.getByLabel('API key', { exact: true });
+    await model.fill('late-receipt');
+    await key.fill('synthetic-pending-key');
+    await app
+      .getByRole('button', { name: 'Save Model Settings', exact: true })
+      .click();
+    await expect.poll(() => saving).toBe(true);
+    const receipt = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/settings/models') &&
+        response.request().method() === 'PATCH',
+    );
+    try {
+      allowed = false;
+      await notify('team.changed', '', user.id);
+      await expect(app.locator('.p9-window-title')).toHaveText(
+        'Account — Settings',
+      );
+      await expect(model).toHaveCount(0);
+      allowed = true;
+      await notify('team.changed', '', user.id);
+      await expect(app.locator('.p9-window-title')).toHaveText(
+        'Models — Settings',
+      );
+      await expect(model).toHaveValue(stored.model);
+      await expect(key).toHaveValue('');
+      await expect(
+        app.getByRole('button', { name: 'Save Model Settings', exact: true }),
+      ).toBeDisabled();
+      await model.fill('restored-editor');
+    } finally {
+      release();
+    }
+    await (await receipt).finished();
+    observed = {
+      ...stored,
+      baseUrl: 'https://restored.example/v1',
+      revision: 'restored',
+    };
+    await notify('management.updated', '', observed.revision);
+    await expect(app.getByLabel('API base URL', { exact: true })).toHaveValue(
+      observed.baseUrl,
+    );
+    await expect(model).toHaveValue('restored-editor');
+    await expect(
+      app.getByText('Model settings saved.', { exact: true }),
+    ).toHaveCount(0);
+  });
+
+test('Storage imports the chosen Server directory and opens the returned Library resource', async ({
+  page,
+}) => {
+  await signIn(page);
+  const room = await createRoom(
+    page,
+    `Import destination ${randomUUID().slice(0, 8)}`,
+  );
+  const receipt = await (
+    await page.request.get(`/api/resources/${room.resourceId}`)
+  ).json();
+  await page.route('**/api/settings/storage', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), importRoots: ['/allowed'] },
+    });
+  });
+  const writes: unknown[] = [];
+  await page.route('**/api/resources', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const input = route.request().postDataJSON();
+    writes.push(input);
+    if (input.path !== '/allowed/notes')
+      return route.fulfill({
+        status: 403,
+        json: { error: 'The directory is outside the allowed import roots.' },
+      });
+    return route.fulfill({ json: receipt });
+  });
+  await openApp(page, 'Settings');
+  await selectPanel(page, 'storage', 'Storage');
+  const form = settings(page).getByRole('group', {
+    name: 'Import from Server',
+  });
+  const name = form.getByLabel('Name', { exact: true });
+  const path = form.getByLabel('Server directory');
+  const save = form.getByRole('button', { name: 'Import Copy' });
+  await name.fill('Project notes');
+  await path.fill('/outside');
+  await save.click();
+  await expect(settings(page).getByRole('alert')).toContainText(
+    'outside the allowed import roots',
+  );
+  await expect(name).toHaveValue('Project notes');
+  await expect(path).toHaveValue('/outside');
+  await path.fill('/allowed/notes');
+  const files = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname ===
+      `/api/resources/${room.resourceId}/files`,
+  );
+  await save.click();
+  expect((await files).ok()).toBe(true);
+  await expect(library(page)).toBeVisible();
+  expect(writes).toEqual([
+    { name: 'Project notes', path: '/outside' },
+    { name: 'Project notes', path: '/allowed/notes' },
+  ]);
 });
 
 test('remote environment settings show Server concurrency without inventing Runner limits', async ({

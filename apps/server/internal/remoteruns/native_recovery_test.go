@@ -327,14 +327,15 @@ func TestRemoteDaemonProcessHelper(t *testing.T) {
 	if directory == "" {
 		t.Skip("subprocess helper")
 	}
-	config, err := daemon.LoadConfig(directory)
+	runner, err := daemon.OpenRegistration(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = json.Unmarshal([]byte(os.Getenv("CAMP_REMOTE_NATIVE_CONFIG")), &config.Native); err != nil {
+	defer runner.Close()
+	if err = json.Unmarshal([]byte(os.Getenv("CAMP_REMOTE_NATIVE_CONFIG")), &runner.Config.Native); err != nil {
 		t.Fatal(err)
 	}
-	if err = daemon.Run(context.Background(), config, io.Discard); err != nil {
+	if err = runner.Run(context.Background(), io.Discard); err != nil {
 		t.Fatal(err)
 	}
 }

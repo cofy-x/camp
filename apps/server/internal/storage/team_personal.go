@@ -190,13 +190,3 @@ func (s *Store) ListDrafts(ctx context.Context, kind string) ([]DraftSummary, er
 	}
 	return out, e
 }
-
-func (s *Store) MessageRecipientIDs(ctx context.Context, room string, input SendMessageInput) ([]string, error) {
-	if !input.PostOnly {
-		if _, err := s.GetRoom(ctx, room); err != nil {
-			return nil, err
-		}
-	}
-	decision, err := planRoomMessage(ctx, s.queries(), room, input)
-	return decision.RecipientAgentIDs, err
-}

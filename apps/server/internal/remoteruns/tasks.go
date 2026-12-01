@@ -2,6 +2,7 @@ package remoteruns
 
 import (
 	"context"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 	"os"
 	"path/filepath"
@@ -13,21 +14,14 @@ func (m *Manager) CreateTask(ctx context.Context, room string, in storage.Create
 	if t, found, err := m.store.FindTaskCreation(ctx, room, in); err != nil || found {
 		return t, err
 	}
-	if ready, reason, _ := m.Availability(); !ready {
-		return storage.CollaborationTask{}, problem("execution_unavailable", reason)
+	if err := m.validateReferenceFiles(ctx, room, in.References); err != nil {
+		return storage.CollaborationTask{}, err
 	}
-	for _, ref := range in.References {
-		if ref.Kind == "file" {
-			if _, err := m.store.ValidateFileReference(ctx, room, ref); err != nil {
-				return storage.CollaborationTask{}, err
-			}
-			if _, err := m.files.ReadFile(ctx, ref.ResourceID, ref.Commit, ref.Path); err != nil {
-				return storage.CollaborationTask{}, problem("invalid_reference", "The referenced immutable file is unavailable.")
-			}
-		}
+	budget, err := m.executionBudget()
+	if err != nil {
+		return storage.CollaborationTask{}, err
 	}
-	revision, model := m.models.Snapshot()
-	t, err := m.store.CreateTask(ctx, room, in, storage.Budget{RequireRunner: true, RuntimeKey: revision, Model: model.Model, MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: model.TimeoutSeconds})
+	t, err := m.store.CreateTask(ctx, room, in, budget)
 	if err == nil {
 		m.Wake()
 	}
@@ -53,9 +47,9 @@ func (m *Manager) OperateTask(ctx context.Context, id, action string, in storage
 	var err error
 	if action == "continue" && in.RefreshModelSettings {
 		revision, model := m.models.Snapshot()
-		current := storage.Budget{}
+		current := orchestration.ExecutionBudget{}
 		if model.APIKey != "" || m.config.AllowFixture {
-			current = storage.Budget{RequireRunner: true, RuntimeKey: revision, Model: model.Model, MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: model.TimeoutSeconds}
+			current = model.ExecutionBudget(revision)
 		}
 		// Storage replays the original receipt before consulting these settings,
 		// even if an administrator has since removed the current connection.

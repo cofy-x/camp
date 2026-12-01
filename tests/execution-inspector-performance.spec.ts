@@ -343,6 +343,44 @@ test('Files loading and local retry preserve summary and cached reply, and leavi
   }
 });
 
+test('Files accepts a complete detail newer than its summary by one nanosecond', async ({
+  page,
+}) => {
+  const value = await fixture(page, true);
+  const second = new Date(Date.now() + 60_000).toISOString().slice(0, 19);
+  await value.setRun({
+    status: 'succeeded',
+    updatedAt: `${second}.12345678Z`,
+    finishedAt: `${second}.12345678Z`,
+    resultCommit: 'c'.repeat(40),
+  });
+  await expect(
+    value.inspector.locator('.workspace-run-outcome strong'),
+  ).toHaveText('Completed');
+  let detailStatus = 'confirming';
+  value.handlers.full = (route) =>
+    route.fulfill({
+      json: {
+        run: {
+          ...value.run,
+          status: detailStatus,
+          updatedAt: `${second}.123456781Z`,
+        },
+      },
+    });
+  await value.inspector.getByRole('tab', { name: /^Files/ }).click();
+  const files = value.inspector.locator('.workspace-file-change > summary');
+  await expect.poll(() => value.reads.full).toBe(1);
+  await expect(
+    value.inspector.getByText('Loading execution details…'),
+  ).toBeVisible();
+  await expect(files).toHaveCount(0);
+  detailStatus = 'succeeded';
+  await value.setRun({});
+  await expect(files).toHaveCount(25);
+  expect(value.reads.writes).toBe(0);
+});
+
 test('summary notifications reach terminal state while Activity is blocked and leaving Activity stops its reads', async ({
   page,
 }) => {
@@ -383,7 +421,18 @@ test('diagnostics wait for every log page and certify completeness only from a t
 }) => {
   const value = await fixture(page, true);
   const { inspector, reads } = value;
+  await value.setRun({ status: 'confirming' as Run['status'] });
   await inspector.getByRole('tab', { name: 'Overview', exact: true }).click();
+  await expect(
+    inspector.getByRole('button', { name: 'Stop', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    inspector.getByRole('button', { name: 'Ask agent…', exact: true }),
+  ).toHaveCount(0);
+  await expect(inspector.locator('.workspace-run-outcome')).toContainText(
+    'Results pending',
+  );
+  expect(reads.reply).toBe(0);
   const tail = barrier();
   const events: RunEvent[] = Array.from({ length: 501 }, (_, index) => ({
     runId: value.run.id,

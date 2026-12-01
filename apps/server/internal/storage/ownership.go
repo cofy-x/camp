@@ -99,19 +99,6 @@ func resolveAgentRunner(ctx context.Context, q *sqlgen.Queries, room sqlgen.Room
 	return runnerRow(runner)
 }
 
-func (s *Store) ResolveAgentRunner(ctx context.Context, roomID, agentID string) (Runner, error) {
-	q := s.queries()
-	room, err := q.GetRoom(ctx, roomID)
-	if err != nil {
-		return Runner{}, missing(err, "The room")
-	}
-	agent, err := q.GetAgent(ctx, agentID)
-	if err != nil {
-		return Runner{}, missing(err, "The agent")
-	}
-	return resolveAgentRunner(ctx, q, room, agentRow(agent))
-}
-
 // The frozen target is reauthorized, never re-resolved to another machine.
 func authorizeRunExecution(ctx context.Context, q *sqlgen.Queries, run Run) error {
 	if err := enabledOwner(ctx, q, run.RequestedByUserID); err != nil {

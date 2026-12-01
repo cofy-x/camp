@@ -5,7 +5,12 @@ SELECT id,current_commit FROM resources ORDER BY id LIMIT 100001;
 -- name: InspectionReservations :many
 SELECT resource_key FROM source_imports ORDER BY resource_key LIMIT 100001;
 -- name: InspectionTransfers :many
-SELECT id,status FROM run_attempts UNION ALL SELECT id,status FROM source_imports LIMIT 100001;
+SELECT id,status,0 AS source_import FROM run_attempts
+UNION ALL SELECT id,status,1 FROM source_imports LIMIT 100001;
+-- name: TransferOwners :many
+SELECT status,updated_at,0 AS source_import,CAST('' AS TEXT) AS source_resource
+FROM run_attempts WHERE run_attempts.id=sqlc.arg(id)
+UNION ALL SELECT status,updated_at,1,resource_key FROM source_imports WHERE source_imports.id=sqlc.arg(id);
 -- name: InspectionTotals :one
 SELECT (SELECT count(*) FROM task_inputs) AS task_inputs,
  (SELECT count(*) FROM runs) AS runs,

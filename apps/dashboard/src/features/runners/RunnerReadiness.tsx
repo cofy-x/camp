@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, Select } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
-import { workspaceApi, type Room } from '../workspace/api';
+import type { Room } from '../workspace/api';
+import { useRead } from '../../shared/reads/useRead';
 import type { Runner } from './api';
 import { RunnerStorage } from './RunnerStorage';
 import { useFirstTask } from './useFirstTask';
@@ -21,12 +22,16 @@ export function RunnerReadiness({
   const task = useFirstTask(runner, active, getActivationRevision);
   const [open, setOpen] = useState(false);
   const verificationAction = useRef<HTMLButtonElement>(null);
-  const [rooms, setRooms] = useState<Room[]>([]);
-  const [roomId, setRoomId] = useState(task.receipt.roomId);
-  const [roomsError, setRoomsError] = useState('');
-  const { pending, error: taskError } = task;
-  const error = taskError || roomsError;
+  const roomsRead = useRead<{ rooms: Room[] }>('/rooms', {
+    enabled: open && active,
+  });
+  const rooms = roomsRead.data?.rooms;
+  const [choice, setChoice] = useState<string | null>(null);
+  if (open && choice === null && rooms?.length) setChoice(rooms[0].id);
+  const { pending, error } = task;
   const lockedRoomId = task.receipt.roomId;
+  const selected = lockedRoomId || choice;
+  const roomId = rooms?.find((room) => room.id === selected)?.id ?? '';
   const admitted = task.receipt.phase === 'admitted';
   const verified = Boolean(runner.firstTaskSucceededAt);
   const readiness = runner.capabilities.readiness;
@@ -42,25 +47,7 @@ export function RunnerReadiness({
     runner.capabilities.ready &&
     runner.modelConfigured &&
     !needsUpgrade;
-  useEffect(() => {
-    if (!open || !active) return;
-    const controller = new AbortController();
-    void workspaceApi
-      .rooms(controller.signal)
-      .then(({ rooms }) => {
-        if (controller.signal.aborted) return;
-        setRooms(rooms);
-        setRoomsError('');
-        setRoomId((current) => current || rooms[0]?.id || '');
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          setRoomsError(
-            error instanceof Error ? error.message : 'Could not load Rooms.',
-          );
-      });
-    return () => controller.abort();
-  }, [open, active]);
+  const canSubmit = admitted || (canTest && Boolean(roomId));
 
   if (!native) return null;
   return (
@@ -151,7 +138,8 @@ export function RunnerReadiness({
           aria-label="Runner verification"
           onSubmit={(event) => {
             event.preventDefault();
-            if (admitted || canTest) void task.start(roomId);
+            if (!pending && canSubmit)
+              void task.start(admitted ? lockedRoomId : roomId);
           }}
         >
           <Select
@@ -159,12 +147,12 @@ export function RunnerReadiness({
             value={roomId}
             autoFocus={!lockedRoomId}
             disabled={pending || Boolean(lockedRoomId)}
-            onChange={(event) => setRoomId(event.target.value)}
+            onChange={(event) => setChoice(event.target.value)}
           >
             <option value="" disabled>
               Choose a Room
             </option>
-            {rooms.map((room) => (
+            {rooms?.map((room) => (
               <option key={room.id} value={room.id}>
                 {room.name}
               </option>
@@ -178,7 +166,19 @@ export function RunnerReadiness({
           {!admitted && !runner.online && (
             <p>The sample will wait for this Runner to reconnect.</p>
           )}
-          {!rooms.length && (
+          {roomsRead.error && (
+            <p className="app-error" role="alert">
+              {roomsRead.error}{' '}
+              <Button onClick={() => void roomsRead.refresh()}>
+                Retry Rooms
+              </Button>
+            </p>
+          )}
+          {!rooms && !roomsRead.error && <p role="status">Loading Rooms…</p>}
+          {lockedRoomId && rooms && !roomId && !admitted && (
+            <p role="status">The Room saved for this sample is unavailable.</p>
+          )}
+          {rooms?.length === 0 && (
             <Button
               type="button"
               onClick={() =>
@@ -193,7 +193,7 @@ export function RunnerReadiness({
               primary
               type="submit"
               autoFocus={Boolean(lockedRoomId)}
-              disabled={pending || !roomId || (!admitted && !canTest)}
+              disabled={pending || !canSubmit}
             >
               {pending
                 ? 'Starting…'
@@ -217,7 +217,7 @@ export function RunnerReadiness({
                 type="button"
                 disabled={pending}
                 onClick={() => {
-                  if (task.restart()) setRoomId('');
+                  if (task.restart()) setChoice('');
                 }}
               >
                 Start Another Sample

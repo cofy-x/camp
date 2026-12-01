@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/daemon"
-	"github.com/cofy-x/camp/apps/server/internal/execution"
 	"github.com/cofy-x/camp/apps/server/internal/nativeexecutor"
 	"github.com/cofy-x/camp/apps/server/internal/releaseinfo"
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
@@ -129,16 +128,10 @@ func verifyPinnedRuntimeContext(ctx context.Context, directory string, pin runti
 	return manifest, err
 }
 
-func installRunnerRuntime(ctx context.Context, config daemon.Config, pin runtimePin, output io.Writer) (string, bundleManifest, error) {
-	lock, err := execution.AcquireLock(config.DataDir)
-	if err != nil {
-		return "", bundleManifest{}, err
-	}
-	if lock != nil {
-		defer lock.Close()
-	}
+func installRunnerRuntime(ctx context.Context, registration *daemon.Registration, pin runtimePin, output io.Writer) (string, bundleManifest, error) {
+	config := registration.Config
 	var report p.ReadinessReport
-	err = installationPhase(ctx, output, "Checking Runner host prerequisites", 0, func(_ *installPhase) error {
+	err := installationPhase(ctx, output, "Checking Runner host prerequisites", 0, func(_ *installPhase) error {
 		report = nativeexecutor.HostChecks(nativeexecutor.Config{DockerSocket: config.DockerSocket, DockerBinary: config.DockerBinary, WorkspaceBackend: config.WorkspaceBackend})
 		for _, check := range report.Checks {
 			if check.Status != "passed" {
@@ -156,7 +149,7 @@ func installRunnerRuntime(ctx context.Context, config daemon.Config, pin runtime
 				fmt.Fprintf(output, "%s: %s\n", check.Label, check.Detail)
 			}
 		}
-		return "", bundleManifest{}, errors.Join(errors.New("Runner registration is saved. Correct the host requirements and repeat setup; no runtime download was started"), daemon.WriteReadiness(config.DataDir, report))
+		return "", bundleManifest{}, errors.Join(errors.New("Runner registration is saved. Correct the host requirements and repeat setup; no runtime download was started"), daemon.WriteBoundReadiness(config, report, ""))
 	}
 	executable, err := os.Executable()
 	if err != nil {
@@ -165,7 +158,7 @@ func installRunnerRuntime(ctx context.Context, config daemon.Config, pin runtime
 	installed, err := installRuntimePackage(ctx, config, pin, output, filepath.Join(filepath.Dir(executable), pin.filename()))
 	if err != nil {
 		report := p.ReadinessReport{Ready: false, CheckedAt: time.Now().UTC().Format(time.RFC3339Nano), Checks: []p.ReadinessCheck{{ID: "runtime", Label: "Fixed execution runtime", Status: "failed", Detail: err.Error()}}}
-		err = errors.Join(err, daemon.WriteReadiness(config.DataDir, report))
+		err = errors.Join(err, daemon.WriteBoundReadiness(config, report, ""))
 	}
 	return installed.directory, installed.manifest, err
 }

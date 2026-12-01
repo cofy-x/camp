@@ -19,10 +19,9 @@ func TestTaskContextIncludesRoomAndThreadOnlyThroughFrozenCutoff(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	budget := storage.Budget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180}
 	send := func(id, thread, text string) storage.Message {
 		t.Helper()
-		result, e := store.SendMessage(ctx, room.ID, storage.SendMessageInput{RequestID: id, ThreadRootID: thread, Content: text, PostOnly: true}, budget)
+		result, e := store.SendMessage(ctx, room.ID, storage.SendMessageInput{RequestID: id, ThreadRootID: thread, Content: text, PostOnly: true}, storage.RoomExecution{})
 		if e != nil {
 			t.Fatal(e)
 		}

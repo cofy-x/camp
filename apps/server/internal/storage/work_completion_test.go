@@ -27,7 +27,7 @@ func TestAutomaticWorkRequiresAnExplicitModeAndCompatibleFiniteGrant(t *testing.
 	if err != nil || !task.WorkItemCompletionAuthorized || task.WorkItemCompletionCriteria != work.CompletionCriteria {
 		t.Fatal(task, err)
 	}
-	replay, err := s.CreateWorkItemWithBudget(actor, room.ID, input, Budget{})
+	replay, err := s.CreateWorkItemWithBudget(actor, room.ID, input, orchestration.ExecutionBudget{})
 	if err != nil || replay.ID != work.ID || replay.ActiveTaskID != task.ID {
 		t.Fatal("creation did not replay its exact grant", replay, err)
 	}
@@ -220,17 +220,17 @@ func TestWorkCompletionSettingsPreserveQuestionsAndDoNotAdmitExecution(t *testin
 	}
 	work = decideTestWork(t, s, actor, work, orchestration.WorkItemOperation{Kind: "request_judgment", Question: "Which audience should this address?"})
 	input := orchestration.WorkItemOperation{RequestID: "completion-settings", Revision: work.Revision, Kind: "completion", CompletionMode: "automatic", Reason: "Use the saved goal"}
-	changed, err := s.OperateWorkItem(actor, work.ID, input, Budget{})
+	changed, err := s.OperateWorkItem(actor, work.ID, input, orchestration.ExecutionBudget{})
 	if err != nil || changed.CompletionMode != "automatic" || changed.CompletionCriteria != work.Goal || changed.Question != work.Question || changed.QuestionKind != work.QuestionKind || changed.Budget != work.Budget || changed.Usage != work.Usage {
 		t.Fatal("completion settings changed existing responsibility or grant", changed, err)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 0)
-	replay, err := s.OperateWorkItem(actor, work.ID, input, Budget{})
+	replay, err := s.OperateWorkItem(actor, work.ID, input, orchestration.ExecutionBudget{})
 	if err != nil || replay.Revision != changed.Revision {
 		t.Fatal("settings did not replay exact receipt", replay, err)
 	}
 	input.CompletionMode = "human"
-	_, err = s.OperateWorkItem(actor, work.ID, input, Budget{})
+	_, err = s.OperateWorkItem(actor, work.ID, input, orchestration.ExecutionBudget{})
 	requireCode(t, err, "request_conflict")
 	facts, err := s.WorkItemHistory(actor, work.ID, "evidence", "", 20)
 	if err != nil || len(facts.Items) != 1 {

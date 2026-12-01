@@ -1,0 +1,58 @@
+.work-item-evidence-options {
+  display: grid;
+  gap: 9px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--p9-shadow);
+  box-shadow: inset 1px 1px var(--p9-mid);
+  padding: 10px;
+  margin-block: 8px;
+  background: white;
+}
+.work-item-evidence-options .p9-checkbox {
+  align-items: flex-start;
+}
+.work-item-evidence-id {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block: 6px;
+}
+
+.work-record-source > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  inline-size: 100%;
+  padding-block: 9px;
+  list-style: none;
+}
+
+.work-record-source > summary::-webkit-details-marker {
+  display: none;
+}
+
+.work-record-source > summary::before {
+  content: '';
+  flex: none;
+  border-block: 4px solid transparent;
+  border-inline-start: 6px solid currentColor;
+}
+
+.work-record-source[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.work-record-source > summary > .work-record-heading {
+  flex: 1;
+}
+
+.work-record-source > summary:hover {
+  text-decoration: none;
+  background: var(--p9-light);
+}
+
+.work-record-source > .app-reading-content {
+  margin: 0 0 10px 12px;
+}

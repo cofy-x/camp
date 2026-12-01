@@ -17,7 +17,7 @@ func TestAutomationActivityRecentFrozenPagesAndSourceFilteringBeforeLimit(t *tes
 	newer := receiveTestGitHub(t, s, source, testGitHubPayload("Newer title", "Another original body."))
 	task := startTask(t, s, actor, room, writer)
 	for index := range 30 {
-		if _, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: fmt.Sprintf("Recent Room discussion %d", index), PostOnly: true}, roomBudget); err != nil {
+		if _, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: fmt.Sprintf("Recent Room discussion %d", index), PostOnly: true}, RoomExecution{}); err != nil {
 			t.Fatal(err)
 		}
 	}

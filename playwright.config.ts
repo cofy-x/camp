@@ -1,16 +1,7 @@
 import { defineConfig } from '@playwright/test';
+import { browserFixture } from './scripts/browser-fixture';
 
-const requestedPort = process.env.E2E_PORT || '13009';
-const port = Number(requestedPort);
-if (
-  !/^[0-9]+$/.test(requestedPort) ||
-  !Number.isInteger(port) ||
-  port < 1 ||
-  port > 65535
-) {
-  throw new Error('E2E_PORT must be a decimal integer between 1 and 65535.');
-}
-const baseURL = `http://127.0.0.1:${port}`;
+const { baseURL } = browserFixture();
 
 export default defineConfig({
   testDir: './tests',
@@ -46,12 +37,10 @@ export default defineConfig({
   ],
   webServer: {
     command: 'node scripts/e2e-server.mjs',
-    // Only this child process can announce a successful bind; a URL may belong
-    // to another server that starts while the production build is running.
+    // The launcher publishes its private manifest only after its Server is healthy.
     wait: {
-      stderr: new RegExp(
-        `msg="desktop listening" url=http://127\\.0\\.0\\.1:${port} data=`,
-      ),
+      stdout:
+        /^Camp browser fixture ready (?<camp_e2e_manifest>file:\/\/\S+)$/m,
     },
     timeout: 120_000,
     reuseExistingServer: false,

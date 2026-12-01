@@ -50,6 +50,7 @@ func TestMemberAvatarCompareAndSwapAndAuthority(t *testing.T) {
 func TestAgentAvatarUsesExistingOwnershipRevisionAndFrozenInputs(t *testing.T) {
 	s, room, _ := roomFixture(t)
 	admin, member := teamUsers(t, s)
+	setTeamTestRunner(t, s, admin)
 	a, err := s.SaveAgent(admin, Agent{Name: "Writer", Handle: "owned-writer", Access: "write", Enabled: true})
 	if err != nil || !avatars.Valid(a.Avatar, avatars.Agent) {
 		t.Fatal(a, err)
@@ -57,7 +58,7 @@ func TestAgentAvatarUsesExistingOwnershipRevisionAndFrozenInputs(t *testing.T) {
 	if err := s.JoinRoom(admin, room.ID, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	sent, err := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: "avatar-snapshot", Content: "Keep the original identity.", RecipientAgentIDs: []string{a.ID}}, roomBudget)
+	sent, err := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: "avatar-snapshot", Content: "Keep the original identity.", RecipientAgentIDs: []string{a.ID}}, roomExecution)
 	if err != nil || len(sent.Runs) != 1 {
 		t.Fatal(sent, err)
 	}

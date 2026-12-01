@@ -154,7 +154,7 @@ func (m *Manager) advancePreparation(ctx context.Context) error {
 			m.releasePreparation(job)
 			if string(current.Command) == string(result.input.command) &&
 				current.ModelTokenHash == result.input.modelTokenHash &&
-				current.InputDigest == result.input.spec.Project.SHA256 && current.InputPath == result.input.inputPath {
+				current.InputDigest == result.input.spec.Project.SHA256 && current.InputPath == result.input.inputReceiptPath {
 				return nil
 			}
 			return problem("request_conflict", "The Attempt already retained another prepared command.")

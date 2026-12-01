@@ -7,11 +7,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
-var roomBudget = Budget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180}
+var roomBudget = orchestration.ExecutionBudget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180}
+
+var roomExecution = RoomExecution{Budget: roomBudget, AllowFixture: true}
 
 func roomFixture(t *testing.T) (*Store, Room, Agent) {
 	t.Helper()
@@ -26,6 +30,19 @@ func roomFixture(t *testing.T) (*Store, Room, Agent) {
 	}
 	return s, r, a
 }
+func routedRoomFixture(t *testing.T) (*Store, Room, Agent) {
+	t.Helper()
+	s, room, agent := roomFixture(t)
+	setTeamTestRunner(t, s, ctx)
+	return s, room, agent
+}
+func setTeamTestRunner(t *testing.T, s *Store, actor context.Context) {
+	t.Helper()
+	runner, _ := enrollTestRunner(t, s, actor, "team")
+	if _, err := s.SetExecutionDefault(actor, ExecutionDefaultInput{Scope: "team", RunnerID: runner.ID}); err != nil {
+		t.Fatal(err)
+	}
+}
 func sendRoom(t *testing.T, s *Store, r Room, key string) SendResult {
 	t.Helper()
 	v, e := sendToAssistant(s, ctx, r.ID, SendMessageInput{RequestID: key, Content: "Prepare a short document."}, roomBudget)
@@ -35,7 +52,7 @@ func sendRoom(t *testing.T, s *Store, r Room, key string) SendResult {
 	return v
 }
 func TestRoomSeedAndExplicitRouting(t *testing.T) {
-	s, r, a := roomFixture(t)
+	s, r, a := routedRoomFixture(t)
 	again, e := s.SeedRoom(ctx, Resource{ID: "ignored"})
 	if e != nil || again.ID != r.ID {
 		t.Fatalf("reseed: %#v %v", again, e)
@@ -71,7 +88,7 @@ func TestRoomSeedAndExplicitRouting(t *testing.T) {
 	}
 }
 func TestRoomSendConcurrentIdempotencyAndFrozenIdentity(t *testing.T) {
-	s, r, a := roomFixture(t)
+	s, r, a := routedRoomFixture(t)
 	var wg sync.WaitGroup
 	ids := make(chan string, 8)
 	for range 8 {
@@ -113,7 +130,7 @@ func TestRoomSendConcurrentIdempotencyAndFrozenIdentity(t *testing.T) {
 	if _, e = s.UpdateRoom(ctx, r); e != nil {
 		t.Fatal(e)
 	}
-	claimed, e := s.ClaimRun(ctx, runs[0].ID)
+	claimed, e := s.claimTestRun(ctx, runs[0].ID)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -122,37 +139,41 @@ func TestRoomSendConcurrentIdempotencyAndFrozenIdentity(t *testing.T) {
 	}
 }
 func TestClaimSerializesAgentAndChecksMembership(t *testing.T) {
-	s, r, a := roomFixture(t)
+	s, r, a := routedRoomFixture(t)
 	one := sendRoom(t, s, r, "one")
 	two := sendRoom(t, s, r, "two")
-	active, e := s.ClaimRun(ctx, one.Runs[0].ID)
+	active, e := s.claimTestRun(ctx, one.Runs[0].ID)
 	if e != nil {
 		t.Fatal(e)
 	}
-	_, e = s.ClaimRun(ctx, two.Runs[0].ID)
+	_, e = s.claimTestRun(ctx, two.Runs[0].ID)
 	requireCode(t, e, "run_busy")
 	active.Status = "cancelled"
-	if _, e = s.FinishRun(ctx, active, "Stopped.", false); e != nil {
+	if _, e = s.finishTestRun(ctx, active, "Stopped.", false); e != nil {
 		t.Fatal(e)
 	}
 	if e = s.LeaveRoom(ctx, r.ID, a.ID); e != nil {
 		t.Fatal(e)
 	}
-	_, e = s.ClaimRun(ctx, two.Runs[0].ID)
-	requireCode(t, e, "agent_unavailable")
+	revoked, e := s.GetRun(ctx, two.Runs[0].ID)
+	if e != nil || revoked.Status != "cancelled" || revoked.CancellationReason == "" {
+		t.Fatal("leaving the Room did not cancel its queued work", revoked, e)
+	}
+	_, _, e = s.ClaimRemoteRun(ctx, revoked.ID, revoked.RunnerID, time.Minute)
+	requireCode(t, e, "run_busy")
 	fresh, _ := s.GetRoom(ctx, r.ID)
 	if fresh.DefaultAgentID != "" {
 		t.Fatal("default was retained")
 	}
 }
 func TestFinishPublishesAndPostsExactlyOnce(t *testing.T) {
-	s, r, _ := roomFixture(t)
+	s, r, _ := routedRoomFixture(t)
 	turn := sendRoom(t, s, r, "work")
-	run, e := s.ClaimRun(ctx, turn.Runs[0].ID)
+	run, e := s.claimTestRun(ctx, turn.Runs[0].ID)
 	if e != nil {
 		t.Fatal(e)
 	}
-	session, e := s.GetConversation(ctx, run)
+	session, e := s.prepareTestConversation(ctx, run)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -161,11 +182,11 @@ func TestFinishPublishesAndPostsExactlyOnce(t *testing.T) {
 	run.Status = "succeeded"
 	run.ResultCommit = strings.Repeat("b", 40)
 	run.Files = []runfiles.File{{Path: "report.md", Status: "added", After: "# Report"}}
-	saved, e := s.FinishRun(ctx, run, "The report is ready.", true)
+	saved, e := s.finishTestRun(ctx, run, "The report is ready.", true)
 	if e != nil || !saved.Published {
 		t.Fatalf("finish %#v %v", saved, e)
 	}
-	if _, e = s.FinishRun(ctx, run, "Duplicate", true); e != nil {
+	if _, e = s.finishTestRun(ctx, run, "Duplicate", true); e != nil {
 		t.Fatal(e)
 	}
 	messages, _ := s.ListMessages(ctx, r.ID, "", 0)
@@ -177,20 +198,20 @@ func TestFinishPublishesAndPostsExactlyOnce(t *testing.T) {
 		t.Fatal(resource)
 	}
 	newRun := sendRoom(t, s, r, "followup").Runs[0]
-	newRun, _ = s.ClaimRun(ctx, newRun.ID)
-	next, e := s.GetConversation(ctx, newRun)
+	newRun, _ = s.claimTestRun(ctx, newRun.ID)
+	next, e := s.prepareTestConversation(ctx, newRun)
 	if e != nil || !next.Resumable || next.SessionID != session.SessionID || next.ContextSeq != turn.Message.Seq {
 		t.Fatalf("resume %#v %v", next, e)
 	}
-	if next, e = s.GetConversation(ctx, newRun); e != nil || next.Resumable || next.Generation != session.Generation+1 {
+	if next, e = s.prepareTestConversation(ctx, newRun); e != nil || next.Resumable || next.Generation != session.Generation+1 {
 		t.Fatalf("in-use generation was resumed: %#v %v", next, e)
 	}
 }
 func TestFinalizationFailureRollsBackResourceMessageAndSession(t *testing.T) {
-	s, r, _ := roomFixture(t)
+	s, r, _ := routedRoomFixture(t)
 	turn := sendRoom(t, s, r, "work")
-	run, _ := s.ClaimRun(ctx, turn.Runs[0].ID)
-	session, _ := s.GetConversation(ctx, run)
+	run, _ := s.claimTestRun(ctx, turn.Runs[0].ID)
+	session, _ := s.prepareTestConversation(ctx, run)
 	run.SessionID = session.SessionID
 	run.SessionGeneration = session.Generation
 	run.Status = "succeeded"
@@ -198,7 +219,7 @@ func TestFinalizationFailureRollsBackResourceMessageAndSession(t *testing.T) {
 	if _, e := s.db.Exec(`CREATE TRIGGER fail_final BEFORE INSERT ON messages WHEN NEW.author_kind='agent' BEGIN SELECT RAISE(ABORT,'simulated write failure'); END`); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := s.FinishRun(ctx, run, "Done", true); e == nil {
+	if _, e := s.finishTestRun(ctx, run, "Done", true); e == nil {
 		t.Fatal("expected failure")
 	}
 	stored, _ := s.GetRun(ctx, run.ID)
@@ -210,20 +231,20 @@ func TestFinalizationFailureRollsBackResourceMessageAndSession(t *testing.T) {
 	if _, e := s.db.Exec(`DROP TRIGGER fail_final`); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := s.FinishRun(ctx, run, "Done", true); e != nil {
+	if _, e := s.finishTestRun(ctx, run, "Done", true); e != nil {
 		t.Fatal(e)
 	}
 }
 func TestPublicationConflictPreservesResult(t *testing.T) {
-	s, r, _ := roomFixture(t)
+	s, r, _ := routedRoomFixture(t)
 	turn := sendRoom(t, s, r, "work")
-	run, _ := s.ClaimRun(ctx, turn.Runs[0].ID)
+	run, _ := s.claimTestRun(ctx, turn.Runs[0].ID)
 	if _, e := s.db.Exec(`UPDATE resources SET current_commit=? WHERE id=?`, strings.Repeat("c", 40), run.ResourceID); e != nil {
 		t.Fatal(e)
 	}
 	run.Status = "succeeded"
 	run.ResultCommit = strings.Repeat("b", 40)
-	finished, e := s.FinishRun(ctx, run, "Success", true)
+	finished, e := s.finishTestRun(ctx, run, "Success", true)
 	if e != nil || finished.Status != "failed" || finished.Published || finished.ResultCommit != run.ResultCommit {
 		t.Fatalf("conflict %#v %v", finished, e)
 	}
@@ -237,7 +258,7 @@ func TestPublicationConflictPreservesResult(t *testing.T) {
 	}
 }
 func TestThreadContextAndCursorDoNotLeakOtherThreads(t *testing.T) {
-	s, r, _ := roomFixture(t)
+	s, r, _ := routedRoomFixture(t)
 	root := sendRoom(t, s, r, "root")
 	other := sendRoom(t, s, r, "other")
 	in := SendMessageInput{RequestID: "reply", Content: "Only this thread", ThreadRootID: root.Message.ID, PostOnly: true}
@@ -263,14 +284,12 @@ func TestThreadContextAndCursorDoNotLeakOtherThreads(t *testing.T) {
 	requireCode(t, e, "invalid_message")
 }
 func TestWorkspaceEventsCursorAndRecoverySelection(t *testing.T) {
-	s, r, _ := roomFixture(t)
+	s, r, _ := routedRoomFixture(t)
 	active := sendRoom(t, s, r, "active")
 	queued := sendRoom(t, s, r, "queued")
-	if _, e := s.ClaimRun(ctx, active.Runs[0].ID); e != nil {
-		t.Fatal(e)
-	}
-	unfinished, _ := s.ListUnfinishedRuns(ctx)
-	if len(unfinished) != 1 || unfinished[0].ID != active.Runs[0].ID {
+	prepareTestAttempt(t, s, active.Runs[0])
+	unfinished, err := s.ListActiveAttempts(ctx)
+	if err != nil || len(unfinished) != 1 || unfinished[0].RunID != active.Runs[0].ID {
 		t.Fatal(unfinished)
 	}
 	waiting, _ := s.ListQueuedRuns(ctx)
@@ -292,27 +311,27 @@ func TestWorkspaceEventsCursorAndRecoverySelection(t *testing.T) {
 	}
 }
 func TestInterruptedSessionStartsNewGenerationAndConfigurationChangesReset(t *testing.T) {
-	s, r, a := roomFixture(t)
+	s, r, a := routedRoomFixture(t)
 	turn := sendRoom(t, s, r, "first")
-	run, _ := s.ClaimRun(ctx, turn.Runs[0].ID)
-	session, _ := s.GetConversation(ctx, run)
+	run, _ := s.claimTestRun(ctx, turn.Runs[0].ID)
+	session, _ := s.prepareTestConversation(ctx, run)
 	run.SessionID = session.SessionID
 	run.SessionGeneration = session.Generation
 	run.Status = "interrupted"
-	if _, e := s.FinishRun(ctx, run, "Service restarted", false); e != nil {
+	if _, e := s.finishTestRun(ctx, run, "Service restarted", false); e != nil {
 		t.Fatal(e)
 	}
 	for n := 0; n < 2; n++ {
 		next := sendRoom(t, s, r, fmt.Sprint("next", n)).Runs[0]
-		next, _ = s.ClaimRun(ctx, next.ID)
-		c, e := s.GetConversation(ctx, next)
+		next, _ = s.claimTestRun(ctx, next.ID)
+		c, e := s.prepareTestConversation(ctx, next)
 		if e != nil || c.Resumable || c.Generation != session.Generation+1 {
 			t.Fatalf("generation %#v %v", c, e)
 		}
 		next.SessionID = c.SessionID
 		next.SessionGeneration = c.Generation
 		next.Status = "succeeded"
-		if _, e = s.FinishRun(ctx, next, "Done", true); e != nil {
+		if _, e = s.finishTestRun(ctx, next, "Done", true); e != nil {
 			t.Fatal(e)
 		}
 		session = c
@@ -348,15 +367,15 @@ func TestRoomCreationAndSeedAreAtomic(t *testing.T) {
 }
 
 func TestContextNoticeIsIdempotentAndDoesNotReplaceFinalReply(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	run := sendRoom(t, s, room, "request").Runs[0]
 	for range 2 {
-		if err := s.AddRunNotice(ctx, run.ID, "Context was rebuilt after an interrupted session."); err != nil {
+		if err := s.addTestRunNotice(ctx, run.ID, "Context was rebuilt after an interrupted session."); err != nil {
 			t.Fatal(err)
 		}
 	}
 	run.Status = "cancelled"
-	if _, err := s.FinishRun(ctx, run, "Stopped.", false); err != nil {
+	if _, err := s.finishTestRun(ctx, run, "Stopped.", false); err != nil {
 		t.Fatal(err)
 	}
 	messages, err := s.ListMessages(ctx, room.ID, "", 0)
@@ -370,7 +389,7 @@ func TestContextNoticeIsIdempotentAndDoesNotReplaceFinalReply(t *testing.T) {
 }
 
 func TestModelAndEnvironmentChangesResetNativeSession(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	budget := roomBudget
 	budget.Model = "model-one"
 	budget.RuntimeKey = "runtime-one"
@@ -380,7 +399,7 @@ func TestModelAndEnvironmentChangesResetNativeSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		run, err := s.ClaimRun(ctx, turn.Runs[0].ID)
+		run, err := s.claimTestRun(ctx, turn.Runs[0].ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -391,12 +410,12 @@ func TestModelAndEnvironmentChangesResetNativeSession(t *testing.T) {
 		run.SessionID = session.SessionID
 		run.SessionGeneration = session.Generation
 		run.Status = "succeeded"
-		if _, err := s.FinishRun(ctx, run, "Done.", true); err != nil {
+		if _, err := s.finishTestRun(ctx, run, "Done.", true); err != nil {
 			t.Fatal(err)
 		}
 	}
 	first := send("one")
-	session, err := s.GetConversation(ctx, first)
+	session, err := s.prepareTestConversation(ctx, first)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +423,7 @@ func TestModelAndEnvironmentChangesResetNativeSession(t *testing.T) {
 	budget.Model = "model-two"
 	budget.RuntimeKey = "runtime-two"
 	second := send("two")
-	next, err := s.GetConversation(ctx, second)
+	next, err := s.prepareTestConversation(ctx, second)
 	if err != nil || next.Resumable || next.Generation != session.Generation+1 || second.Model != "model-two" {
 		t.Fatalf("model reset: %#v %v", next, err)
 	}
@@ -415,29 +434,29 @@ func TestModelAndEnvironmentChangesResetNativeSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	third := send("three")
-	changed, err := s.GetConversation(ctx, third)
+	changed, err := s.prepareTestConversation(ctx, third)
 	if err != nil || changed.Resumable || changed.Generation != next.Generation+1 {
 		t.Fatalf("environment reset: %#v %v", changed, err)
 	}
 	third.Model = "mutated"
 	third.RuntimeKey = "mutated"
-	third.Status = "running"
-	saved, err := s.UpdateRun(ctx, third)
+	third.Status = "succeeded"
+	saved, err := s.finishTestRun(ctx, third, "Done.", false)
 	if err != nil || saved.Model != "model-two" || saved.RuntimeKey != "runtime-two" {
 		t.Fatalf("frozen config %#v %v", saved, err)
 	}
 }
 
 func TestFailedRunContextIncludesActualOutcomeAndAgentOutput(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	run := sendRoom(t, s, room, "request").Runs[0]
-	run, err := s.ClaimRun(ctx, run.ID)
+	run, err := s.claimTestRun(ctx, run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	run.Status = "failed"
 	run.Error = "The configured test command exited with status 1."
-	if _, err = s.FinishRun(ctx, run, "The implementation is ready.", false); err != nil {
+	if _, err = s.finishTestRun(ctx, run, "The implementation is ready.", false); err != nil {
 		t.Fatal(err)
 	}
 	messages, err := s.ListMessages(ctx, room.ID, "", 0)
@@ -459,7 +478,7 @@ func TestFailedRunContextIncludesActualOutcomeAndAgentOutput(t *testing.T) {
 }
 
 // Fixtures that exercise execution explicitly address the room's assistant.
-func sendToAssistant(s *Store, ctx context.Context, roomID string, input SendMessageInput, budget Budget) (SendResult, error) {
+func sendToAssistant(s *Store, ctx context.Context, roomID string, input SendMessageInput, budget orchestration.ExecutionBudget) (SendResult, error) {
 	if !input.PostOnly && input.RecipientAgentIDs == nil {
 		room, err := s.GetRoom(ctx, roomID)
 		if err != nil {
@@ -474,5 +493,5 @@ func sendToAssistant(s *Store, ctx context.Context, roomID string, input SendMes
 			input.RecipientAgentIDs = []string{assistant.ID}
 		}
 	}
-	return s.SendMessage(ctx, roomID, input, budget)
+	return s.SendMessage(ctx, roomID, input, RoomExecution{Budget: budget, AllowFixture: true})
 }

@@ -38,7 +38,7 @@ func TestStatusDistinguishesRegistrationConnectionAndReadiness(t *testing.T) {
 		t.Fatal("Registration claimed readiness", value)
 	}
 	report := p.ReadinessReport{Ready: false, CheckedAt: time.Now().UTC().Format(time.RFC3339Nano), Checks: []p.ReadinessCheck{{ID: "workspace", Label: "Workspace", Status: "failed", Detail: "Docker unavailable"}}}
-	if err := WriteReadiness(dir, report); err != nil {
+	if err := WriteBoundReadiness(config, report, ""); err != nil {
 		t.Fatal(err)
 	}
 	daemon := Daemon{config: config}
@@ -131,7 +131,7 @@ func TestReadinessBindsIdentityConfigurationAndExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("historical")
-	if err := WriteReadiness(dir, report); err != nil {
+	if err := WriteBoundReadiness(config, report, ""); err != nil {
 		t.Fatal(err)
 	}
 	check("historical")

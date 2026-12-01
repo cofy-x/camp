@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
@@ -131,7 +132,7 @@ func ReadInspectionCatalog(ctx context.Context, filename string) (out Inspection
 		if seen && !terminal {
 			continue
 		}
-		out.TerminalTransfers[r.ID] = r.Status == "finished" || runnerprotocol.ValidResultStatus(r.Status)
+		out.TerminalTransfers[r.ID] = transferOwnerFinished(r.SourceImport != 0, r.Status)
 	}
 	for _, r := range revisions {
 		if _, ok := out.Resources[r.ResourceID]; !ok {
@@ -145,4 +146,33 @@ func ReadInspectionCatalog(ctx context.Context, filename string) (out Inspection
 	}
 	out.Inputs, out.Runs, out.Tasks, out.Runners = totals.TaskInputs, totals.Runs, totals.Tasks, totals.Runners
 	return out, nil
+}
+
+func transferOwnerFinished(sourceImport bool, status string) bool {
+	if sourceImport {
+		return runnerprotocol.ValidResultStatus(status)
+	}
+	return status == "finished"
+}
+
+// CollectibleTransfer checks all durable owners in one snapshot. A failed
+// source may also have staged a Resource that the collector must check before removal.
+func (s *Store) CollectibleTransfer(ctx context.Context, id string, before time.Time) (eligible bool, failedSourceResource string, err error) {
+	owners, err := s.queries().TransferOwners(ctx, id)
+	if err != nil {
+		return false, "", err
+	}
+	for _, owner := range owners {
+		if !transferOwnerFinished(owner.SourceImport != 0, owner.Status) {
+			return false, "", nil
+		}
+		finished, err := time.Parse(time.RFC3339Nano, owner.UpdatedAt)
+		if err != nil || finished.After(before) {
+			return false, "", nil
+		}
+		if owner.SourceImport != 0 && owner.Status != "succeeded" {
+			failedSourceResource = owner.SourceResource
+		}
+	}
+	return len(owners) != 0, failedSourceResource, nil
 }

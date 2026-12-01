@@ -54,8 +54,9 @@ export interface StorageSettings {
   importRoots: string[];
 }
 
+export const modelSettingsPath = '/settings/models';
+
 export const settingsApi = {
-  model: () => request<ModelSettings>('/settings/models'),
   saveModel: (
     value: Partial<
       Pick<
@@ -69,7 +70,7 @@ export const settingsApi = {
       >
     > & { apiKey?: string; clearApiKey?: boolean },
   ) =>
-    request<ModelSettings>('/settings/models', {
+    request<ModelSettings>(modelSettingsPath, {
       method: 'PATCH',
       json: value,
     }),

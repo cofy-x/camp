@@ -158,12 +158,17 @@ func TestDaemonTLSReconnectDedupAndLostCompletionResponse(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	config, err := Join(ctx, Config{DataDir: directory, ServerURL: server.URL, Name: "test-fixture", CAFile: ca, Executor: "fixture", Slots: 1}, "join-test")
+	config, err := joinTestRunner(ctx, Config{DataDir: directory, ServerURL: server.URL, Name: "test-fixture", CAFile: ca, Executor: "fixture", Slots: 1}, "join-test")
 	if err != nil {
 		t.Fatal(err)
 	}
+	runner, err := OpenRegistration(config.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runner.Close()
 	runDone := make(chan error, 1)
-	go func() { runDone <- Run(ctx, config, io.Discard) }()
+	go func() { runDone <- runner.Run(ctx, io.Discard) }()
 	select {
 	case <-done:
 	case <-ctx.Done():

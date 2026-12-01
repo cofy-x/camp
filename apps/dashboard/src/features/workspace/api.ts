@@ -1,4 +1,6 @@
+import type { RunnerResultStatus } from '../../shared/api/runnerResult';
 import { request } from '../../shared/api/http';
+import type { Environment, EnvironmentCheck } from '../library/resource';
 
 export type RunStatus =
   | 'queued'
@@ -6,10 +8,7 @@ export type RunStatus =
   | 'running'
   | 'checking'
   | 'cancelling'
-  | 'succeeded'
-  | 'failed'
-  | 'cancelled'
-  | 'interrupted';
+  | RunnerResultStatus;
 
 export interface Agent {
   ownerUserId?: string;
@@ -40,31 +39,6 @@ export interface Room {
   runnerRevision?: number;
   activitySeq: number;
   lastMessageSeq: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface EnvironmentCheck {
-  name: string;
-  script?: string;
-  arguments?: string[];
-  directory?: string;
-}
-
-export interface Environment {
-  kind?: 'node' | 'command';
-  nodeVersion?: string;
-  packageManager?: string;
-  checks?: EnvironmentCheck[] | null;
-}
-
-export interface Resource {
-  id: string;
-  name: string;
-  sourcePath: string;
-  currentCommit: string;
-  environment: Environment | null;
-  revision: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -244,7 +218,7 @@ export interface SendInput {
   references?: ReferenceInput[];
 }
 
-export const statusLabel: Record<RunStatus, string> = {
+const statusLabels: Record<RunStatus, string> = {
   queued: 'Queued',
   preparing: 'Preparing',
   running: 'Working',
@@ -256,6 +230,12 @@ export const statusLabel: Record<RunStatus, string> = {
   interrupted: 'Interrupted',
 };
 
+export function runStatusLabel(status: string, fallback = status): string {
+  return Object.hasOwn(statusLabels, status)
+    ? statusLabels[status as RunStatus]
+    : fallback;
+}
+
 export function isActiveRun(run: Pick<Run, 'status'>) {
   return ['queued', 'preparing', 'running', 'checking', 'cancelling'].includes(
     run.status,
@@ -265,8 +245,6 @@ export function isActiveRun(run: Pick<Run, 'status'>) {
 const id = encodeURIComponent;
 
 export const workspaceApi = {
-  rooms: (signal?: AbortSignal) =>
-    request<{ rooms: Room[] }>('/rooms', { signal }),
   agents: (signal?: AbortSignal) =>
     request<{ agents: Agent[] }>('/agents', { signal }),
   createRoom: (name: string, requestId: string) =>
@@ -372,25 +350,6 @@ export const workspaceApi = {
     request<{ run: Run }>(`/runs/${id(runId)}/cancel`, {
       method: 'POST',
       json: {},
-    }),
-  importResource: (name: string, path: string) =>
-    request<{ resource: Resource }>('/resources', {
-      method: 'POST',
-      json: { name, path },
-    }),
-  resource: (resourceId: string, signal?: AbortSignal) =>
-    request<{ resource: Resource }>(`/resources/${id(resourceId)}`, { signal }),
-  saveResource: (
-    resourceId: string,
-    value: {
-      expectedRevision: number;
-      name?: string;
-      environment?: Environment | null;
-    },
-  ) =>
-    request<{ resource: Resource }>(`/resources/${id(resourceId)}`, {
-      method: 'PATCH',
-      json: value,
     }),
   patchURL: (runId: string) => `/api/runs/${id(runId)}/patch`,
 };

@@ -10,9 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/remoteruns"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 )
 
 func TestDefaultRoomAndFailedCreationDoNotLeaveResources(t *testing.T) {
@@ -98,14 +100,12 @@ func TestPinnedFileReadsRetainReviewedVersionAfterPublication(t *testing.T) {
 	if err != nil || len(files) != 1 || listingCommit != resource.CurrentCommit {
 		t.Fatalf("listing %#v %s %v", files, listingCommit, err)
 	}
-	turn, err := store.SendMessage(ctx, room.ID, storage.SendMessageInput{RequestID: "work", Content: "@assistant Revise brief."}, storage.Budget{MaxTokens: 100, MaxSteps: 1, TimeoutSeconds: 10})
+	storagetest.SetTeamRunner(t, store)
+	turn, err := store.SendMessage(ctx, room.ID, storage.SendMessageInput{RequestID: "work", Content: "@assistant Revise brief."}, storage.RoomExecution{Budget: orchestration.ExecutionBudget{MaxTokens: 100, MaxSteps: 1, TimeoutSeconds: 10}, AllowFixture: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := store.ClaimRun(ctx, turn.Runs[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	run, attempt := storagetest.StartAttempt(t, store, turn.Runs[0])
 	working := filepath.Join(dir, "working")
 	if err := service.files.Prepare(ctx, resource.ID, listingCommit, working); err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestPinnedFileReadsRetainReviewedVersionAfterPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	run.Status = "succeeded"
-	if _, err := store.FinishRun(ctx, run, "Revised brief.", false); err != nil {
+	if _, err := store.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, "completion", strings.Repeat("d", 64), run, "Revised brief.", false, true); err != nil {
 		t.Fatal(err)
 	}
 	for commit, want := range map[string]string{listingCommit: "Version originally reviewed.", "": "New shared version."} {

@@ -10,7 +10,7 @@ import (
 )
 
 func TestOutputChunksMatchTheExistingTailWithoutRewritingFrozenRun(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	sent := sendRoom(t, s, room, "stream-chunks")
 	id := sent.Runs[0].ID
 	var before string

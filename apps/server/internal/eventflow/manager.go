@@ -12,13 +12,12 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/githubchannel"
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
-	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
 type Store interface {
 	FireWorkItemTimers(context.Context) error
 	RecoverAutomationWork(context.Context) error
-	ClaimAutomationEvaluation(context.Context, string, storage.Budget) (*orchestration.Candidate, error)
+	ClaimAutomationEvaluation(context.Context, string, orchestration.ExecutionBudget) (*orchestration.Candidate, error)
 	CompleteAutomationEvaluation(context.Context, string, orchestration.Assessment) error
 	ClaimAutomationDelivery(context.Context) (*orchestration.Delivery, error)
 	CompleteAutomationDelivery(context.Context, string, orchestration.DeliveryResult) error
@@ -126,9 +125,8 @@ func (m *Manager) evaluate() {
 	for m.ctx.Err() == nil {
 		if pending == nil {
 			revision, model := m.models.Snapshot()
-			budget := storage.Budget{RequireRunner: true, RuntimeKey: revision, Model: model.Model, MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: model.TimeoutSeconds}
 			var err error
-			pending, err = m.store.ClaimAutomationEvaluation(m.ctx, revision, budget)
+			pending, err = m.store.ClaimAutomationEvaluation(m.ctx, revision, model.ExecutionBudget(revision))
 			if err != nil {
 				m.report("claim_evaluation", "")
 			}

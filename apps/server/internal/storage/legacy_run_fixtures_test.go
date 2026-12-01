@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
@@ -37,4 +38,49 @@ func saveLegacyRun(ctx context.Context, q *sqlgen.Queries, run Run) error {
 		return err
 	}
 	return q.SaveRun(ctx, sqlgen.SaveRunParams{ID: run.ID, Status: run.Status, Snapshot: string(raw), UpdatedAt: run.UpdatedAt})
+}
+
+func (s *Store) claimTestRun(ctx context.Context, id string) (out Run, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		out, err = claimRun(ctx, sqlgen.New(tx), id)
+		return err
+	})
+	return
+}
+
+func (s *Store) appendTestRunEvent(ctx context.Context, id, kind, text string) (out RunEvent, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		out, err = appendRunEvent(ctx, sqlgen.New(tx), id, kind, text)
+		return err
+	})
+	return
+}
+
+func (s *Store) finishTestRun(ctx context.Context, r Run, summary string, resumable bool) (Run, error) {
+	var out Run
+	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		var err error
+		out, err = finishRun(ctx, sqlgen.New(tx), r, summary, resumable)
+		return err
+	})
+	return out, err
+}
+
+func (s *Store) prepareTestConversation(ctx context.Context, r Run) (out Conversation, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		out, err = prepareConversation(ctx, sqlgen.New(tx), r)
+		return err
+	})
+	return
+}
+
+func (s *Store) addTestRunNotice(ctx context.Context, runID, text string) error {
+	return s.transaction(ctx, func(tx *sql.Tx) error {
+		q := sqlgen.New(tx)
+		r, e := getRun(ctx, q, runID)
+		if e != nil {
+			return e
+		}
+		return addRunNotice(ctx, q, r, text)
+	})
 }

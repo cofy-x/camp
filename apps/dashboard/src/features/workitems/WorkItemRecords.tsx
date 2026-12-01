@@ -4,12 +4,9 @@ import { ReadingDisclosure } from '../../shared/content/ReadingDisclosure';
 import { taskStatus } from '../collaboration/api';
 import { WorkItemHistory } from './WorkItemHistory';
 import { WorkItemResult } from './WorkItemResult';
-import {
-  EvidenceRecord,
-  RecordNote,
-  WorkRecord,
-  recordLabel,
-} from './WorkRecord';
+import { EvidenceRecord } from '../source-events/EvidenceRecord';
+import { recordLabel } from '../../shared/content/record';
+import { RecordNote, WorkRecord } from './WorkRecord';
 import type { WorkItem } from './api';
 import { workActivityLabel } from './presentation';
 

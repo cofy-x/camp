@@ -9,7 +9,7 @@ import {
   parseGitHubJSON,
   PublicWebhookVerificationError,
 } from './automation-public-webhook.mjs';
-import { AcceptanceLedger } from './verify-automation-real.mjs';
+import { AcceptanceLedger } from './automation-verification.mjs';
 
 const secret = 'private-webhook-secret-that-must-never-be-recorded';
 const issue = {

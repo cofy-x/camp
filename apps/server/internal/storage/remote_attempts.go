@@ -80,14 +80,6 @@ func (s *Store) GetRunAttempt(ctx context.Context, id string) (Attempt, error) {
 	}
 	return attemptRow(ctx, q, r)
 }
-func (s *Store) ListRunnerAttempts(ctx context.Context, id string) ([]Attempt, error) {
-	q := s.queries()
-	rows, err := q.ListRunnerAttempts(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	return attemptsRows(ctx, q, rows)
-}
 func (s *Store) ListActiveAttempts(ctx context.Context) ([]Attempt, error) {
 	q := s.queries()
 	rows, err := q.ListActiveAttempts(ctx)
@@ -238,34 +230,6 @@ func createRunnerCommand(ctx context.Context, q *sqlgen.Queries, id, runnerID, o
 		return err
 	}
 	return q.CreateRunnerCommand(ctx, sqlgen.CreateRunnerCommandParams{ID: id, RunnerID: runnerID, OperationID: operationID, Kind: kind, Payload: string(payload), PayloadHash: hash, CreatedAt: now()})
-}
-func (s *Store) SaveAttemptCommand(ctx context.Context, id string, command json.RawMessage, modelTokenHash string) error {
-	if len(modelTokenHash) != 64 {
-		return problem("invalid_command", "A model capability hash is required.")
-	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		a, err := getAttempt(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		if len(a.Command) > 0 {
-			if a.ModelTokenHash != modelTokenHash || string(a.Command) != string(command) {
-				return problem("request_conflict", "The execution command was already prepared differently.")
-			}
-			return nil
-		}
-		if err := validateAttempt(ctx, q, a, a.RunnerID, false); err != nil {
-			return err
-		}
-		if a.Phase != "dispatching" {
-			return problem("attempt_conflict", "The execution command cannot be changed after acceptance.")
-		}
-		if err := createRunnerCommand(ctx, q, a.CommandID, a.RunnerID, a.ID, "run.start", command); err != nil {
-			return err
-		}
-		return q.SetAttemptCapability(ctx, sqlgen.SetAttemptCapabilityParams{ID: id, CapabilityHash: modelTokenHash})
-	})
 }
 func (s *Store) ListRunnerCommands(ctx context.Context, id string) ([]RunnerCommand, error) {
 	rows, err := s.queries().ListRunnerCommands(ctx, id)
@@ -522,25 +486,6 @@ func (s *Store) BeginFinalizing(ctx context.Context, id, runnerID string) (out A
 		return e
 	})
 	return
-}
-func (s *Store) SaveAttemptInput(ctx context.Context, id, digest, path string) error {
-	if len(digest) != 64 || !validText(path, 4096, false) {
-		return problem("invalid_artifact", "The input artifact is invalid.")
-	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		a, e := getAttempt(ctx, q, id)
-		if e != nil {
-			return e
-		}
-		if e = validateAttempt(ctx, q, a, a.RunnerID, false); e != nil {
-			return e
-		}
-		if a.InputDigest != "" && (a.InputDigest != digest || a.InputPath != path) {
-			return problem("request_conflict", "The execution input was already frozen.")
-		}
-		return q.SaveAttemptInput(ctx, sqlgen.SaveAttemptInputParams{ID: id, InputDigest: digest, InputPath: path, UpdatedAt: now()})
-	})
 }
 func (s *Store) SaveAttemptArtifact(ctx context.Context, id, runnerID, digest, path string) error {
 	if len(digest) != 64 || !validText(path, 4096, false) {

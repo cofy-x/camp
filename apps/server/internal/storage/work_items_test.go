@@ -397,7 +397,7 @@ func TestWorkItemManyWatchedMattersCannotBlockLaterSourceIntake(t *testing.T) {
 	}
 	testRoomAutomationPolicy(t, s, admin, room, writer, "auto")
 	overloaded := sendAutomationDiscussion(t, s, admin, room, "An ambiguous event touching many matters.")
-	separate, e := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: seed.Message.ID, Content: "An independent request in another conversation."}, roomBudget)
+	separate, e := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: seed.Message.ID, Content: "An independent request in another conversation."}, roomExecution)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -452,7 +452,7 @@ func TestWorkItemWatchManagementUsesAllEvidenceAndCanReenableAtCapacity(t *testi
 	lastThread := ""
 	for range 32 {
 		root := sendAutomationDiscussion(t, s, admin, room, "A separate source conversation.")
-		reply, e := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: root.Message.ID, Content: "Evidence for this conversation."}, roomBudget)
+		reply, e := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: root.Message.ID, Content: "Evidence for this conversation."}, roomExecution)
 		if e != nil {
 			t.Fatal(e)
 		}

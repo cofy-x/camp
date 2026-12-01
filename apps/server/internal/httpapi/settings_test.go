@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -12,6 +13,62 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/remoteruns"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 )
+
+func TestCredentialWriteHTTPErrors(t *testing.T) {
+	f := newTeamFixture(t)
+	source := enableTestGitHub(t, f)
+	f.api.EnableGitHub(nil)
+	room := "/api/rooms/" + f.room.ID
+	cases := []struct {
+		method, path, field, valid, code string
+		input                            map[string]any
+	}{
+		{"POST", room + "/github-sources", "secret", githubTestSecret, "invalid_source", map[string]any{"requestId": "github", "repository": "acme/second"}},
+		{"POST", room + "/feishu-sources", "verificationToken", feishuTestToken, "invalid_source", map[string]any{"requestId": "feishu", "appId": "cli_app", "tenantKey": "tenant", "chatId": "oc_chat", "encryptKey": feishuTestKey}},
+		{"PUT", "/api/github-sources/" + source.ID + "/comment-credential", "token", "github_pat_private_test_only", "invalid_credential", map[string]any{"requestId": "comment", "revision": 1, "actorId": 123}},
+	}
+	for _, tc := range cases {
+		requireHTTP(t, teamRequest(t, f, f.adminCookie, tc.method, tc.path, tc.input), http.StatusServiceUnavailable)
+	}
+	directory := t.TempDir()
+	webhooks, err := configuration.OpenWebhookSecrets(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feishu, err := configuration.OpenFeishuCredentials(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	comments, err := configuration.OpenGitHubCredentials(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.api.EnableGitHub(webhooks)
+	f.api.EnableFeishu(feishu)
+	f.api.EnableAutomation(comments)
+	// A missing credential directory makes valid writes fail at the filesystem.
+	if err := os.Remove(directory); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		t.Run(tc.field, func(t *testing.T) {
+			tc.input[tc.field] = "short"
+			response := teamRequest(t, f, f.adminCookie, tc.method, tc.path, tc.input)
+			requireHTTP(t, response, http.StatusBadRequest)
+			var body map[string]string
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body) != 2 || body["code"] != tc.code || body["error"] == "" {
+				t.Fatalf("invalid credential response: %s", response.Body)
+			}
+			tc.input[tc.field] = tc.valid
+			response = teamRequest(t, f, f.adminCookie, tc.method, tc.path, tc.input)
+			requireHTTP(t, response, http.StatusInternalServerError)
+			want := map[string]string{"code": "internal_error", "error": "The operation could not be saved. Please try again."}
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || !maps.Equal(body, want) {
+				t.Fatalf("private credential write response: %s", response.Body)
+			}
+		})
+	}
+}
 
 func TestSettingsAreAdminOnlyWriteOnlyAndAudited(t *testing.T) {
 	f := newTeamFixture(t)

@@ -275,7 +275,7 @@ func TestMemoryRunFreezesOnceAndRejectsCallerReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, attempt := prepareTaskTestAttempt(t, s, run)
+	run, attempt := prepareTestAttempt(t, s, run)
 	if !run.MemoriesFrozen || len(run.Memories) != 1 || run.Memories[0].Revision != 1 {
 		t.Fatal(run.Memories)
 	}
@@ -288,18 +288,11 @@ func TestMemoryRunFreezesOnceAndRejectsCallerReplacement(t *testing.T) {
 	if err != nil || read.Memories[0].Content != m.Content || read.Memories[0].Revision != 1 {
 		t.Fatal(read.Memories, err)
 	}
-	read.Status = "running"
-	read.Memories = nil
+	read.Status = "succeeded"
+	read.Memories = []orchestration.Memory{{ID: "forged"}}
 	read.MemoriesFrozen = false
-	updated, err := s.UpdateRun(ctx, read)
-	if err != nil || !updated.MemoriesFrozen || len(updated.Memories) != 1 {
-		t.Fatal("caller replaced frozen evidence", updated.Memories, err)
-	}
-	updated.Status = "succeeded"
-	updated.Memories = []orchestration.Memory{{ID: "forged"}}
-	updated.MemoriesFrozen = false
-	updated.Intent = &CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Done"}
-	finished, err := s.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, "finish-memory", strings.Repeat("a", 64), updated, "Done", true, true)
+	read.Intent = &CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Done"}
+	finished, err := s.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, "finish-memory", strings.Repeat("a", 64), read, "Done", true, true)
 	if err != nil || !finished.MemoriesFrozen || len(finished.Memories) != 1 || finished.Memories[0].ID != m.ID {
 		t.Fatal("completion replaced frozen evidence", finished.Memories, err)
 	}

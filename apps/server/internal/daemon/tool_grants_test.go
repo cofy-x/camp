@@ -5,12 +5,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
-
-	"github.com/cofy-x/camp/apps/server/internal/execution"
 )
 
 func TestChangingToolGrantsRetainsIdentityAndRequiresStoppedRunner(t *testing.T) {
 	config := Config{DataDir: t.TempDir(), ServerURL: "https://camp.example", RunnerID: "saved-runner", StorageID: "saved-storage", RegistrationID: "saved-registration", Credential: "saved-credential", Executor: "native"}
+	original := config
 	if err := saveConfig(config); err != nil {
 		t.Fatal(err)
 	}
@@ -22,15 +21,12 @@ func TestChangingToolGrantsRetainsIdentityAndRequiresStoppedRunner(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lock, err := execution.AcquireLock(config.DataDir)
+	owner, err := BeginSetup(t.Context(), config, &config, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveToolRoots(config, []string{tool}); err == nil {
-		t.Fatal("running Runner grants changed")
-	}
-	_ = lock.Close()
-	if err := SaveToolRoots(config, []string{tool}); err != nil {
+	defer owner.Close()
+	if err := owner.SaveToolRoots([]string{tool}); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := LoadConfig(config.DataDir)
@@ -38,15 +34,10 @@ func TestChangingToolGrantsRetainsIdentityAndRequiresStoppedRunner(t *testing.T)
 		t.Fatal("tool grants were not saved", saved.ToolRoots, err)
 	}
 	saved.ToolRoots = nil
-	if !reflect.DeepEqual(saved, config) {
+	if !reflect.DeepEqual(saved, original) {
 		t.Fatal("tool grants changed enrollment or private configuration")
 	}
-	stale := config
-	stale.StorageID = "replaced-storage"
-	if err := SaveToolRoots(stale, nil); err == nil {
-		t.Fatal("a stale setup changed a different identity")
-	}
-	if err := SaveToolRoots(config, nil); err != nil {
+	if err := owner.SaveToolRoots(nil); err != nil {
 		t.Fatal(err)
 	}
 	saved, err = LoadConfig(config.DataDir)

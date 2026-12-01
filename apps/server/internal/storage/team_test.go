@@ -94,8 +94,9 @@ func teamUsers(t *testing.T, s *Store) (context.Context, context.Context) {
 func TestTeamDisabledUserCannotAdmitOrClaimWork(t *testing.T) {
 	s, room, _ := roomFixture(t)
 	admin, member := teamUsers(t, s)
+	setTeamTestRunner(t, s, admin)
 	u, _ := UserFromContext(member)
-	sent, e := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "first", Content: "@assistant read"}, roomBudget)
+	sent, e := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "first", Content: "@assistant read"}, roomExecution)
 	if e != nil || len(sent.Runs) != 1 {
 		t.Fatalf("send %v %v", sent, e)
 	}
@@ -103,10 +104,14 @@ func TestTeamDisabledUserCannotAdmitOrClaimWork(t *testing.T) {
 	if _, e = s.UpdateUserAccess(admin, u.ID, nil, &disabled); e != nil {
 		t.Fatal(e)
 	}
-	_, e = s.SendMessage(member, room.ID, SendMessageInput{RequestID: "second", Content: "@assistant read"}, roomBudget)
+	_, e = s.SendMessage(member, room.ID, SendMessageInput{RequestID: "second", Content: "@assistant read"}, roomExecution)
 	requireCode(t, e, "forbidden")
-	_, e = s.ClaimRun(ctx, sent.Runs[0].ID)
-	requireCode(t, e, "agent_unavailable")
+	revoked, e := s.GetRun(ctx, sent.Runs[0].ID)
+	if e != nil || revoked.Status != "cancelled" || revoked.CancellationReason == "" {
+		t.Fatal("disabling the member did not cancel their queued work", revoked, e)
+	}
+	_, _, e = s.ClaimRemoteRun(ctx, revoked.ID, revoked.RunnerID, time.Minute)
+	requireCode(t, e, "run_busy")
 	if _, e = s.SessionUser(ctx, "session-member"); e == nil {
 		t.Fatal("disabled account kept session")
 	}
@@ -114,8 +119,9 @@ func TestTeamDisabledUserCannotAdmitOrClaimWork(t *testing.T) {
 func TestTeamNotificationsAndReadStateArePrivateAndAtomic(t *testing.T) {
 	s, room, _ := roomFixture(t)
 	admin, member := teamUsers(t, s)
+	setTeamTestRunner(t, s, admin)
 	u, _ := UserFromContext(member)
-	sent, e := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: "mention", Content: "@writer Please review."}, roomBudget)
+	sent, e := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: "mention", Content: "@writer Please review."}, roomExecution)
 	if e != nil || len(sent.Runs) != 0 {
 		t.Fatal(e, sent)
 	}
@@ -133,20 +139,20 @@ func TestTeamNotificationsAndReadStateArePrivateAndAtomic(t *testing.T) {
 	if e = s.ReadInboxItem(admin, items[0].ID); e == nil {
 		t.Fatal("another user read private notification")
 	}
-	work, e := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "work", Content: "@assistant inspect"}, roomBudget)
+	work, e := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "work", Content: "@assistant inspect"}, roomExecution)
 	if e != nil {
 		t.Fatal(e)
 	}
-	run, e := s.ClaimRun(ctx, work.Runs[0].ID)
+	run, e := s.claimTestRun(ctx, work.Runs[0].ID)
 	if e != nil {
 		t.Fatal(e)
 	}
 	run.Status = "succeeded"
 	run.ResultCommit = strings.Repeat("b", 40)
-	if _, e = s.FinishRun(ctx, run, "Done", false); e != nil {
+	if _, e = s.finishTestRun(ctx, run, "Done", false); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.FinishRun(ctx, run, "Duplicate", false); e != nil {
+	if _, e = s.finishTestRun(ctx, run, "Duplicate", false); e != nil {
 		t.Fatal(e)
 	}
 	items, e = s.ListInbox(member)
@@ -165,24 +171,14 @@ func TestRevocationWinsAgainstLateSuccessfulPublication(t *testing.T) {
 		t.Run(cause, func(t *testing.T) {
 			s, room, agent := roomFixture(t)
 			admin, member := teamUsers(t, s)
-			sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "late-result", Content: "@assistant Write a guide."}, roomBudget)
+			setTeamTestRunner(t, s, admin)
+			sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "late-result", Content: "@assistant Write a guide."}, roomExecution)
 			if err != nil {
 				t.Fatal(err)
 			}
-			run, err := s.ClaimRun(ctx, sent.Runs[0].ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			conversation, err := s.GetConversation(ctx, run)
-			if err != nil {
-				t.Fatal(err)
-			}
-			run.SessionID = conversation.SessionID
-			run.SessionGeneration = conversation.Generation
-			run, err = s.UpdateRun(ctx, run)
-			if err != nil {
-				t.Fatal(err)
-			}
+			run, attempt := prepareTestAttempt(t, s, sent.Runs[0])
+			run.SessionID = attempt.Preparation.SessionID
+			run.SessionGeneration = attempt.Preparation.Generation
 			switch cause {
 			case "member":
 				user, _ := UserFromContext(member)
@@ -194,9 +190,7 @@ func TestRevocationWinsAgainstLateSuccessfulPublication(t *testing.T) {
 			case "membership":
 				err = s.LeaveRoom(admin, room.ID, agent.ID)
 			case "cancel":
-				cancelled := run
-				cancelled.Status = "cancelling"
-				_, err = s.UpdateRun(ctx, cancelled)
+				_, err = s.CancelRemoteRun(member, run.ID, "The member cancelled the request.")
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -204,7 +198,7 @@ func TestRevocationWinsAgainstLateSuccessfulPublication(t *testing.T) {
 			run.Status = "succeeded"
 			run.ResultCommit = strings.Repeat("b", 40)
 			run.Output = "Existing tool output."
-			finished, err := s.FinishRun(ctx, run, "The model completed its reply.", true)
+			finished, err := s.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, "completion", strings.Repeat("a", 64), run, "The model completed its reply.", true, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -215,7 +209,7 @@ func TestRevocationWinsAgainstLateSuccessfulPublication(t *testing.T) {
 			if err != nil || resource.CurrentCommit != run.BaselineCommit {
 				t.Fatal("shared files changed after revocation", resource, err)
 			}
-			if _, err = s.FinishRun(ctx, run, "Duplicate reply", true); err != nil {
+			if _, err = s.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, "completion", strings.Repeat("a", 64), run, "The model completed its reply.", true, true); err != nil {
 				t.Fatal(err)
 			}
 			assertScalar(t, s, "SELECT count(*) FROM resource_publications", 0)
@@ -230,15 +224,13 @@ func TestReenableAndRejoinDoNotReviveRevokedRequests(t *testing.T) {
 		t.Run(cause, func(t *testing.T) {
 			s, room, agent := roomFixture(t)
 			admin, member := teamUsers(t, s)
-			activeRequest, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "active", Content: "@assistant Start."}, roomBudget)
+			setTeamTestRunner(t, s, admin)
+			activeRequest, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "active", Content: "@assistant Start."}, roomExecution)
 			if err != nil {
 				t.Fatal(err)
 			}
-			active, err := s.ClaimRun(ctx, activeRequest.Runs[0].ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			queued, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "queued", Content: "@assistant Later."}, roomBudget)
+			active, attempt := prepareTestAttempt(t, s, activeRequest.Runs[0])
+			queued, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "queued", Content: "@assistant Later."}, roomExecution)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -268,24 +260,28 @@ func TestReenableAndRejoinDoNotReviveRevokedRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = s.ClaimRun(ctx, queued.Runs[0].ID); err == nil {
+			if _, err = s.claimTestRun(ctx, queued.Runs[0].ID); err == nil {
 				t.Fatal("revoked queue became eligible again")
 			}
-			updated, err := s.UpdateRun(ctx, active)
-			if err != nil || updated.CancellationReason == "" {
+			_, err = s.RecordAttemptEvent(ctx, active.RunnerID, attempt.ID, 1, "status", "running", strings.Repeat("d", 64))
+			if err != nil {
+				t.Fatal(err)
+			}
+			updated, err := s.GetRun(ctx, active.ID)
+			if err != nil || updated.Status != "cancelling" || updated.CancellationReason == "" {
 				t.Fatal("stale lifecycle update cleared revocation", updated, err)
 			}
 			active.Status = "succeeded"
 			active.ResultCommit = strings.Repeat("b", 40)
-			finished, err := s.FinishRun(ctx, active, "Late output.", true)
+			finished, err := s.FinishRemoteRun(ctx, attempt.ID, active.RunnerID, "completion", strings.Repeat("a", 64), active, "Late output.", true, true)
 			if err != nil || finished.Status != "cancelled" || finished.Published {
 				t.Fatal("re-enabled identity published revoked work", finished, err)
 			}
-			next, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "new-request", Content: "@assistant Explicit new request."}, roomBudget)
+			next, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "new-request", Content: "@assistant Explicit new request."}, roomExecution)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = s.ClaimRun(ctx, next.Runs[0].ID); err != nil {
+			if _, _, err = s.ClaimRemoteRun(ctx, next.Runs[0].ID, next.Runs[0].RunnerID, time.Minute); err != nil {
 				t.Fatal("new explicit request was incorrectly revoked", err)
 			}
 		})
@@ -295,7 +291,8 @@ func TestReenableAndRejoinDoNotReviveRevokedRequests(t *testing.T) {
 func TestAgentProfileChangePreservesFrozenQueuedRequest(t *testing.T) {
 	s, room, agent := roomFixture(t)
 	admin, member := teamUsers(t, s)
-	sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "profile", Content: "@assistant Write."}, roomBudget)
+	setTeamTestRunner(t, s, admin)
+	sent, err := s.SendMessage(member, room.ID, SendMessageInput{RequestID: "profile", Content: "@assistant Write."}, roomExecution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +302,7 @@ func TestAgentProfileChangePreservesFrozenQueuedRequest(t *testing.T) {
 	if _, err = s.SaveAgent(admin, agent); err != nil {
 		t.Fatal(err)
 	}
-	claimed, err := s.ClaimRun(ctx, sent.Runs[0].ID)
+	claimed, err := s.claimTestRun(ctx, sent.Runs[0].ID)
 	if err != nil || claimed.CancellationReason != "" || claimed.AgentSnapshot != before {
 		t.Fatal("profile edit changed or revoked frozen work", claimed, err)
 	}

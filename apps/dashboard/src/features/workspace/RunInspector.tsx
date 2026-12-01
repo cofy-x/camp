@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Tabs } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
-import { isActiveRun, statusLabel, workspaceApi } from './api';
+import { isActiveRun, runStatusLabel, workspaceApi } from './api';
 import type { Message, Reference, RunTimeline } from './api';
 import { useRunInspector } from './useRunInspector';
 import { summarizeActivity } from './activity';
@@ -39,6 +39,7 @@ export function RunInspector({
   const root = useRef<HTMLElement>(null);
   const {
     run,
+    terminal,
     stopped,
     tab,
     setTab,
@@ -60,11 +61,16 @@ export function RunInspector({
   const acceptedReply = useRef<{ key: string; messageId?: string } | null>(
     null,
   );
-  const active = !run || isActiveRun(run);
+  const finishedAt = terminal ? run?.finishedAt : undefined;
   const roomId = run?.roomId;
   const threadRootId = run?.threadRootId;
   useEffect(() => {
-    if (active || tab !== 'overview' || !roomId || threadRootId === undefined)
+    if (
+      !terminal ||
+      tab !== 'overview' ||
+      !roomId ||
+      threadRootId === undefined
+    )
       return;
     const key = `${id}:${replyAttempt}`;
     if (acceptedReply.current?.key === key) return;
@@ -97,7 +103,7 @@ export function RunInspector({
         if (!controller.signal.aborted) setReplyLoading(false);
       });
     return () => controller.abort();
-  }, [id, active, tab, roomId, threadRootId, replyAttempt]);
+  }, [id, terminal, tab, roomId, threadRootId, replyAttempt]);
   const detailsFeedback = detailsError ? (
     <p className="app-error" role="alert">
       {detailsError}{' '}
@@ -163,10 +169,8 @@ export function RunInspector({
           <>
             <div className="workspace-run-summary">
               <div className="workspace-run-outcome">
-                <strong>{statusLabel[run.status]}</strong>
-                <span>
-                  {isActiveRun(run) ? 'Results pending' : runFilesLabel(run)}
-                </span>
+                <strong>{runStatusLabel(run.status)}</strong>
+                <span>{terminal ? runFilesLabel(run) : 'Results pending'}</span>
                 <span>Checks: {runChecksLabel(run)}</span>
               </div>
               <div className="app-actions">
@@ -193,9 +197,9 @@ export function RunInspector({
                       ? 'Stopping…'
                       : 'Stop'}
                   </Button>
-                ) : (
+                ) : terminal ? (
                   <Button onClick={() => onAsk(run)}>Ask agent…</Button>
-                )}
+                ) : null}
               </div>
             </div>
             <div className="workspace-run-context">
@@ -207,9 +211,9 @@ export function RunInspector({
                     : 'Server (local execution)')}
               </span>
               <span>
-                {run.finishedAt ? 'Finished' : 'Requested'}{' '}
-                <time dateTime={run.finishedAt || run.createdAt}>
-                  {new Date(run.finishedAt || run.createdAt).toLocaleString()}
+                {finishedAt ? 'Finished' : 'Requested'}{' '}
+                <time dateTime={finishedAt || run.createdAt}>
+                  {new Date(finishedAt || run.createdAt).toLocaleString()}
                 </time>
               </span>
               {run.agentSnapshot.access === 'read' && (
@@ -259,7 +263,7 @@ export function RunInspector({
                   <ResultFiles run={run} onReference={onReference} />
                   {!(run.fileCount ?? run.files?.length) && (
                     <p>
-                      {isActiveRun(run)
+                      {!terminal
                         ? 'Files will appear here after work finishes.'
                         : 'No file changes were collected.'}
                     </p>
@@ -425,7 +429,7 @@ export function RunInspector({
                   )}
                   {!(run.fileCount ?? run.files?.length) && (
                     <p>
-                      {isActiveRun(run)
+                      {!terminal
                         ? 'Changes are collected after the agent finishes.'
                         : 'No file changes were collected.'}
                     </p>

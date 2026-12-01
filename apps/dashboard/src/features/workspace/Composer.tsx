@@ -7,7 +7,8 @@ import {
 } from 'react';
 import { Button, Checkbox, PixelIcon } from '@cofy-x/camp-platinum';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
-import type { Agent, Resource, Room } from './api';
+import type { Resource } from '../library/resource';
+import type { Agent, Room } from './api';
 import { workspaceApi } from './api';
 import {
   acknowledgeDraft,

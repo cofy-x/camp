@@ -19,7 +19,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cofy-x/camp/apps/server/internal/execution"
 	"github.com/cofy-x/camp/apps/server/internal/nativeexecutor"
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
@@ -169,9 +168,9 @@ func httpClient(config Config) (*http.Client, error) {
 	}}, nil
 }
 
-// Join persists registration identity before sending it, so a lost enrollment
+// join persists registration identity before sending it, so a lost enrollment
 // response can recover the same Runner without spending another join token.
-func Join(ctx context.Context, config Config, token string) (Config, error) {
+func join(ctx context.Context, config Config, previous *Config, token string) (Config, error) {
 	if !validRuntimeSource(config.RuntimeSource) {
 		return config, errors.New("Runtime source must be github or server")
 	}
@@ -182,41 +181,23 @@ func Join(ctx context.Context, config Config, token string) (Config, error) {
 		return config, err
 	}
 	var err error
-	config.DataDir, err = filepath.Abs(config.DataDir)
-	if err != nil {
-		return config, err
-	}
-	if err = os.MkdirAll(config.DataDir, 0700); err != nil {
-		return config, err
-	}
-	// Registration and running share the same private storage ownership. Two
-	// simultaneous joins must not replace each other's already-sent credentials.
-	lock, err := execution.AcquireLock(config.DataDir)
-	if err != nil {
-		return config, err
-	}
-	if lock != nil {
-		defer lock.Close()
-	}
-	if previous, loadErr := LoadConfig(config.DataDir); loadErr == nil {
+	if previous != nil {
 		if err = validateSources(previous.Sources); err != nil {
 			return config, err
 		}
 		if previous.ServerURL != config.ServerURL {
 			return config, errors.New("This private directory belongs to another Camp server")
 		}
-		if config.CAFileSet || config.CAFile != "" {
+		if (config.CAFileSet || config.CAFile != "") && previous.CAFile != config.CAFile {
 			previous.CAFile = config.CAFile
-			if err := saveConfig(previous); err != nil {
-				return previous, err
+			if err := saveConfig(*previous); err != nil {
+				return *previous, err
 			}
 		}
 		if previous.RunnerID != "" {
-			return previous, nil
+			return *previous, nil
 		}
-		config = previous
-	} else if !errors.Is(loadErr, os.ErrNotExist) {
-		return config, loadErr
+		config = *previous
 	}
 	if config.Credential == "" {
 		config.Credential = randomID()
@@ -297,101 +278,41 @@ type httpError struct{ Status int }
 
 func (e *httpError) Error() string { return fmt.Sprintf("Camp request failed (HTTP %d)", e.Status) }
 
-// SaveInstallation updates only runtime locations after an explicit setup.
-func SaveInstallation(config Config, bundle, docker string) error {
-	if !validRuntimeSource(config.RuntimeSource) {
-		return errors.New("Runtime source must be github or server")
-	}
-	lock, err := execution.AcquireLock(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if lock != nil {
-		defer lock.Close()
-	}
-	current, err := LoadConfig(config.DataDir)
-	if err != nil {
-		return err
-	}
-	if current.RunnerID != config.RunnerID {
-		return errors.New("Runner identity changed during setup")
-	}
-	current.BundleDir = bundle
-	current.DockerSocket = docker
-	current.DockerBinary = config.DockerBinary
-	current.RuntimeSource = config.RuntimeSource
-	return saveConfig(current)
-}
-
 func validRuntimeSource(value string) bool {
 	return value == "" || value == "github" || value == "server"
 }
 
-// Each explicit change reloads the same registration under the stopped-owner
-// lock, so edits made since setup read its configuration remain intact.
-func updateStoppedConfig(expected Config, operation string, update func(*Config) error) error {
-	lock, err := execution.AcquireLock(expected.DataDir)
-	if err != nil {
-		return err
-	}
-	if lock != nil {
-		defer lock.Close()
-	}
-	current, err := LoadConfig(expected.DataDir)
-	if err != nil {
-		return err
-	}
-	if current.RunnerID != expected.RunnerID || current.StorageID != expected.StorageID || current.RegistrationID != expected.RegistrationID {
-		return fmt.Errorf("Runner identity changed while %s", operation)
-	}
-	if err := update(&current); err != nil {
-		return err
-	}
-	return saveConfig(current)
-}
-
-// SaveWorkspaceBackend is a stopped-Runner installation change. Enrollment,
-// sources, authorization grants, journals and retained captures remain intact.
-func SaveWorkspaceBackend(config Config, backend string) error {
+// Stopped setup applies each explicit local grant to the registration it owns.
+func (r *Registration) SaveWorkspaceBackend(backend string) error {
 	if err := nativeexecutor.ValidateWorkspaceBackend(backend); err != nil {
 		return err
 	}
-	return updateStoppedConfig(config, "selecting the workspace backend", func(current *Config) error {
-		if current.Executor != "native" {
-			return errors.New("Workspace selection requires the native executor")
-		}
-		current.WorkspaceBackend = backend
-		return nil
-	})
+	if r.Config.Executor != "native" {
+		return errors.New("Workspace selection requires the native executor")
+	}
+	next := r.Config
+	next.WorkspaceBackend = backend
+	return r.save(next)
 }
 
-// SaveToolRoots changes explicit local grants while retaining enrollment and
-// journal identity. A running Runner must be stopped before changing authority.
-func SaveToolRoots(config Config, roots []string) error {
-	return updateStoppedConfig(config, "updating tool grants", func(current *Config) error {
-		resolved, err := nativeexecutor.ResolveToolRoots(current.DataDir, roots)
-		if err != nil {
-			return err
-		}
-		current.ToolRoots = resolved
-		return nil
-	})
-}
-
-// SaveSources replaces only an explicitly selected source map while execution
-// is stopped. It preserves enrollment, grants, journals and runtime settings.
-func SaveSources(config Config, sources map[string]string) error {
-	if err := validateSources(sources); err != nil {
+func (r *Registration) SaveToolRoots(roots []string) error {
+	resolved, err := nativeexecutor.ResolveToolRoots(r.Config.DataDir, roots)
+	if err != nil {
 		return err
 	}
-	return updateStoppedConfig(config, "updating source aliases", func(current *Config) error {
-		resolved, err := ResolveSources(current.DataDir, sources)
-		if err != nil {
-			return err
-		}
-		current.Sources = resolved
-		return nil
-	})
+	next := r.Config
+	next.ToolRoots = resolved
+	return r.save(next)
+}
+
+func (r *Registration) SaveSources(sources map[string]string) error {
+	resolved, err := ResolveSources(r.Config.DataDir, sources)
+	if err != nil {
+		return err
+	}
+	next := r.Config
+	next.Sources = resolved
+	return r.save(next)
 }
 
 // ResolveSources validates an explicit replacement before setup writes any

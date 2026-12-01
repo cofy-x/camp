@@ -38,11 +38,8 @@ func TestInstallationReceiptRecordsOnlyItsVerifiedScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := daemon.Config{DataDir: directory, RunnerID: "runner", StorageID: "storage", RegistrationID: "registration", BundleDir: bundle, Executor: "fixture", Slots: 1, Credential: "do-not-display"}
-	raw, _ := json.Marshal(config)
-	if err := os.WriteFile(filepath.Join(directory, "daemon.json"), raw, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := saveRunnerInstallation(config, pin); err != nil {
+	registration := testSetupRegistration(t, config)
+	if err := saveRunnerInstallation(registration, pin); err != nil {
 		t.Fatal(err)
 	}
 	got := readInstalledRunnerStatus(context.Background(), directory)
@@ -62,7 +59,7 @@ func TestInstallationReceiptRecordsOnlyItsVerifiedScope(t *testing.T) {
 		t.Fatal("Changed metadata remained verified", got)
 	}
 	config.StorageID = "foreign"
-	raw, _ = json.Marshal(config)
+	raw, _ := json.Marshal(config)
 	if err := os.WriteFile(filepath.Join(directory, "daemon.json"), raw, 0600); err != nil {
 		t.Fatal(err)
 	}

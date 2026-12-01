@@ -3,12 +3,14 @@ import { writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import type {
   AutomationActivityItem,
-  AutomationPolicy,
   SourceEventPage,
+  SourceEvent,
+} from '../apps/dashboard/src/features/source-events/api';
+import type {
+  AutomationPolicy,
   Delivery,
   Subscription,
   Evaluation,
-  SourceEvent,
 } from '../apps/dashboard/src/features/automation/api';
 import type { Task } from '../apps/dashboard/src/features/collaboration/api';
 import {

@@ -1,4 +1,4 @@
-import { statusLabel, type RunActivityItem } from './api';
+import { runStatusLabel, type RunActivityItem } from './api';
 
 export interface ActivitySummary {
   seq: number;
@@ -33,9 +33,7 @@ export function summarizeActivity(event: RunActivityItem): ActivitySummary {
     label = 'Execution error';
     detail = event.detail;
   } else {
-    label = Object.hasOwn(statusLabel, event.name)
-      ? statusLabel[event.name as keyof typeof statusLabel]
-      : 'Status updated';
+    label = runStatusLabel(event.name, 'Status updated');
   }
   return { seq: event.seq, label, detail };
 }

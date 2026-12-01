@@ -1,4 +1,4 @@
-import { isActiveRun } from './api';
+import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import type { CheckResult, RunTimeline } from './api';
 
 export function isTaskDraftResult(run: RunTimeline): boolean {
@@ -23,7 +23,7 @@ export function checkResultLabel(
   // Restart recovery may retain the last persisted running check.
   if (check.status === 'interrupted') return 'Interrupted';
   if (check.status === 'running')
-    return isActiveRun(run) ? 'Running' : 'Interrupted';
+    return isRunnerResultStatus(run.status) ? 'Interrupted' : 'Running';
   if (
     check.status === 'failed' ||
     (check.exitCode !== null && check.exitCode !== 0)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Runner, SourceImport } from './api';
+import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import {
   importPending,
   mergeImportStatus,
@@ -146,7 +147,12 @@ describe('remote execution facts', () => {
 
 describe('import response ordering', () => {
   it('cannot roll a cancellation or published import back to active after a late poll', () => {
-    for (const status of ['cancelled', 'succeeded', 'failed'] as const) {
+    for (const status of [
+      'cancelled',
+      'succeeded',
+      'failed',
+      'interrupted',
+    ] as const) {
       const final = { ...sourceImport, status };
       expect(
         mergeImportStatus(final, {
@@ -157,6 +163,46 @@ describe('import response ordering', () => {
       expect(importPending(final)).toBe(false);
     }
   });
+  it('recognizes only the four Runner outcomes across Run and capture progress', () => {
+    for (const status of ['succeeded', 'failed', 'cancelled', 'interrupted'])
+      expect(isRunnerResultStatus(status), status).toBe(true);
+    for (const status of [
+      'queued',
+      'preparing',
+      'running',
+      'checking',
+      'capturing',
+      'uploading',
+      'cancelling',
+      'completed',
+      'confirming',
+    ])
+      expect(isRunnerResultStatus(status), status).toBe(false);
+  });
+  it('accepts a confirmed result after an unfamiliar capture status', () => {
+    const unknown = {
+      ...sourceImport,
+      status: 'confirming' as SourceImport['status'],
+    };
+    const finished = { ...sourceImport, status: 'interrupted' as const };
+    expect(importPending(unknown)).toBe(false);
+    expect(mergeImportStatus(unknown, finished)).toBe(finished);
+    expect(mergeImportStatus(finished, unknown)).toBe(finished);
+  });
+  it('retains the latest import across variable precision server timestamps', () => {
+    const earlier = {
+      ...sourceImport,
+      updatedAt: '2026-10-28T10:00:00.1234567Z',
+    };
+    const later = {
+      ...sourceImport,
+      status: 'uploading' as const,
+      updatedAt: '2026-10-28T10:00:00.123456789Z',
+    };
+    expect(mergeImportStatus(earlier, later)).toBe(later);
+    expect(mergeImportStatus(later, earlier)).toBe(later);
+  });
+
   it('keeps newer progress while allowing a different explicitly requested import', () => {
     const upload = {
       ...sourceImport,

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
@@ -111,61 +112,56 @@ func (m *Manager) Wake() {
 	}
 }
 
-func (m *Manager) Availability() (bool, string, configuration.Budget) {
-	_, model := m.models.Snapshot()
-	budget := configuration.Budget{MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: model.TimeoutSeconds}
+func (m *Manager) executionBudget() (orchestration.ExecutionBudget, error) {
+	revision, model := m.models.Snapshot()
+	budget := model.ExecutionBudget(revision)
 	m.mu.Lock()
 	closed := m.closed
 	m.mu.Unlock()
 	if closed {
-		return false, "The server is stopping.", budget
+		return budget, problem("execution_unavailable", "The server is stopping.")
 	}
 	if model.APIKey == "" && !m.config.AllowFixture {
-		return false, "Configure a model connection in Settings.", budget
+		return budget, problem("execution_unavailable", "Configure a model connection in Settings.")
 	}
-	return true, "", budget
+	return budget, nil
+}
+
+func (m *Manager) Availability() (bool, string, configuration.Budget) {
+	budget, err := m.executionBudget()
+	limits := configuration.Budget{MaxTokens: budget.MaxTokens, MaxSteps: budget.MaxSteps, TimeoutSeconds: budget.TimeoutSeconds}
+	if err != nil {
+		return false, err.Error(), limits
+	}
+	return true, "", limits
+}
+
+func (m *Manager) validateReferenceFiles(ctx context.Context, room string, references []storage.ReferenceInput) error {
+	for _, ref := range references {
+		if ref.Kind != "file" {
+			continue
+		}
+		if _, err := m.store.ValidateFileReference(ctx, room, ref); err != nil {
+			return err
+		}
+		if _, err := m.files.ReadFile(ctx, ref.ResourceID, ref.Commit, ref.Path); err != nil {
+			return problem("invalid_reference", "The referenced immutable file is unavailable.")
+		}
+	}
+	return nil
 }
 
 func (m *Manager) Send(ctx context.Context, room string, input storage.SendMessageInput) (storage.SendResult, error) {
 	if result, found, err := m.store.FindSendMessage(ctx, room, input); err != nil || found {
 		return result, err
 	}
-	ids, err := m.store.MessageRecipientIDs(ctx, room, input)
-	if err != nil {
+	if err := m.validateReferenceFiles(ctx, room, input.References); err != nil {
 		return storage.SendResult{}, err
 	}
-	if len(ids) > 0 {
-		if available, reason, _ := m.Availability(); !available {
-			return storage.SendResult{}, problem("execution_unavailable", reason)
-		}
-		for _, agentID := range ids {
-			runner, err := m.store.ResolveAgentRunner(ctx, room, agentID)
-			if err != nil {
-				return storage.SendResult{}, err
-			}
-			var capabilities runnerprotocol.Capabilities
-			_ = json.Unmarshal(runner.Capabilities, &capabilities)
-			if runner.Runtime == "fixture" && !m.config.AllowFixture {
-				return storage.SendResult{}, problem("runner_unavailable", "Test executors are disabled on this server.")
-			}
-			if capabilities.Executor != "" && !capabilities.Ready {
-				return storage.SendResult{}, problem("runner_unavailable", capabilities.Reason)
-			}
-		}
-	}
-	for _, ref := range input.References {
-		if ref.Kind != "file" {
-			continue
-		}
-		if _, err := m.store.ValidateFileReference(ctx, room, ref); err != nil {
-			return storage.SendResult{}, err
-		}
-		if _, err := m.files.ReadFile(ctx, ref.ResourceID, ref.Commit, ref.Path); err != nil {
-			return storage.SendResult{}, problem("invalid_reference", "The referenced immutable file is unavailable.")
-		}
-	}
-	revision, model := m.models.Snapshot()
-	result, err := m.store.SendMessage(ctx, room, input, storage.Budget{Model: model.Model, RuntimeKey: revision, MaxTokens: model.MaxTokens, MaxSteps: model.MaxSteps, TimeoutSeconds: model.TimeoutSeconds, RequireRunner: true})
+	budget, budgetErr := m.executionBudget()
+	result, err := m.store.SendMessage(ctx, room, input, storage.RoomExecution{
+		Budget: budget, Unavailable: budgetErr, AllowFixture: m.config.AllowFixture,
+	})
 	if err == nil {
 		m.Wake()
 	}

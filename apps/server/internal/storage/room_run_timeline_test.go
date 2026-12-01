@@ -12,7 +12,7 @@ import (
 )
 
 func TestRoomRunTimelineProjectsBoundedMetadataAndPagesCompleteHistory(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	ids := []string{}
 	for index := 0; index < 23; index++ {
 		sent := sendRoom(t, s, room, fmt.Sprintf("timeline-%d", index))
@@ -98,6 +98,7 @@ func TestRoomRunTimelineProjectsBoundedMetadataAndPagesCompleteHistory(t *testin
 func TestRunSummaryKeepsHeavyOriginalsLazyAndEventsUseOnlyIdentity(t *testing.T) {
 	var reads []string
 	s := observedReadStore(t, func(query string) { reads = append(reads, query) })
+	setTeamTestRunner(t, s, ctx)
 	room, err := s.SeedRoom(ctx, Resource{ID: "summary-files", Name: "Files", CurrentCommit: strings.Repeat("a", 40)})
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +142,7 @@ func TestRunSummaryKeepsHeavyOriginalsLazyAndEventsUseOnlyIdentity(t *testing.T)
 	requireCode(t, err, "not_found")
 }
 func TestRoomRunTimelineBoundsQueueReasonsWithoutSkippingRows(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	sendRoom(t, s, room, "first-queued")
 	sendRoom(t, s, room, "second-queued")
 	page, err := s.RoomRunTimeline(ctx, room.ID, "", 2)
@@ -167,7 +168,7 @@ func TestRoomRunTimelineBoundsQueueReasonsWithoutSkippingRows(t *testing.T) {
 }
 
 func TestRoomRunTimelineMalformedChecksAndOversizedPreviewStaySafe(t *testing.T) {
-	s, room, _ := roomFixture(t)
+	s, room, _ := routedRoomFixture(t)
 	sent := sendRoom(t, s, room, "malformed-metadata")
 	run, err := s.GetRun(ctx, sent.Runs[0].ID)
 	if err != nil {
@@ -200,6 +201,7 @@ func TestRoomRunTimelineMalformedChecksAndOversizedPreviewStaySafe(t *testing.T)
 func TestRunSummaryReadsSeekByRoomOrID(t *testing.T) {
 	var queries []string
 	s := observedReadStore(t, func(query string) { queries = append(queries, query) })
+	setTeamTestRunner(t, s, ctx)
 	room, err := s.SeedRoom(ctx, Resource{ID: "plan-files", Name: "Files", CurrentCommit: strings.Repeat("a", 40)})
 	if err != nil {
 		t.Fatal(err)

@@ -16,15 +16,11 @@ import (
 // PreparedInput contains private immutable files and a frozen execution spec.
 // The builder cannot activate capabilities, dispatch work or publish a result.
 type PreparedInput struct {
-	spec           *p.ExecutionSpec
-	inputPath      string
-	conversation   storage.Conversation
-	command        json.RawMessage
-	modelTokenHash string
-}
-
-func (m *Manager) operationDir(id string) string {
-	return filepath.Join(m.config.DataDir, "remote", id)
+	spec             *p.ExecutionSpec
+	inputReceiptPath string
+	conversation     storage.Conversation
+	command          json.RawMessage
+	modelTokenHash   string
 }
 
 func (m *Manager) buildInput(ctx context.Context, run storage.Run, a storage.Attempt) (PreparedInput, error) {
@@ -102,14 +98,19 @@ func (m *Manager) buildInput(ctx context.Context, run storage.Run, a storage.Att
 			taskSpec.Participants = append(taskSpec.Participants, p.Participant{ID: participant.Agent.ID, Name: participant.Agent.Name, Access: participant.Agent.Access})
 		}
 	}
-	project, err := writeArtifact(filepath.Join(dir, "project.tar"), func(w io.Writer) error { return m.files.ExportArchive(ctx, run.ResourceID, run.BaselineCommit, w) })
+	projectPath := filepath.Join(dir, "project.tar")
+	receiptPath, err := m.archiveReceiptPath(a.ID, "project.tar", a.InputDigest, a.InputPath)
+	if err != nil {
+		return PreparedInput{}, problem("request_conflict", "The saved project input does not match this Attempt.")
+	}
+	project, err := writeArtifact(projectPath, a.InputDigest, func(w io.Writer) error { return m.files.ExportArchive(ctx, run.ResourceID, run.BaselineCommit, w) })
 	if err != nil {
 		return PreparedInput{}, err
 	}
 	project.URL = "/api/daemon/operations/" + a.ID + "/input?part=project"
 	var references *p.Artifact
 	if refs != "" {
-		v, e := writeArtifact(filepath.Join(dir, "references.tar"), func(w io.Writer) error { return resources.WriteArchive(ctx, refs, w) })
+		v, e := writeArtifact(filepath.Join(dir, "references.tar"), "", func(w io.Writer) error { return resources.WriteArchive(ctx, refs, w) })
 		if e != nil {
 			return PreparedInput{}, e
 		}
@@ -124,7 +125,7 @@ func (m *Manager) buildInput(ctx context.Context, run storage.Run, a storage.Att
 	if capabilities.RuntimeFenceVersion == 1 {
 		spec.RunnerFingerprint = capabilities.Fingerprint
 	}
-	return PreparedInput{spec: spec, inputPath: filepath.Join(dir, "project.tar"), conversation: conv}, nil
+	return PreparedInput{spec: spec, inputReceiptPath: receiptPath, conversation: conv}, nil
 }
 
 func (m *Manager) activateInput(ctx context.Context, a storage.Attempt, in *PreparedInput) (storage.Attempt, error) {
@@ -141,7 +142,7 @@ func (m *Manager) activateInput(ctx context.Context, a storage.Attempt, in *Prep
 		in.command = data
 		in.modelTokenHash = digest([]byte(spec.ModelToken))
 	}
-	return m.store.ActivateAttempt(ctx, a.ID, storage.PreparedAttempt{Conversation: in.conversation, InputDigest: in.spec.Project.SHA256, InputPath: in.inputPath, Command: in.command, ModelTokenHash: in.modelTokenHash})
+	return m.store.ActivateAttempt(ctx, a.ID, storage.PreparedAttempt{Conversation: in.conversation, InputDigest: in.spec.Project.SHA256, InputPath: in.inputReceiptPath, Command: in.command, ModelTokenHash: in.modelTokenHash})
 }
 
 // prepare is the synchronous source-probe/focused-fixture adapter. Production
@@ -164,35 +165,4 @@ func (m *Manager) prepare(ctx context.Context, run storage.Run, a storage.Attemp
 	}
 	_, err = m.activateInput(ctx, current, &input)
 	return err
-}
-
-func writeArtifact(path string, write func(io.Writer) error) (p.Artifact, error) {
-	f, err := os.CreateTemp(filepath.Dir(path), ".artifact-")
-	if err != nil {
-		return p.Artifact{}, err
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if err = write(f); err != nil {
-		return p.Artifact{}, err
-	}
-	if err = f.Sync(); err != nil {
-		return p.Artifact{}, err
-	}
-	if err = f.Close(); err != nil {
-		return p.Artifact{}, err
-	}
-	if err = os.Rename(f.Name(), path); err != nil {
-		return p.Artifact{}, err
-	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return p.Artifact{}, err
-	}
-	err = dir.Sync()
-	dir.Close()
-	if err != nil {
-		return p.Artifact{}, err
-	}
-	return artifactManifest(path)
 }

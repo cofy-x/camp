@@ -25,7 +25,7 @@ func TestBootstrapReturnsCurrentNotificationFrontierWithoutReplayingHistory(t *t
 		t.Fatal("bootstrap did not return the current notification frontier", boot)
 	}
 	actor := storage.WithUser(context.Background(), f.member)
-	if _, err = f.store.SendMessage(actor, f.room.ID, storage.SendMessageInput{RequestID: "after-frontier", Content: "New after bootstrap", PostOnly: true}, storage.Budget{MaxTokens: 100, MaxSteps: 1, TimeoutSeconds: 10}); err != nil {
+	if _, err = f.store.SendMessage(actor, f.room.ID, storage.SendMessageInput{RequestID: "after-frontier", Content: "New after bootstrap", PostOnly: true}, storage.RoomExecution{}); err != nil {
 		t.Fatal(err)
 	}
 	later, err := f.store.ListWorkspaceEvents(actor, boot.WorkspaceEventCursor)
@@ -53,11 +53,11 @@ func TestAgentRoomMembershipReadRequiresCurrentTeamSession(t *testing.T) {
 
 func TestMessagePageReturnsItsReadFrontierAndRetainsThreadFiltering(t *testing.T) {
 	h, store, room := roomAPI(t)
-	root, err := store.SendMessage(context.Background(), room.ID, storage.SendMessageInput{RequestID: "root", Content: "Root", PostOnly: true}, storage.Budget{MaxTokens: 100, MaxSteps: 1, TimeoutSeconds: 10})
+	root, err := store.SendMessage(context.Background(), room.ID, storage.SendMessageInput{RequestID: "root", Content: "Root", PostOnly: true}, storage.RoomExecution{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply, err := store.SendMessage(context.Background(), room.ID, storage.SendMessageInput{RequestID: "reply", ThreadRootID: root.Message.ID, Content: "Reply", PostOnly: true}, storage.Budget{MaxTokens: 100, MaxSteps: 1, TimeoutSeconds: 10})
+	reply, err := store.SendMessage(context.Background(), room.ID, storage.SendMessageInput{RequestID: "reply", ThreadRootID: root.Message.ID, Content: "Reply", PostOnly: true}, storage.RoomExecution{})
 	if err != nil {
 		t.Fatal(err)
 	}

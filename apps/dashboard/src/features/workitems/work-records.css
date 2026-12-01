@@ -26,15 +26,6 @@
   padding-block: 10px;
 }
 
-.work-record-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 12px;
-  min-inline-size: 0;
-}
-
 .work-record-heading h4 {
   margin: 0;
   font: 600 12px/1.5 var(--p9-font);
@@ -44,61 +35,8 @@
   font: inherit;
 }
 
-.work-record-meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0 4px;
-  color: var(--p9-text-muted, #555);
-  font: 400 0.75rem/1.5 var(--p9-body-font);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.work-record-text {
-  max-inline-size: 66ch;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .work-record > .p9-text-action {
   justify-self: start;
-}
-
-.work-record-source > summary {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  inline-size: 100%;
-  padding-block: 9px;
-  list-style: none;
-}
-
-.work-record-source > summary::-webkit-details-marker {
-  display: none;
-}
-
-.work-record-source > summary::before {
-  content: '';
-  flex: none;
-  border-block: 4px solid transparent;
-  border-inline-start: 6px solid currentColor;
-}
-
-.work-record-source[open] > summary::before {
-  transform: rotate(90deg);
-}
-
-.work-record-source > summary > .work-record-heading {
-  flex: 1;
-}
-
-.work-record-source > summary:hover {
-  text-decoration: none;
-  background: var(--p9-light);
-}
-
-.work-record-source > .app-reading-content {
-  margin: 0 0 10px 12px;
 }
 
 .work-record-supplement {

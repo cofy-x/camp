@@ -114,7 +114,7 @@ func TestFirstRunnerSuccessNeverInfersHistoricalExecutorFromCurrentRunner(t *tes
 
 func TestFirstRunnerSuccessIncludesDurableCollaborationCheckpoint(t *testing.T) {
 	s, admin, _, room, writer, reviewer := taskFixture(t)
-	runner, err := s.ResolveAgentRunner(admin, room.ID, writer.ID)
+	runner, err := s.testAgentRoute(admin, room.ID, writer.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

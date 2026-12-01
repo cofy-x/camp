@@ -1,17 +1,28 @@
 // Explicit paid acceptance. Each ledger permits at most two task submissions;
 // even an uncertain response consumes its reservation. There is no resume/retry.
 import { createHash, randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { mkdir, open, rename } from 'node:fs/promises';
+import { mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import {
+  client,
+  identifier,
+  isTerminalRun,
+  normalizeOrigin,
+  privateJSON,
+  readAccess,
+  requestCeilings,
+  requireValue,
+  runSummary,
+  syncDirectory,
+  validatePreflight,
+  VerificationError,
+} from './verification-client.mjs';
 
 const usage =
   'Usage: node scripts/verify-remote-real.mjs --allow-two-real-runs ORIGIN ACCESS_JSON RUNNER_ID [REPORT_DIR]';
-const ceilings = { maxTokens: 4096, maxSteps: 8, timeoutSeconds: 180 };
-const terminal = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
 const filePath = 'delivery.md';
 const profile = {
   kind: 'command',
@@ -27,204 +38,12 @@ const profile = {
   ],
 };
 
-class VerificationError extends Error {}
-
-function requireValue(condition, message) {
-  if (!condition) throw new VerificationError(message);
-}
-
-function identifier(value) {
-  requireValue(
-    typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value),
-    'Expected an opaque API identifier.',
-  );
-  return value;
-}
-
-export function normalizeOrigin(value) {
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new VerificationError('Provide a valid Camp origin.');
-  }
-  requireValue(
-    url.username === '' &&
-      url.password === '' &&
-      url.search === '' &&
-      url.hash === '' &&
-      url.pathname === '/' &&
-      (url.protocol === 'https:' ||
-        (url.protocol === 'http:' &&
-          ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))),
-    'Use an HTTPS origin, or loopback HTTP, without credentials or a path.',
-  );
-  return url.origin;
-}
-
-export function validatePreflight(
-  settings,
-  runner,
-  expectedRevision,
-  allowedCeilings = ceilings,
-) {
-  requireValue(
-    settings?.apiKeyConfigured === true,
-    'Configure the provider on Server first.',
-  );
-  const budget = {};
-  for (const [key, limit] of Object.entries(allowedCeilings)) {
-    requireValue(
-      Number.isSafeInteger(settings[key]) &&
-        settings[key] >= 1 &&
-        settings[key] <= limit,
-      `The actual ${key} setting must be between 1 and ${limit}.`,
-    );
-    budget[key] = settings[key];
-  }
-  identifier(settings.revision);
-  requireValue(
-    expectedRevision === undefined || settings.revision === expectedRevision,
-    'Model configuration changed during verification; no further task will be sent.',
-  );
-  requireValue(
-    runner?.enabled === true &&
-      runner.revoked === false &&
-      runner.online === true &&
-      runner.capabilities?.executor === 'native' &&
-      runner.capabilities.ready === true &&
-      Number.isSafeInteger(runner.slots) &&
-      runner.slots > 0,
-    'The selected Runner must be enabled, online and ready with the native executor.',
-  );
-  return budget;
-}
-
 function contents(revision) {
   return `# Camp Remote Acceptance\nRevision: ${revision}\nAcceptance: remote DSH and LayerFS\n`;
 }
 
 function digest(value) {
   return createHash('sha256').update(value).digest('hex');
-}
-
-export async function syncDirectory(directory) {
-  // Windows does not support opening directories for fsync through this API.
-  if (process.platform === 'win32') return;
-  const handle = await open(directory, 'r');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
-
-export async function privateJSON(filename, value, flags = 'wx') {
-  const handle = await open(filename, flags, 0o600);
-  try {
-    await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`, 'utf8');
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
-
-export async function readAccess(filename, origin) {
-  const handle = await open(
-    filename,
-    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
-  );
-  try {
-    const stat = await handle.stat();
-    requireValue(
-      stat.isFile() && stat.size <= 65536,
-      'Access JSON must be a small regular private file.',
-    );
-    requireValue(
-      process.platform === 'win32' ||
-        ((stat.mode & 0o077) === 0 && stat.uid === process.getuid()),
-      'Access JSON must be owned by this user and inaccessible to group/other users (chmod 600).',
-    );
-    let value;
-    try {
-      value = JSON.parse(await handle.readFile('utf8'));
-    } catch {
-      throw new VerificationError('Access JSON is not valid JSON.');
-    }
-    requireValue(
-      normalizeOrigin(value.origin) === origin,
-      'Access JSON belongs to a different origin.',
-    );
-    requireValue(
-      typeof value.admin?.username === 'string' &&
-        value.admin.username.length > 0 &&
-        typeof value.admin?.password === 'string' &&
-        value.admin.password.length > 0,
-      'Access JSON must contain admin.username and admin.password.',
-    );
-    return { username: value.admin.username, password: value.admin.password };
-  } finally {
-    await handle.close();
-  }
-}
-
-export function client(origin) {
-  let cookie = '';
-  return async (route, method = 'GET', body, text = false) => {
-    let response;
-    try {
-      response = await fetch(new URL(route, origin), {
-        method,
-        redirect: 'error',
-        headers: {
-          Origin: origin,
-          ...(cookie ? { Cookie: cookie } : {}),
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(30000),
-      });
-    } catch {
-      throw new VerificationError(
-        `${method} request failed; no request was retried. Inspect the ledger and Camp before any further paid work.`,
-      );
-    }
-    for (const value of response.headers.getSetCookie()) {
-      if (value.startsWith('camp_session=')) cookie = value.split(';')[0];
-    }
-    // Do not print provider messages, response bodies, credentials or cookies.
-    requireValue(
-      response.ok,
-      `${method} request returned HTTP ${response.status}; no request was retried.`,
-    );
-    try {
-      return text ? await response.text() : await response.json();
-    } catch {
-      throw new VerificationError(
-        `${method} response could not be read; inspect the ledger and Camp.`,
-      );
-    }
-  };
-}
-
-export function runSummary(run) {
-  return {
-    id: identifier(run.id),
-    runnerId: identifier(run.runnerId),
-    attemptId: run.attemptId ? identifier(run.attemptId) : '',
-    status: terminal.has(run.status) ? run.status : 'pending',
-    published: run.published === true,
-    sessionId: run.sessionId ? identifier(run.sessionId) : '',
-    sessionMode: ['new', 'resume', 'rebuild'].includes(run.sessionMode)
-      ? run.sessionMode
-      : '',
-    sessionGeneration: run.sessionGeneration,
-    baselineCommit: run.baselineCommit,
-    resultCommit: run.resultCommit,
-    maxTokens: run.maxTokens,
-    maxSteps: run.maxSteps,
-    timeoutSeconds: run.timeoutSeconds,
-  };
 }
 
 export async function main(args = process.argv.slice(2)) {
@@ -258,7 +77,7 @@ export async function main(args = process.argv.slice(2)) {
     origin,
     runnerId,
     allowedRuns: 2,
-    ceilings,
+    ceilings: requestCeilings,
     state: 'preflight',
     requests: [],
   };
@@ -425,11 +244,11 @@ export async function main(args = process.argv.slice(2)) {
       // cancel or resubmit an uncertain Run. Its ID remains in the ledger.
       const deadline =
         Date.now() + (configuration.budget.timeoutSeconds + 360) * 1000;
-      while (!terminal.has(run.status) && Date.now() < deadline) {
+      while (!isTerminalRun(run.status) && Date.now() < deadline) {
         await pause(1000);
         ({ run } = await api(`/api/runs/${id}`));
       }
-      request.state = terminal.has(run.status)
+      request.state = isTerminalRun(run.status)
         ? 'terminal'
         : 'observation-timeout';
       request.run = runSummary(run);

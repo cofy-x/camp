@@ -152,7 +152,7 @@ func (a *API) workItemRoutes(mux *http.ServeMux) {
 			if a.remote != nil {
 				item, err = a.remote.OperateWorkItem(r.Context(), r.PathValue("id"), in)
 			} else {
-				item, err = a.store.OperateWorkItem(r.Context(), r.PathValue("id"), in, storage.Budget{})
+				item, err = a.store.OperateWorkItem(r.Context(), r.PathValue("id"), in, orchestration.ExecutionBudget{})
 			}
 			a.respond(w, r, map[string]any{"item": item}, err)
 		}

@@ -1,3 +1,4 @@
+import type { SourceEvent, AssessmentOutcome } from '../source-events/api';
 import { request } from '../../shared/api/http';
 import type { WorkBudget, WorkItemSummary } from '../workitems/api';
 import type { Memory } from '../memory/api';
@@ -43,62 +44,14 @@ export type PolicyValues = Pick<
   | 'allowComments'
 >;
 
-export interface SourceEvent {
-  seq: number;
-  id: string;
-  roomId: string;
-  sourceId: string;
-  threadKey: string;
-  kind: string;
-  actorId: string;
-  actorLogin: string;
-  actorKind: string;
-  messageId?: string;
-  externalEventId?: string;
-  repository?: string;
-  repositoryId?: number;
-  number?: number;
-  content: string;
-  occurredAt: string;
-  status: string;
-  reason?: string;
-  evaluationId?: string;
-  taskId?: string;
-  workItemId?: string;
-  feishu?: {
-    eventId: string;
-    appId: string;
-    tenantKey: string;
-    chatId: string;
-    messageId: string;
-    threadId: string;
-    actorOpenId: string;
-  };
-  policyRevision?: number;
-  preview?: string;
-  assessmentOutcome?: AssessmentOutcome;
-  assessmentReason?: string;
-}
+export type ContextKind = 'work-items' | 'memories';
 
-export type AssessmentOutcome =
-  | 'accept'
-  | 'execute'
-  | 'wait'
-  | 'request_judgment'
-  | 'complete'
-  | 'ignore'
-  | 'unavailable';
-
-export interface SourceEventPage {
-  items: AutomationActivityItem[];
-  through: number;
-  nextAfter: number | null;
-  nextBefore?: number | null;
+export interface EvaluationContextPage<K extends ContextKind> {
+  items: (K extends 'work-items' ? WorkItemSummary : Memory)[];
+  nextAfter: number;
   hasMore: boolean;
-}
-
-export interface AutomationActivityItem extends SourceEvent {
-  relatedWorkItemId?: string;
+  total: number;
+  contextLimited?: boolean;
 }
 
 export interface Evaluation {
@@ -177,8 +130,12 @@ export interface AutomationReceipt {
 
 const id = encodeURIComponent;
 
-export function sourceEventPath(eventId: string) {
-  return `/automation-events/${id(eventId)}`;
+export function evaluationContextPath(
+  evaluationId: string,
+  kind: ContextKind,
+  after: number,
+) {
+  return `/automation-evaluations/${id(evaluationId)}/context/${kind}?after=${after}&limit=10`;
 }
 
 export interface RoomPolicies {
@@ -199,22 +156,6 @@ export const automationApi = {
       `${roomPoliciesPath(room)}/${id(source)}`,
       { method: 'PUT', json: value },
     ),
-  activity: (
-    room: string,
-    options: { before?: number; through?: number; sourceId?: string },
-    signal?: AbortSignal,
-  ) => {
-    const query = new URLSearchParams({ direction: 'desc', limit: '20' });
-    if (options.before !== undefined)
-      query.set('before', String(options.before));
-    if (options.through !== undefined)
-      query.set('through', String(options.through));
-    if (options.sourceId) query.set('sourceId', options.sourceId);
-    return request<SourceEventPage>(
-      `/rooms/${id(room)}/automation-events?${query}`,
-      { signal },
-    );
-  },
   receipt: (requestId: string) =>
     request<AutomationReceipt>(`/automation-requests/${id(requestId)}`),
   cancelReceipt: (requestId: string) =>
@@ -222,22 +163,6 @@ export const automationApi = {
       method: 'POST',
       json: {},
     }),
-  evaluationContext: <K extends 'work-items' | 'memories'>(
-    evaluationId: string,
-    kind: K,
-    after = 0,
-    signal?: AbortSignal,
-  ) =>
-    request<{
-      items: (K extends 'work-items' ? WorkItemSummary : Memory)[];
-      nextAfter: number;
-      hasMore: boolean;
-      total: number;
-      contextLimited?: boolean;
-    }>(
-      `/automation-evaluations/${id(evaluationId)}/context/${kind}?after=${after}&limit=10`,
-      { signal },
-    ),
   saveSubscription: (
     task: string,
     value: Pick<

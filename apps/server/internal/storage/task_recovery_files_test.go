@@ -16,7 +16,7 @@ func failedCapturedTaskRound(t *testing.T, s *Store, actor context.Context, task
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, attempt := prepareTaskTestAttempt(t, s, run)
+	run, attempt := prepareTestAttempt(t, s, run)
 	if err = s.BeginAttemptModel(actor, attempt.ID, run.RunnerID); err != nil {
 		t.Fatal(err)
 	}

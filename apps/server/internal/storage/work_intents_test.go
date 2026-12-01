@@ -67,14 +67,14 @@ func TestWorkIntentAtomicMessageStartAndFollowUsesFiniteDefaults(t *testing.T) {
 	if len(current.Evidence) != len(w.Evidence) {
 		t.Fatal("follow consumed unrelated Room discussion", current)
 	}
-	if _, e = s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: message.ID, Content: "A reply to the followed result"}, roomBudget); e != nil {
+	if _, e = s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: message.ID, Content: "A reply to the followed result"}, roomExecution); e != nil {
 		t.Fatal(e)
 	}
 	current, _ = s.GetWorkItem(actor, w.ID)
 	if len(current.Evidence) != len(w.Evidence)+1 {
 		t.Fatal("follow did not associate its replies", current)
 	}
-	replay, e := s.CreateWorkItemWithBudget(actor, room.ID, input, Budget{})
+	replay, e := s.CreateWorkItemWithBudget(actor, room.ID, input, orchestration.ExecutionBudget{})
 	if e != nil || replay.ID != w.ID || replay.ActiveTaskID != w.ActiveTaskID {
 		t.Fatal("lost response admitted a second execution", replay, e)
 	}
@@ -131,7 +131,7 @@ func TestWorkIntentMissingCriteriaRequiresHumanCompletion(t *testing.T) {
 	if w.Status != "waiting_for_person" || w.QuestionKind != orchestration.WorkQuestionCompletion {
 		t.Fatal(w)
 	}
-	w, e := s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "human-complete", Revision: w.Revision, Kind: "complete"}, Budget{})
+	w, e := s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "human-complete", Revision: w.Revision, Kind: "complete"}, orchestration.ExecutionBudget{})
 	if e != nil || w.Status != "completed" {
 		t.Fatal(w, e)
 	}
@@ -169,10 +169,10 @@ func TestWorkIntentAnswerTargetsExactActiveQuestionWithoutGrantExpansion(t *test
 		t.Fatal("matter did not expose actual Task question", w)
 	}
 	input := orchestration.WorkItemOperation{RequestID: "answer-active", Revision: w.Revision, Kind: "answer", TaskID: task.ID, TaskRevision: task.Revision - 1, QuestionID: task.Question.ID, Content: "The engineering team"}
-	_, e = s.OperateWorkItem(actor, w.ID, input, Budget{})
+	_, e = s.OperateWorkItem(actor, w.ID, input, orchestration.ExecutionBudget{})
 	requireCode(t, e, "revision_conflict")
 	input.TaskRevision = task.Revision
-	answered, e := s.OperateWorkItem(actor, w.ID, input, Budget{})
+	answered, e := s.OperateWorkItem(actor, w.ID, input, orchestration.ExecutionBudget{})
 	if e != nil || answered.Execution == nil || answered.Execution.Status != "queued" {
 		t.Fatal(answered, e)
 	}
@@ -180,7 +180,7 @@ func TestWorkIntentAnswerTargetsExactActiveQuestionWithoutGrantExpansion(t *test
 	if e != nil || current.Question.Answer != input.Content || current.MaxTurns != task.MaxTurns || current.MaxModelRequests != task.MaxModelRequests || answered.Usage.Tasks != 1 || answered.Usage.ReservedModelRequests != task.MaxModelRequests {
 		t.Fatal("answer expanded or lost finite authorization", current, answered, e)
 	}
-	replay, e := s.OperateWorkItem(actor, w.ID, input, Budget{})
+	replay, e := s.OperateWorkItem(actor, w.ID, input, orchestration.ExecutionBudget{})
 	if e != nil || replay.Revision != answered.Revision {
 		t.Fatal("answer replay changed original outcome", replay, e)
 	}
@@ -207,14 +207,14 @@ func TestWorkIntentOneStepStopPersistsUntilActiveCleanupAndNeverReopens(t *testi
 			var attempt Attempt
 			if running {
 				enableTaskInputs(t, s, run.RunnerID)
-				run, attempt = prepareTaskTestAttempt(t, s, run)
+				run, attempt = prepareTestAttempt(t, s, run)
 			}
 			w, e = s.GetWorkItem(actor, w.ID)
 			if e != nil {
 				t.Fatal(e)
 			}
 			stop := orchestration.WorkItemOperation{RequestID: "stop-once", Revision: w.Revision, Kind: "stop"}
-			stopped, e := s.OperateWorkItem(actor, w.ID, stop, Budget{})
+			stopped, e := s.OperateWorkItem(actor, w.ID, stop, orchestration.ExecutionBudget{})
 			if e != nil || !stopped.StopRequested {
 				t.Fatal(stopped, e)
 			}
@@ -234,7 +234,7 @@ func TestWorkIntentOneStepStopPersistsUntilActiveCleanupAndNeverReopens(t *testi
 			if e != nil || current.Status != "cancelled" || current.ActiveTaskID != "" {
 				t.Fatal("cleanup did not finish stop", current, e)
 			}
-			replay, e := s.OperateWorkItem(actor, w.ID, stop, Budget{})
+			replay, e := s.OperateWorkItem(actor, w.ID, stop, orchestration.ExecutionBudget{})
 			if e != nil || replay.Revision != stopped.Revision || replay.Status != stopped.Status {
 				t.Fatal("stop replay lost its original receipt", replay, e)
 			}
@@ -250,20 +250,20 @@ func TestWorkIntentLaterDelegationAndAnswerContinueAreExplicit(t *testing.T) {
 	policy := testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	w := createIntentWork(t, s, actor, room, writer, false)
 	in := orchestration.WorkItemOperation{RequestID: "delegate", Revision: w.Revision, Kind: "delegate", PolicyID: policy.ID, PolicyRevision: policy.Revision + 1}
-	_, e := s.OperateWorkItem(actor, w.ID, in, Budget{})
+	_, e := s.OperateWorkItem(actor, w.ID, in, orchestration.ExecutionBudget{})
 	requireCode(t, e, "revision_conflict")
 	in.PolicyRevision = policy.Revision
-	w, e = s.OperateWorkItem(actor, w.ID, in, Budget{})
+	w, e = s.OperateWorkItem(actor, w.ID, in, orchestration.ExecutionBudget{})
 	if e != nil || w.PolicyID != policy.ID || w.DelegationPolicyRevision != policy.Revision {
 		t.Fatal(w, e)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 0)
 	assertScalar(t, s, "SELECT count(*) FROM automation_evaluations", 0)
-	w, e = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "pause-delegation", Revision: w.Revision, Kind: "delegate", PolicyID: ""}, Budget{})
+	w, e = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "pause-delegation", Revision: w.Revision, Kind: "delegate", PolicyID: ""}, orchestration.ExecutionBudget{})
 	if e != nil || w.PolicyID != "" {
 		t.Fatal("later delegation was only written to JSON, not authority columns", w, e)
 	}
-	w, e = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "question", Revision: w.Revision, Kind: "request_judgment", Question: "Should I continue?"}, Budget{})
+	w, e = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "question", Revision: w.Revision, Kind: "request_judgment", Question: "Should I continue?"}, orchestration.ExecutionBudget{})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -314,7 +314,7 @@ func TestWorkIntentOwnerCanStopChildStartedByAdministrator(t *testing.T) {
 	if e != nil || task.RequestedByUserID != actorID(admin) {
 		t.Fatal(task, e)
 	}
-	stopped, e := s.OperateWorkItem(owner, w.ID, orchestration.WorkItemOperation{RequestID: "owner-stop", Revision: w.Revision, Kind: "stop"}, Budget{})
+	stopped, e := s.OperateWorkItem(owner, w.ID, orchestration.WorkItemOperation{RequestID: "owner-stop", Revision: w.Revision, Kind: "stop"}, orchestration.ExecutionBudget{})
 	if e != nil || stopped.Status != "cancelled" {
 		t.Fatal("parent owner could not revoke their own matter", stopped, e)
 	}
@@ -348,7 +348,7 @@ func TestWorkIntentStopRetiresPendingEffectsWithoutLosingUnknownReceipts(t *test
 	if e != nil {
 		t.Fatal(e)
 	}
-	stopped, e := s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "stop-effects", Revision: w.Revision, Kind: "stop"}, Budget{})
+	stopped, e := s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "stop-effects", Revision: w.Revision, Kind: "stop"}, orchestration.ExecutionBudget{})
 	if e != nil || stopped.Status != "cancelled" {
 		t.Fatal(stopped, e)
 	}
@@ -388,11 +388,11 @@ func TestWorkIntentStopRetiresPendingEffectsWithoutLosingUnknownReceipts(t *test
 func TestWorkIntentStaleTaskAnswerCannotBecomeMatterJudgment(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	w := createIntentWork(t, s, actor, room, writer, false)
-	w, e := s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "ask-matter", Revision: w.Revision, Kind: "request_judgment", Question: "Approve?"}, Budget{})
+	w, e := s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "ask-matter", Revision: w.Revision, Kind: "request_judgment", Question: "Approve?"}, orchestration.ExecutionBudget{})
 	if e != nil {
 		t.Fatal(e)
 	}
-	_, e = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "stale-task-answer", Revision: w.Revision, Kind: "answer", TaskID: "ended-task", TaskRevision: 3, QuestionID: "old-question", Content: "Yes"}, Budget{})
+	_, e = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "stale-task-answer", Revision: w.Revision, Kind: "answer", TaskID: "ended-task", TaskRevision: 3, QuestionID: "old-question", Content: "Yes"}, orchestration.ExecutionBudget{})
 	requireCode(t, e, "question_answered")
 	current, e := s.GetWorkItem(actor, w.ID)
 	if e != nil || current.Question != w.Question || current.Status != "waiting_for_person" {
@@ -427,7 +427,7 @@ func TestWorkIntentTypedCompletionConfirmationRetainsExternalEffectGate(t *testi
 	if e != nil || view.QuestionKind != orchestration.WorkQuestionCompletion {
 		t.Fatal("frozen summary lost the typed confirmation", view, e)
 	}
-	confirmed, e := s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "confirm-with-pending-effects", Revision: w.Revision, Kind: "complete", Comment: "The requested document is complete."}, Budget{})
+	confirmed, e := s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "confirm-with-pending-effects", Revision: w.Revision, Kind: "complete", Comment: "The requested document is complete."}, orchestration.ExecutionBudget{})
 	if e != nil || confirmed.CompletionWait != orchestration.WorkWaitForDelivery || confirmed.Status != "waiting" || confirmed.QuestionKind != "" || confirmed.Question != "" || !strings.Contains(confirmed.WaitCondition, "receipts") {
 		t.Fatal("human confirmation claimed an unconfirmed external effect", confirmed, e)
 	}
@@ -456,7 +456,7 @@ func TestWorkIntentTypedCompletionConfirmationRetainsExternalEffectGate(t *testi
 	if current.CompletionWait != "" || current.Status != "completed" || current.QuestionKind != "" || current.Question != "" {
 		t.Fatal("confirmed effects required another human confirmation", current)
 	}
-	replayed, e := s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "confirm-with-pending-effects", Revision: w.Revision, Kind: "complete", Comment: "The requested document is complete."}, Budget{})
+	replayed, e := s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "confirm-with-pending-effects", Revision: w.Revision, Kind: "complete", Comment: "The requested document is complete."}, orchestration.ExecutionBudget{})
 	if e != nil || replayed.CompletionWait != orchestration.WorkWaitForDelivery || replayed.Status != confirmed.Status || replayed.Revision != confirmed.Revision {
 		t.Fatal("current completion rewrote the original operation receipt", replayed, e)
 	}
@@ -470,7 +470,7 @@ func TestWorkIntentAutomaticSourceCannotReplaceTypedHumanQuestion(t *testing.T) 
 	if e != nil {
 		t.Fatal(e)
 	}
-	w, e = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "need-human", Revision: w.Revision, Kind: "request_judgment", Question: "Choose the delivery audience."}, Budget{})
+	w, e = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "need-human", Revision: w.Revision, Kind: "request_judgment", Question: "Choose the delivery audience."}, orchestration.ExecutionBudget{})
 	if e != nil {
 		t.Fatal(e)
 	}

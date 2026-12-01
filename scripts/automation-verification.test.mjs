@@ -10,9 +10,18 @@ import {
   cancelTestTasks,
   createPolicyRevocation,
   limits,
-  main,
-} from './verify-automation-real.mjs';
-import { privateJSON } from './verify-remote-real.mjs';
+} from './automation-verification.mjs';
+import { main } from './verify-automation-real.mjs';
+import { privateJSON } from './verification-client.mjs';
+
+test('paid verification commands expose only their entry point', async () => {
+  for (const command of [
+    './verify-remote-real.mjs',
+    './verify-automation-real.mjs',
+  ]) {
+    assert.deepEqual(Object.keys(await import(command)), ['main']);
+  }
+});
 
 test('automation ledger fsyncs before dispatch and enforces every fixed reservation ceiling', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'camp-automation-budget-'));

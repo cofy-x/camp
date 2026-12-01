@@ -47,14 +47,22 @@ func TestInvalidRunnerCapabilitiesFailBeforeEnrollmentPersistenceOrNetwork(t *te
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			config := Config{DataDir: t.TempDir(), ServerURL: server.URL, Executor: "fixture", Sources: test.sources, Slots: test.slots}
-			if _, err := Join(context.Background(), config, "unused-token"); err == nil {
+			if _, err := joinTestRunner(context.Background(), config, "unused-token"); err == nil {
 				t.Fatal("invalid capabilities consumed enrollment")
 			}
 			if _, err := LoadConfig(config.DataDir); !os.IsNotExist(err) {
 				t.Fatal("invalid capabilities persisted a pending credential", err)
 			}
 			config.RunnerID, config.Credential, config.StorageID = "runner", "credential", "storage"
-			if err := Run(context.Background(), config, io.Discard); err == nil {
+			if err := saveConfig(config); err != nil {
+				t.Fatal(err)
+			}
+			runner, err := OpenRegistration(config.DataDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer runner.Close()
+			if err := runner.Run(context.Background(), io.Discard); err == nil {
 				t.Fatal("invalid persisted capabilities entered the reconnect loop")
 			}
 			if calls.Load() != 0 {
@@ -66,7 +74,7 @@ func TestInvalidRunnerCapabilitiesFailBeforeEnrollmentPersistenceOrNetwork(t *te
 	for i := 1; i < p.MaxSources; i++ {
 		valid[fmt.Sprintf("source-%d", i)] = "/approved/source"
 	}
-	joined, err := Join(context.Background(), Config{DataDir: t.TempDir(), ServerURL: server.URL, Executor: "fixture", Sources: valid, Slots: p.MaxSlots}, "valid-token")
+	joined, err := joinTestRunner(context.Background(), Config{DataDir: t.TempDir(), ServerURL: server.URL, Executor: "fixture", Sources: valid, Slots: p.MaxSlots}, "valid-token")
 	if err != nil || joined.RunnerID != "runner" || calls.Load() != 1 {
 		t.Fatal("valid boundary capabilities were rejected", err, calls.Load())
 	}

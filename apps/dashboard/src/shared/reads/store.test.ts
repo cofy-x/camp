@@ -68,6 +68,60 @@ function pending() {
 }
 
 describe('shared read ownership', () => {
+  it('accepts a confirmed write against its observed baseline and ignores late reads and receipts', async () => {
+    const reads: ReturnType<typeof pending>[] = [];
+    const signals: AbortSignal[] = [];
+    const store = new ReadStore((_path, signal) => {
+      signals.push(signal);
+      const read = pending();
+      reads.push(read);
+      return read.promise;
+    });
+    const path = '/settings/models';
+    const initial = { revision: 'initial' };
+    const saved = { revision: 'saved' };
+    const external = { revision: 'another-administrator' };
+    const unsubscribe = store.subscribe(path, () => {});
+    reads[0].resolve(initial);
+    await tick();
+    const oldRead = store.refresh(path);
+    store.acceptWrite(path, initial, saved);
+    expect(signals[1].aborted).toBe(true);
+    reads[1].resolve(initial);
+    await oldRead;
+    expect(store.snapshot(path).data).toBe(saved);
+
+    const latest = store.refresh(path);
+    reads[2].resolve(external);
+    await latest;
+    store.acceptWrite(path, saved, { revision: 'late-receipt' });
+    expect(store.snapshot(path).data).toBe(external);
+
+    const denied = store.refresh(path);
+    reads[3].reject(
+      new APIError('Administrator access required.', 403, 'forbidden'),
+    );
+    await denied;
+    store.acceptWrite(path, external, saved);
+    expect(store.snapshot(path).accessDenied).toBe(true);
+    expect(store.snapshot(path).data).toBeUndefined();
+    unsubscribe();
+    store.dispose();
+  });
+
+  it('refreshes model settings on management and account changes', () => {
+    const path = '/settings/models';
+    expect(affectedRead(path, event('management.updated'))).toBe(true);
+    expect(affectedRead(path, event('team.changed'))).toBe(true);
+    for (const type of [
+      'room.updated',
+      'runner.updated',
+      'agent.updated',
+      'run.finished',
+    ])
+      expect(affectedRead(path, event(type))).toBe(false);
+  });
+
   it('revalidates only the Work detail that projects an updated collaboration', () => {
     const change = {
       ...event('task.updated', 'one', 'task-one'),
@@ -562,6 +616,20 @@ describe('notification routing', () => {
         event('run.updated'),
       ),
     ).toBe(false);
+  });
+
+  it('refreshes grant identities only for the Runner that changed', () => {
+    const grants = '/runners/studio%2Fone/agents';
+    expect(
+      affectedRead(grants, event('runner.updated', '', 'studio/one')),
+    ).toBe(true);
+    expect(
+      affectedRead(grants, event('runner.updated', '', 'studio/two')),
+    ).toBe(false);
+    expect(affectedRead(grants, event('agent.updated', '', 'agent'))).toBe(
+      false,
+    );
+    expect(affectedRead(grants, event('team.changed'))).toBe(true);
   });
 
   it('reconciles derived queue reasons without loading full executions or logs', () => {
