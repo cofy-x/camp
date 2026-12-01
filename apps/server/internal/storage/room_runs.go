@@ -49,13 +49,6 @@ func (s *Store) ListQueuedRuns(ctx context.Context) ([]Run, error) {
 	}
 	return runsFromSnapshots(rows)
 }
-func (s *Store) ListUnfinishedRuns(ctx context.Context) ([]Run, error) {
-	rows, e := s.queries().ListUnfinishedRuns(ctx)
-	if e != nil {
-		return nil, e
-	}
-	return runsFromSnapshots(rows)
-}
 func (s *Store) ListRoomRuns(ctx context.Context, room string) ([]Run, error) {
 	if _, e := s.GetRoom(ctx, room); e != nil {
 		return nil, e
@@ -97,13 +90,6 @@ func saveRun(ctx context.Context, q *sqlgen.Queries, r Run) error {
 		return e
 	}
 	return replaceRunOutput(ctx, q, r.ID, r.Output, r.UpdatedAt)
-}
-func (s *Store) ClaimRun(ctx context.Context, id string) (out Run, err error) {
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		out, err = claimRun(ctx, sqlgen.New(tx), id)
-		return err
-	})
-	return
 }
 func claimRun(ctx context.Context, q *sqlgen.Queries, id string) (out Run, err error) {
 	err = func() error {
@@ -220,40 +206,6 @@ func immutableRun(previous Run, r *Run) {
 	r.BaselineCommit = previous.BaselineCommit
 	r.Published = previous.Published
 }
-func (s *Store) UpdateRun(ctx context.Context, r Run) (Run, error) {
-	return s.UpdateRunWithEvent(ctx, r, "", "")
-}
-func (s *Store) UpdateRunWithEvent(ctx context.Context, r Run, kind, text string) (Run, error) {
-	if runnerprotocol.ValidResultStatus(r.Status) {
-		return Run{}, problem("invalid_run", "Use finalization to save a completed run.")
-	}
-	e := s.transaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		old, e := getRun(ctx, q, r.ID)
-		if e != nil {
-			return e
-		}
-		if runnerprotocol.ValidResultStatus(old.Status) {
-			return problem("run_finished", "This run has already finished.")
-		}
-		ranks := map[string]int{"queued": 0, "preparing": 1, "running": 2, "checking": 3, "cancelling": 4}
-		if ranks[r.Status] < ranks[old.Status] {
-			return problem("run_busy", "A stale update cannot reverse execution progress.")
-		}
-		immutableRun(old, &r)
-		r.UpdatedAt = now()
-		if e := saveRun(ctx, q, r); e != nil {
-			return e
-		}
-		if kind != "" {
-			if _, e := appendRunEvent(ctx, q, r.ID, kind, text); e != nil {
-				return e
-			}
-		}
-		return event(ctx, q, "run.updated", r.RoomID, r.ID)
-	})
-	return r, e
-}
 func appendRunEvent(ctx context.Context, q *sqlgen.Queries, id, kind, text string) (RunEvent, error) {
 	if !validText(kind, 48, false) || !validText(text, MaxRunEventSize, true) {
 		return RunEvent{}, problem("invalid_event", "The execution event is invalid.")
@@ -265,21 +217,6 @@ func appendRunEvent(ctx context.Context, q *sqlgen.Queries, id, kind, text strin
 	r := RunEvent{RunID: id, Seq: seq, Type: kind, Text: text, CreatedAt: now()}
 	e = q.CreateRunEvent(ctx, sqlgen.CreateRunEventParams{RunID: id, Seq: seq, Type: kind, Text: text, CreatedAt: r.CreatedAt})
 	return r, e
-}
-func (s *Store) AppendRunEvent(ctx context.Context, id, kind, text string) (out RunEvent, err error) {
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		r, e := getRun(ctx, q, id)
-		if e != nil {
-			return e
-		}
-		out, e = appendRunEvent(ctx, q, id, kind, text)
-		if e != nil {
-			return e
-		}
-		return event(ctx, q, "run.updated", r.RoomID, id)
-	})
-	return
 }
 func (s *Store) ListRunEvents(ctx context.Context, id string, after int64) ([]RunEvent, error) {
 	if _, e := s.queries().GetRunIdentity(ctx, id); e != nil {
@@ -293,18 +230,40 @@ func (s *Store) ListRunEvents(ctx context.Context, id string, after int64) ([]Ru
 	return out, e
 }
 
-// FinishRun is the sole terminal write. A resource revision, terminal snapshot,
-// final chat message, and session eligibility become visible together.
-func (s *Store) FinishRun(ctx context.Context, r Run, summary string, resumable bool) (Run, error) {
-	var out Run
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		var err error
-		out, err = finishRun(ctx, sqlgen.New(tx), r, summary, resumable)
-		return err
-	})
-	return out, err
+// InterruptLegacyLocalRuns settles processes that cannot survive a Server restart.
+// Each original and its completion are committed together so recovery can resume after an interruption.
+func (s *Store) InterruptLegacyLocalRuns(ctx context.Context) error {
+	for {
+		var found bool
+		err := s.transaction(ctx, func(tx *sql.Tx) error {
+			q := sqlgen.New(tx)
+			id, err := q.NextUnfinishedLocalRunID(ctx)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			run, err := getRun(ctx, q, id)
+			if err != nil {
+				return err
+			}
+			if run.ID != id || run.RunnerID != "" {
+				return problem("invalid_run", "The stored local execution identity does not match its record.")
+			}
+			found = true
+			run.Status = "interrupted"
+			run.Error = "The local execution ended before the remote-runner upgrade. Submit a new request after choosing a runner."
+			_, err = finishRun(ctx, q, run, "", false)
+			return err
+		})
+		if err != nil || !found {
+			return err
+		}
+	}
 }
 
+// A resource revision, terminal snapshot, final message, and session eligibility become visible together.
 func finishRun(ctx context.Context, q *sqlgen.Queries, r Run, summary string, resumable bool) (Run, error) {
 	if !runnerprotocol.ValidResultStatus(r.Status) {
 		return Run{}, problem("invalid_run", "A terminal status is required.")
@@ -483,14 +442,6 @@ func revokeRuns(ctx context.Context, q *sqlgen.Queries, reason string, matches f
 		}
 	}
 	return revokeTasks(ctx, q, reason, matches)
-}
-
-func (s *Store) GetConversation(ctx context.Context, r Run) (out Conversation, err error) {
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		out, err = prepareConversation(ctx, sqlgen.New(tx), r)
-		return err
-	})
-	return
 }
 
 func conversationScope(r Run) string {

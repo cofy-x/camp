@@ -1216,6 +1216,18 @@ func (q *Queries) NextRunEventSequence(ctx context.Context, runID string) (int64
 	return column_1, err
 }
 
+const nextUnfinishedLocalRunID = `-- name: NextUnfinishedLocalRunID :one
+SELECT id FROM runs WHERE status IN ('preparing','running','checking','cancelling')
+ AND coalesce(json_extract(snapshot,'$.runnerId'),'')='' ORDER BY created_at,id LIMIT 1
+`
+
+func (q *Queries) NextUnfinishedLocalRunID(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, nextUnfinishedLocalRunID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const publishResource = `-- name: PublishResource :execrows
 UPDATE resources SET current_commit=?,updated_at=? WHERE id=? AND current_commit=?
 `

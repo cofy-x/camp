@@ -293,22 +293,6 @@ func insertMessage(ctx context.Context, q *sqlgen.Queries, m Message, f string) 
 	return event(ctx, q, "message.created", m.RoomID, m.ID)
 }
 
-// AddRunNotice records a context reset in the same conversation without creating
-// deliveries. A retry cannot duplicate the notice for this run.
-func (s *Store) AddRunNotice(ctx context.Context, runID, text string) error {
-	if !validText(text, MaxRunErrorSize, false) {
-		return problem("invalid_message", "The context notice is invalid.")
-	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		r, e := getRun(ctx, q, runID)
-		if e != nil {
-			return e
-		}
-		return addRunNotice(ctx, q, r, text)
-	})
-}
-
 func addRunNotice(ctx context.Context, q *sqlgen.Queries, r Run, text string) error {
 	if _, e := q.GetRunNotice(ctx, r.ID); e == nil {
 		return nil

@@ -64,7 +64,7 @@ func TestRunActivitySeeksDisplayEventsWithoutDrainingRawHistory(t *testing.T) {
 	if err != nil || len(older.Items) != 50 || older.Items[49].Seq != 18000 || !older.HasNewer {
 		t.Fatal("older", older, err)
 	}
-	if _, err := s.AppendRunEvent(ctx, run.ID, "tool_call", `{"name":"write_file","arguments":"{\"path\":\"latest.md\"}"}`); err != nil {
+	if _, err := s.appendTestRunEvent(ctx, run.ID, "tool_call", `{"name":"write_file","arguments":"{\"path\":\"latest.md\"}"}`); err != nil {
 		t.Fatal(err)
 	}
 	later, err := s.RunActivity(ctx, run.ID, RunActivityPosition{After: older.Items[49].Seq, Through: &latest.Through})
@@ -108,7 +108,7 @@ func TestRunActivityBoundsUntrustedDisplayTextAndPreservesOriginals(t *testing.T
 	s, run := activityRun(t)
 	text := fmt.Sprintf(`{"name":%q,"arguments":{"command":%q}}`, strings.Repeat("工具", 300), strings.Repeat("笔记\n", 1000))
 	for i := 0; i < 51; i++ {
-		if _, err := s.AppendRunEvent(ctx, run.ID, "tool_call", text); err != nil {
+		if _, err := s.appendTestRunEvent(ctx, run.ID, "tool_call", text); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -130,7 +130,7 @@ func TestRunActivityBoundsUntrustedDisplayTextAndPreservesOriginals(t *testing.T
 		t.Fatal("display trimming changed original event bytes", err)
 	}
 	for _, value := range []string{`{bad`, `{"name":"bash","arguments":"{bad"}`, `{"name":true}`, `{"name":"bash","arguments":{"command":false,"path":"notes.md"}}`} {
-		if _, err := s.AppendRunEvent(ctx, run.ID, "tool_call", value); err != nil {
+		if _, err := s.appendTestRunEvent(ctx, run.ID, "tool_call", value); err != nil {
 			t.Fatal(err)
 		}
 	}

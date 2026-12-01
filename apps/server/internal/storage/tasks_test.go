@@ -252,13 +252,13 @@ func TestTaskWaitingRevocationIsStickyAndSessionsAreIsolated(t *testing.T) {
 	task := startTask(t, s, admin, room, writer, reviewer)
 	r, _ := s.GetRun(ctx, task.ActiveRunID)
 	r, a := prepareTaskTestAttempt(t, s, r)
-	taskConv, e := s.GetConversation(ctx, r)
+	taskConv, e := s.prepareTestConversation(ctx, r)
 	if e != nil {
 		t.Fatal(e)
 	}
 	ordinary := r
 	ordinary.TaskID = ""
-	chatConv, e := s.GetConversation(ctx, ordinary)
+	chatConv, e := s.prepareTestConversation(ctx, ordinary)
 	if e != nil {
 		t.Fatal(e)
 	}

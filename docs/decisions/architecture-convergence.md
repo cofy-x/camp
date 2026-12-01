@@ -352,6 +352,10 @@ An open Models panel missed settings saved by another administrator. It now obse
 
 Six feature owners remain mutually reachable through fourteen directed dependencies. The former owner-only exception accepted an additional Runners to GitHub edge, even though Workspace and collaboration already provide a return path. The guard now checks each cyclic edge against its explicit exception and reports a concrete cycle for an addition. The same synthetic edge failed with its return path, a one-way addition passed, and removing a cyclic edge required deleting its retired exception. The actual browser graph, lint and documentation checks passed.
 
+### Historical local execution recovery
+
+Startup previously decoded all active Runs before selecting pre-Runner work. An unrelated remote result with an opaque older file shape prevented a local interruption. Storage now selects one active unassigned Run ID, reads its projection in the transaction and finalizes it with its original identity. Missing progress or a mismatched snapshot fails explicitly. Restoring the retained projection permits a retry. Two restarts leave one completion and preserve queued local work and the active remote attempt. Generic local claim, update, finish, notice, conversation and event mutations have no other production callers. Their public wrappers were removed and cross-package fixtures use remote attempts and receipts. The recovery and historical queue race cases passed. SQL generation, affected vet, Darwin ARM64 compilation, the complete remote execution, HTTP and collaboration race suites and the Work follow-through gate passed.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

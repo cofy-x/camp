@@ -10,6 +10,7 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 )
 
 func TestRunSummaryAndReplyKeepOriginalDetailsExplicit(t *testing.T) {
@@ -20,14 +21,20 @@ func TestRunSummaryAndReplyKeepOriginalDetailsExplicit(t *testing.T) {
 	if err := json.Unmarshal(sent.Body.Bytes(), &result); err != nil || len(result.Runs) != 1 {
 		t.Fatal(err)
 	}
-	run := result.Runs[0]
+	run, attempt := storagetest.StartAttempt(t, store, result.Runs[0])
+	prefix := "/api/runs/" + run.ID
+	response := roomRequest(t, h, "GET", prefix+"/reply", "")
+	requireHTTP(t, response, http.StatusOK)
+	if strings.TrimSpace(response.Body.String()) != `{"message":null}` {
+		t.Fatal("unanswered Run invented a reply", response.Body)
+	}
 	run.Output = strings.Repeat("PRIVATE_OUTPUT", 18000)
 	run.Files = []runfiles.File{{Path: "app.txt", Status: "added", After: strings.Repeat("PRIVATE_FILE", 50000)}}
-	var err error
-	if run, err = store.UpdateRun(context.Background(), run); err != nil {
+	run.Status = "succeeded"
+	_, err := store.FinishRemoteRun(t.Context(), attempt.ID, run.RunnerID, "completion", strings.Repeat("d", 64), run, "Saved original reply.", false, true)
+	if err != nil {
 		t.Fatal(err)
 	}
-	prefix := "/api/runs/" + run.ID
 	summary := roomRequest(t, h, "GET", prefix+"?view=summary", "")
 	requireHTTP(t, summary, http.StatusOK)
 	var body struct{ Run storage.RunTimeline }
@@ -46,15 +53,6 @@ func TestRunSummaryAndReplyKeepOriginalDetailsExplicit(t *testing.T) {
 	}
 	for _, query := range []string{"?view=wrong", "?view=", "?view=summary&view=summary", "?view=summary&other=x"} {
 		requireHTTP(t, roomRequest(t, h, "GET", prefix+query, ""), http.StatusBadRequest)
-	}
-	response := roomRequest(t, h, "GET", prefix+"/reply", "")
-	requireHTTP(t, response, http.StatusOK)
-	if strings.TrimSpace(response.Body.String()) != `{"message":null}` {
-		t.Fatal("unanswered Run invented a reply", response.Body)
-	}
-	run.Status = "succeeded"
-	if _, err = store.FinishRun(context.Background(), run, "Saved original reply.", false); err != nil {
-		t.Fatal(err)
 	}
 	response = roomRequest(t, h, "GET", prefix+"/reply", "")
 	requireHTTP(t, response, http.StatusOK)

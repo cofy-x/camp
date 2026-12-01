@@ -48,7 +48,7 @@ func TestRunCompletionMessageNotifiesOnceAndReplayAppendsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	run.Status = "succeeded"
-	if _, err = s.FinishRun(ctx, run, "The completed result.", false); err != nil {
+	if _, err = s.finishTestRun(ctx, run, "The completed result.", false); err != nil {
 		t.Fatal(err)
 	}
 	reply, err := s.GetRunReply(ctx, run.ID)
@@ -59,7 +59,7 @@ func TestRunCompletionMessageNotifiesOnceAndReplayAppendsNothing(t *testing.T) {
 	if err != nil || len(events) != 2 || events[0].Type != "message.created" || events[0].EntityID != reply.ID || events[1].Type != "run.finished" {
 		t.Fatal(events, err)
 	}
-	if _, err = s.FinishRun(ctx, run, "A replay cannot replace the original.", false); err != nil {
+	if _, err = s.finishTestRun(ctx, run, "A replay cannot replace the original.", false); err != nil {
 		t.Fatal(err)
 	}
 	if tail, err := s.ListWorkspaceEvents(ctx, events[1].ID); err != nil || len(tail) != 0 {

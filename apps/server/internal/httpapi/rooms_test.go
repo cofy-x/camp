@@ -95,12 +95,7 @@ func (f fixtureRoomService) Send(ctx context.Context, id string, in storage.Send
 	return f.store.SendMessage(ctx, id, in, storage.RoomExecution{Budget: orchestration.ExecutionBudget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180}, AllowFixture: true})
 }
 func (f fixtureRoomService) Cancel(ctx context.Context, id string) (storage.Run, error) {
-	r, e := f.store.GetRun(ctx, id)
-	if e != nil {
-		return r, e
-	}
-	r.Status = "cancelled"
-	return f.store.FinishRun(ctx, r, "Cancelled.", false)
+	return f.store.CancelRemoteRun(ctx, id, "Cancelled.")
 }
 func (f fixtureRoomService) Leave(ctx context.Context, room, agent string) error {
 	return f.store.LeaveRoom(ctx, room, agent)

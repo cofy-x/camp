@@ -14,32 +14,14 @@ func (m *Manager) recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	{
-		for _, attempt := range previous {
-			if attempt.ModelInFlight {
-				if _, err = m.store.InterruptAttempt(ctx, attempt.ID, "The server restarted during a model stream. The stream cannot resume and the request was not retried."); err != nil {
-					return err
-				}
+	for _, attempt := range previous {
+		if attempt.ModelInFlight {
+			if _, err = m.store.InterruptAttempt(ctx, attempt.ID, "The server restarted during a model stream. The stream cannot resume and the request was not retried."); err != nil {
+				return err
 			}
 		}
 	}
-	// Historical local processes cannot survive an upgrade. Keep their true origin.
-	old, err := m.store.ListUnfinishedRuns(ctx)
-	if err != nil {
-		return err
-	}
-	{
-		for _, run := range old {
-			if run.RunnerID == "" {
-				run.Status = "interrupted"
-				run.Error = "The local execution ended before the remote-runner upgrade. Submit a new request after choosing a runner."
-				if _, err = m.store.FinishRun(ctx, run, "", false); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
+	return m.store.InterruptLegacyLocalRuns(ctx)
 }
 func (m *Manager) schedule() {
 	defer close(m.done)

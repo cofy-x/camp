@@ -11,14 +11,14 @@ import (
 func completedReferenceSource(t *testing.T, s *Store, room Room, key, text string) (Message, Run) {
 	t.Helper()
 	turn := sendRoom(t, s, room, key)
-	run, err := s.ClaimRun(ctx, turn.Runs[0].ID)
+	run, err := s.claimTestRun(ctx, turn.Runs[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	run.Status = "succeeded"
 	run.ResultCommit = strings.Repeat("b", 40)
 	run.Checks = json.RawMessage(`[{"name":"test","status":"passed","output":"tool output is not an excerpt"}]`)
-	run, err = s.FinishRun(ctx, run, text, false)
+	run, err = s.finishTestRun(ctx, run, text, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,13 +152,13 @@ func TestRetainedRoomResourcesAndExactRevisionsRemainReferenceable(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.ClaimRun(ctx, accepted.Runs[0].ID)
+	run, err := s.claimTestRun(ctx, accepted.Runs[0].ID)
 	if err != nil || run.BaselineCommit != resource.CurrentCommit || run.References[0].Commit != completed.BaselineCommit {
 		t.Fatalf("baseline replaced evidence: %#v %v", run, err)
 	}
 	run.References = []Reference{{Kind: "message", Content: "Mutation"}}
-	run.Status = "running"
-	run, err = s.UpdateRun(ctx, run)
+	run.Status = "succeeded"
+	run, err = s.finishTestRun(ctx, run, "Done.", false)
 	if err != nil || !reflect.DeepEqual(run.References, accepted.Message.References) {
 		t.Fatalf("immutable run references changed: %#v %v", run, err)
 	}

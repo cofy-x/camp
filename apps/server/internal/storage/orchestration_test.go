@@ -62,7 +62,7 @@ func TestOrchestrationRoomRoutingReplayAndFrozenMandate(t *testing.T) {
 	if _, err := s.SaveAgent(actor, reviewer); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddRunNotice(ctx, record.Decision.Work[0].ID, "@reviewer system context must not create work."); err != nil {
+	if err := s.addTestRunNotice(ctx, record.Decision.Work[0].ID, "@reviewer system context must not create work."); err != nil {
 		t.Fatal(err)
 	}
 	in.Content = "Different request"

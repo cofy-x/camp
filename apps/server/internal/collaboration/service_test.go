@@ -105,10 +105,7 @@ func TestPinnedFileReadsRetainReviewedVersionAfterPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := store.ClaimRun(ctx, turn.Runs[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	run, attempt := storagetest.StartAttempt(t, store, turn.Runs[0])
 	working := filepath.Join(dir, "working")
 	if err := service.files.Prepare(ctx, resource.ID, listingCommit, working); err != nil {
 		t.Fatal(err)
@@ -121,7 +118,7 @@ func TestPinnedFileReadsRetainReviewedVersionAfterPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	run.Status = "succeeded"
-	if _, err := store.FinishRun(ctx, run, "Revised brief.", false); err != nil {
+	if _, err := store.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, "completion", strings.Repeat("d", 64), run, "Revised brief.", false, true); err != nil {
 		t.Fatal(err)
 	}
 	for commit, want := range map[string]string{listingCommit: "Version originally reviewed.", "": "New shared version."} {

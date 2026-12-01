@@ -1,6 +1,7 @@
 package remoteruns
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/cofy-x/camp/apps/server/internal/storage"
@@ -13,7 +14,7 @@ func TestRoomRunTimelineRetainsCurrentQueueReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	original.Output = "Retained full Run output"
-	if _, err := s.UpdateRun(actor, original); err != nil {
+	if _, err := s.RecordAttemptEvent(actor, original.RunnerID, attempt.ID, 1, "assistant", original.Output, strings.Repeat("e", 64)); err != nil {
 		t.Fatal(err)
 	}
 	room, err := s.GetRoom(actor, original.RoomID)

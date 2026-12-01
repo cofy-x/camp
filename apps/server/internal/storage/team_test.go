@@ -143,16 +143,16 @@ func TestTeamNotificationsAndReadStateArePrivateAndAtomic(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	run, e := s.ClaimRun(ctx, work.Runs[0].ID)
+	run, e := s.claimTestRun(ctx, work.Runs[0].ID)
 	if e != nil {
 		t.Fatal(e)
 	}
 	run.Status = "succeeded"
 	run.ResultCommit = strings.Repeat("b", 40)
-	if _, e = s.FinishRun(ctx, run, "Done", false); e != nil {
+	if _, e = s.finishTestRun(ctx, run, "Done", false); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.FinishRun(ctx, run, "Duplicate", false); e != nil {
+	if _, e = s.finishTestRun(ctx, run, "Duplicate", false); e != nil {
 		t.Fatal(e)
 	}
 	items, e = s.ListInbox(member)
@@ -260,11 +260,13 @@ func TestReenableAndRejoinDoNotReviveRevokedRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = s.ClaimRun(ctx, queued.Runs[0].ID); err == nil {
+			if _, err = s.claimTestRun(ctx, queued.Runs[0].ID); err == nil {
 				t.Fatal("revoked queue became eligible again")
 			}
-			_, err = s.UpdateRun(ctx, active)
-			requireCode(t, err, "run_busy")
+			_, err = s.RecordAttemptEvent(ctx, active.RunnerID, attempt.ID, 1, "status", "running", strings.Repeat("d", 64))
+			if err != nil {
+				t.Fatal(err)
+			}
 			updated, err := s.GetRun(ctx, active.ID)
 			if err != nil || updated.Status != "cancelling" || updated.CancellationReason == "" {
 				t.Fatal("stale lifecycle update cleared revocation", updated, err)
@@ -300,7 +302,7 @@ func TestAgentProfileChangePreservesFrozenQueuedRequest(t *testing.T) {
 	if _, err = s.SaveAgent(admin, agent); err != nil {
 		t.Fatal(err)
 	}
-	claimed, err := s.ClaimRun(ctx, sent.Runs[0].ID)
+	claimed, err := s.claimTestRun(ctx, sent.Runs[0].ID)
 	if err != nil || claimed.CancellationReason != "" || claimed.AgentSnapshot != before {
 		t.Fatal("profile edit changed or revoked frozen work", claimed, err)
 	}

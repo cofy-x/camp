@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 )
 
 func TestRunActivityValidatesHistoryPositionsAndLeavesOriginalReadsExplicit(t *testing.T) {
@@ -18,9 +20,10 @@ func TestRunActivityValidatesHistoryPositionsAndLeavesOriginalReadsExplicit(t *t
 	if err := json.Unmarshal(sent.Body.Bytes(), &result); err != nil || len(result.Runs) != 1 {
 		t.Fatal(err)
 	}
-	id := result.Runs[0].ID
-	for _, item := range []struct{ kind, text string }{{"output", "ORIGINAL_RAW_LOG"}, {"tool_call", `{"name":"read_file","arguments":{"path":"notes.md"}}`}} {
-		if _, err := store.AppendRunEvent(context.Background(), id, item.kind, item.text); err != nil {
+	run, attempt := storagetest.StartAttempt(t, store, result.Runs[0])
+	id := run.ID
+	for index, item := range []struct{ kind, text string }{{"output", "ORIGINAL_RAW_LOG"}, {"tool_call", `{"name":"read_file","arguments":{"path":"notes.md"}}`}} {
+		if _, err := store.RecordAttemptEvent(t.Context(), run.RunnerID, attempt.ID, int64(index+1), item.kind, item.text, strings.Repeat("d", 64)); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -110,24 +110,24 @@ func TestChangedReasoningRevisionCannotResumeSameModelSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		run, err := s.ClaimRun(ctx, result.Runs[0].ID)
+		run, err := s.claimTestRun(ctx, result.Runs[0].ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return run
 	}
 	first := send("off")
-	session, err := s.GetConversation(ctx, first)
+	session, err := s.prepareTestConversation(ctx, first)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first.SessionID, first.SessionGeneration, first.Status = session.SessionID, session.Generation, "succeeded"
-	if _, err = s.FinishRun(ctx, first, "Accepted complete result.", true); err != nil {
+	if _, err = s.finishTestRun(ctx, first, "Accepted complete result.", true); err != nil {
 		t.Fatal(err)
 	}
 	budget.RuntimeKey = "private-config-with-provider-default"
 	second := send("provider-default")
-	next, err := s.GetConversation(ctx, second)
+	next, err := s.prepareTestConversation(ctx, second)
 	if err != nil || next.Resumable || next.Generation != session.Generation+1 || next.SessionID == session.SessionID || second.Model != first.Model {
 		t.Fatal("a changed reasoning configuration resumed the earlier same-model session", err)
 	}

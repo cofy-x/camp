@@ -1,11 +1,9 @@
 package remoteruns
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -22,28 +20,21 @@ func TestAgentStatesMatchesQueueAndActivePriorityWithoutOriginalPayloads(t *test
 	if _, err = m.Send(actor, room.ID, storage.SendMessageInput{RequestID: "queued-behind-active", Content: "Wait", RecipientAgentIDs: []string{active.AgentID}, RunnerRevision: &room.RunnerRevision}); err != nil {
 		t.Fatal(err)
 	}
-	active.Output = strings.Repeat("PRIVATE_OUTPUT", 18000)
-	active.Files = []runfiles.File{{Path: "app.txt", Status: "added", After: strings.Repeat("PRIVATE_FILE", 50000)}}
-	for _, phase := range []string{"running", "checking", "cancelling"} {
-		active.Status = phase
-		if active, err = s.UpdateRun(actor, active); err != nil {
-			t.Fatal(err)
+	if _, err := s.RecordAttemptEvent(actor, active.RunnerID, attempt.ID, 1, "assistant", strings.Repeat("PRIVATE_OUTPUT", 500), strings.Repeat("d", 64)); err != nil {
+		t.Fatal(err)
+	}
+	for i, phase := range []string{"running", "checking", "cancelling"} {
+		if phase == "cancelling" {
+			_, err = s.CancelRemoteRun(actor, active.ID, "Cancelled by the requester.")
+		} else {
+			_, err = s.RecordAttemptEvent(actor, active.RunnerID, attempt.ID, int64(i+2), "status", phase, strings.Repeat("e", 64))
 		}
-		queued, err := s.ListQueuedRuns(actor)
 		if err != nil {
 			t.Fatal(err)
-		}
-		unfinished, err := s.ListUnfinishedRuns(actor)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := map[string]string{}
-		for _, run := range append(queued, unfinished...) {
-			want[run.AgentID] = run.Status
 		}
 		states, err := m.AgentStates(actor)
-		if err != nil || !reflect.DeepEqual(states, want) || states[active.AgentID] != phase {
-			t.Fatal("metadata changed active/queued state precedence", states, want, err)
+		if err != nil || len(states) != 1 || states[active.AgentID] != phase {
+			t.Fatal("metadata changed active/queued state precedence", states, phase, err)
 		}
 	}
 }
