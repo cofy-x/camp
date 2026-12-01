@@ -783,6 +783,7 @@ test('personal Runner defaults expose a concurrent revision without overwriting 
 test('Runner Access grants only the selected machine and keeps management private to its owner', async ({
   page,
 }, info) => {
+  const notify = await fixtureNotifications(page);
   await mockRunners(page);
   await signIn(page);
   const user = await mockMemberRole(page);
@@ -799,37 +800,54 @@ test('Runner Access grants only the selected machine and keeps management privat
   await page.route('**/api/runners', (route) =>
     route.fulfill({ json: { runners: [owned, other] } }),
   );
+  let agentStatus = 200;
   await page.route('**/api/agents', (route) =>
-    route.fulfill({
-      json: {
-        agents: [
-          {
-            id: 'guest-agent',
-            name: 'Shared Researcher',
-            handle: 'shared-researcher',
-            ownerUserId: 'other-owner',
-            access: 'read',
-            enabled: true,
-            revision: 1,
-            instructions: '',
-            icon: 'agent',
-            createdAt: '',
-            updatedAt: '',
+    agentStatus !== 200
+      ? route.fulfill({
+          status: agentStatus,
+          json: { error: 'Agent catalog unavailable' },
+        })
+      : route.fulfill({
+          json: {
+            agents: [
+              {
+                id: 'guest-agent',
+                name: 'Shared Researcher',
+                handle: 'shared-researcher',
+                ownerUserId: 'other-owner',
+                access: 'read',
+                enabled: true,
+                revision: 1,
+                instructions: '',
+                icon: 'agent',
+                createdAt: '',
+                updatedAt: '',
+              },
+            ],
           },
-        ],
-      },
-    }),
+        }),
   );
+  let grantStatus = 200;
   const grants: string[] = [];
   const changes: { method: string; path: string }[] = [];
-  await page.route(`**/api/runners/${owned.id}/agents`, (route) =>
-    route.fulfill({ json: { agentIds: grants } }),
-  );
+  let grantReads = 0;
+  await page.route(`**/api/runners/${owned.id}/agents`, (route) => {
+    grantReads++;
+    return grantStatus !== 200
+      ? route.fulfill({
+          status: grantStatus,
+          json: { error: `Grant read ${grantStatus}` },
+        })
+      : route.fulfill({ json: { agentIds: grants } });
+  });
   await page.route(`**/api/runners/${owned.id}/agents/guest-agent`, (route) => {
     const method = route.request().method();
     changes.push({ method, path: new URL(route.request().url()).pathname });
     if (method === 'PUT') grants.push('guest-agent');
-    else grants.splice(0);
+    else {
+      grants.splice(0);
+      return route.abort('failed');
+    }
     return route.fulfill({ json: { agentIds: grants } });
   });
   await page.reload();
@@ -870,11 +888,51 @@ test('Runner Access grants only the selected machine and keeps management privat
   await selectRunner(page, owned);
   await detail.getByRole('tab', { name: 'Access', exact: true }).click();
   await expect(grant).toBeChecked();
+  await detail.getByRole('tab', { name: 'Overview' }).click();
+  const hiddenReads = grantReads;
+  const changed = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/runners',
+  );
+  await notify('runner.updated', '', owned.id);
+  await changed;
+  expect(grantReads).toBe(hiddenReads);
+  await detail.getByRole('tab', { name: 'Access', exact: true }).click();
+  await expect(grant).toBeChecked();
+  grantStatus = 503;
+  await notify('runner.updated', '', owned.id);
+  const refresh = detail.getByRole('button', { name: 'Refresh Access' });
+  await expect(
+    detail.getByText('Grant read 503', { exact: false }),
+  ).toBeVisible();
+  await expect(grant).toBeChecked();
+  grantStatus = 403;
+  await refresh.click();
+  await expect(
+    detail.getByText('Grant read 403', { exact: false }),
+  ).toBeVisible();
+  await expect(grant).toHaveCount(0);
+  grantStatus = 200;
+  await refresh.click();
+  await expect(grant).toBeChecked();
+  agentStatus = 403;
+  await notify('agent.updated', '', 'guest-agent');
+  await expect(
+    detail.getByText('Agent catalog unavailable', { exact: false }),
+  ).toBeVisible();
+  await expect(grant).toHaveCount(0);
+  agentStatus = 200;
+  await refresh.click();
+  await expect(grant).toBeChecked();
   if (['chromium', 'touch'].includes(info.project.name))
     await runnerApp(page).screenshot({
       path: info.outputPath('runners-access.png'),
     });
   await grant.click();
+  await expect(detail.getByRole('alert')).toContainText(
+    'Cannot reach the desktop server',
+  );
+  await expect(grant).toBeChecked();
+  await refresh.click();
   await expect(grant).not.toBeChecked();
   expect(changes).toEqual([
     { method: 'PUT', path: `/api/runners/${owned.id}/agents/guest-agent` },
@@ -1718,6 +1776,64 @@ function deferred() {
   });
   return { promise, release };
 }
+
+test('sample verification requires the selected Room to remain available', async ({
+  page,
+}, info) => {
+  const notify = await fixtureNotifications(page);
+  const scene = await firstTaskScene(
+    page,
+    `Verification Room ${info.project.name}`,
+  );
+  const form = await scene.openSample();
+  const room = form.getByRole('combobox', { name: 'Room' });
+  const run = form.getByRole('button', { name: 'Run Sample' });
+  await expect(run).toBeEnabled();
+  let status = 503;
+  let omit = false;
+  await page.route('**/api/rooms', (route) => {
+    if (status !== 200)
+      return route.fulfill({
+        status,
+        json: { error: `Room catalog ${status}` },
+      });
+    if (omit) return route.fulfill({ json: { rooms: [] } });
+    return route.fallback();
+  });
+  await notify('room.updated', scene.room.id, scene.room.id);
+  await expect(runnerDetail(page).getByRole('alert')).toContainText(
+    'Room catalog 503',
+  );
+  await expect(room).toHaveValue(scene.room.id);
+  const retry = runnerDetail(page).getByRole('button', { name: 'Retry Rooms' });
+  status = 403;
+  await retry.click();
+  await expect(runnerDetail(page).getByRole('alert')).toContainText(
+    'Room catalog 403',
+  );
+  await expect(
+    room.locator('option', { hasText: scene.room.name }),
+  ).toHaveCount(0);
+  await expect(run).toBeDisabled();
+  await form.dispatchEvent('submit');
+  expect(scene.agents).toHaveLength(0);
+  expect(scene.shares).toHaveLength(0);
+  expect(scene.sends).toHaveLength(0);
+  await runnerApp(page).screenshot({
+    path: info.outputPath('denied-verification-rooms.png'),
+  });
+  status = 200;
+  omit = true;
+  await retry.click();
+  await expect(
+    form.getByRole('button', { name: 'Create a Room in Workspace…' }),
+  ).toBeVisible();
+  await expect(run).toBeDisabled();
+  omit = false;
+  await notify('room.updated', scene.room.id, scene.room.id);
+  await expect(room).toHaveValue(scene.room.id);
+  await expect(run).toBeEnabled();
+});
 
 test('Late sample preparation cannot share or navigate after switching Runners', async ({
   page,

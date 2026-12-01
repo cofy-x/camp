@@ -265,8 +265,6 @@ export function isActiveRun(run: Pick<Run, 'status'>) {
 const id = encodeURIComponent;
 
 export const workspaceApi = {
-  rooms: (signal?: AbortSignal) =>
-    request<{ rooms: Room[] }>('/rooms', { signal }),
   agents: (signal?: AbortSignal) =>
     request<{ agents: Agent[] }>('/agents', { signal }),
   createRoom: (name: string, requestId: string) =>

@@ -1,57 +1,53 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button, Checkbox } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
-import { workspaceApi, type Agent } from '../workspace/api';
-import { runnersApi, type ExecutionDefaults, type Runner } from './api';
+import type { Agent } from '../workspace/api';
+import { useRead } from '../../shared/reads/useRead';
+import {
+  runnerGrantsPath,
+  runnersApi,
+  type ExecutionDefaults,
+  type Runner,
+} from './api';
 
 export function RunnerPermissions({
   runner,
   defaults,
+  active,
   onSaved,
 }: {
   runner: Runner;
+  active: boolean;
   defaults: ExecutionDefaults | null;
   onSaved: () => void;
 }) {
   const { user } = useAccount();
   const manage = user.role === 'admin' || runner.ownerUserId === user.id;
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [grants, setGrants] = useState<string[] | null>(null);
-  const [refresh, setRefresh] = useState(0);
+  const showGrants = manage && !runner.revoked && !runner.teamShared;
+  const agentsRead = useRead<{ agents: Agent[] }>(
+    showGrants ? '/agents' : null,
+    { enabled: active },
+  );
+  const grantsRead = useRead<{ agentIds: string[] }>(
+    showGrants ? runnerGrantsPath(runner.id) : null,
+    { enabled: active },
+  );
+  const agents = agentsRead.data?.agents.filter(
+    (agent) => !runner.ownerUserId || agent.ownerUserId !== runner.ownerUserId,
+  );
+  const grants = grantsRead.data?.agentIds;
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (!manage || runner.revoked) return;
-    const controller = new AbortController();
-    void Promise.all([
-      workspaceApi.agents(controller.signal),
-      runnersApi.agents(runner.id, controller.signal),
-    ])
-      .then(([list, allowed]) => {
-        if (controller.signal.aborted) return;
-        setAgents(list.agents);
-        setGrants(allowed.agentIds);
-        setError('');
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            error instanceof Error
-              ? error.message
-              : 'Could not load Runner permissions.',
-          );
-      });
-    return () => controller.abort();
-  }, [manage, runner.id, runner.revoked, refresh]);
+  const [saveError, setSaveError] = useState('');
+  const error = saveError || agentsRead.error || grantsRead.error;
 
   async function save(action: () => Promise<unknown>) {
     setPending(true);
-    setError('');
+    setSaveError('');
     try {
       await action();
       onSaved();
     } catch (error) {
-      setError(
+      setSaveError(
         error instanceof Error
           ? error.message
           : 'Runner settings were not saved.',
@@ -148,40 +144,32 @@ export function RunnerPermissions({
                   </p>
                 )}
                 <h3>Allow specific Agents</h3>
-                {grants === null ? (
+                {!grants || !agents ? (
                   !error && <p role="status">Loading permissions…</p>
                 ) : (
                   <div className="camp-runner-grants">
-                    {agents
-                      .filter(
-                        (agent) =>
-                          !runner.ownerUserId ||
-                          agent.ownerUserId !== runner.ownerUserId,
-                      )
-                      .map((agent) => (
-                        <Checkbox
-                          key={agent.id}
-                          label={agent.name}
-                          checked={grants.includes(agent.id)}
-                          disabled={pending}
-                          onChange={(event) => {
-                            const allow = event.target.checked;
-                            void save(async () => {
-                              const result = await runnersApi.grantAgent(
-                                runner.id,
-                                agent.id,
-                                allow,
-                              );
-                              setGrants(result.agentIds);
-                            });
-                          }}
-                        />
-                      ))}
-                    {!agents.some(
-                      (agent) =>
-                        !runner.ownerUserId ||
-                        agent.ownerUserId !== runner.ownerUserId,
-                    ) && <p>No other Agents to grant access to.</p>}
+                    {agents.map((agent) => (
+                      <Checkbox
+                        key={agent.id}
+                        label={agent.name}
+                        checked={grants.includes(agent.id)}
+                        disabled={pending}
+                        onChange={(event) => {
+                          const allow = event.target.checked;
+                          void save(async () => {
+                            await runnersApi.grantAgent(
+                              runner.id,
+                              agent.id,
+                              allow,
+                            );
+                            await grantsRead.refresh();
+                          });
+                        }}
+                      />
+                    ))}
+                    {!agents.length && (
+                      <p>No other Agents to grant access to.</p>
+                    )}
                   </div>
                 )}
               </>
@@ -203,7 +191,9 @@ export function RunnerPermissions({
           <Button
             disabled={pending}
             onClick={() => {
-              setRefresh((value) => value + 1);
+              setSaveError('');
+              void agentsRead.refresh();
+              void grantsRead.refresh();
               onSaved();
             }}
           >

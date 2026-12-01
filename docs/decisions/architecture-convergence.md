@@ -312,6 +312,10 @@ Two builds in the same checkout could both compile the second build's dashboard 
 
 The setup form derives defaults before taking ownership. If another stopped setup replaced a CA file while the earlier invocation checked its bundle, the earlier invocation could restore the stale trust setting. BeginSetup now verifies the presence and complete saved contents of the expected registration before changing credentials or contacting the Server. The same owner covers enrollment, explicit grant changes, installation and the final observation. Clearing grants canonicalizes empty collections to their saved representation so the next startup recognizes the resulting observation. Local regression cases exercised the CA race, new versus existing records and recovery with pending credentials. CLI and daemon race suites and affected vet passed.
 
+### Runner verification Rooms and grants
+
+Runner verification resolves its selected Room against the current authorized catalog before creating an Agent or sending a sample. Runner permissions read the Agent catalog and selected Runner's grants only while that view is visible. The former local reads retained a Room or grant controls after access changed. The browser regressions covered denied and omitted Rooms, restored access, denial of either grant catalog, suspension on another tab and a lost reply after a committed grant removal. An explicit refresh recovered the outcome with one write. Ten cases passed across five browser configurations and all 27 Chromium Runner cases passed. Read-store tests distinguish the encoded Runner identity during invalidation.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

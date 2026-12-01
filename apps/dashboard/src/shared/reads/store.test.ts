@@ -564,6 +564,20 @@ describe('notification routing', () => {
     ).toBe(false);
   });
 
+  it('refreshes grant identities only for the Runner that changed', () => {
+    const grants = '/runners/studio%2Fone/agents';
+    expect(
+      affectedRead(grants, event('runner.updated', '', 'studio/one')),
+    ).toBe(true);
+    expect(
+      affectedRead(grants, event('runner.updated', '', 'studio/two')),
+    ).toBe(false);
+    expect(affectedRead(grants, event('agent.updated', '', 'agent'))).toBe(
+      false,
+    );
+    expect(affectedRead(grants, event('team.changed'))).toBe(true);
+  });
+
   it('reconciles derived queue reasons without loading full executions or logs', () => {
     for (const change of [
       event('runner.updated', '', 'runner-one'),

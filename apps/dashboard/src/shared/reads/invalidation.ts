@@ -78,6 +78,8 @@ export function affectedRead(path: string, event: WorkspaceEvent): boolean {
       (type === 'resource.updated' || type === 'upload.created')
     );
   }
+  if (family === 'runners' && route.endsWith('/agents'))
+    return type === 'runner.updated' && entity === event.entityId;
   if (route.startsWith('/runners/') && route.endsWith('/sources'))
     return type === 'runner.updated' || type === 'source_import.updated';
   if (route.startsWith('/runners') || route.startsWith('/settings/'))

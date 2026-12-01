@@ -38,6 +38,8 @@ An open assessment reads frozen context by evaluation, record kind and offset. T
 
 The Room notes index supplies current rows and their edit baselines. Selecting a revision subscribes to its exact note path, and returning to the current row checks the current detail path. Denial hides the note and its controls until retry succeeds. Editing a note suspends the index rows’ detail reads.
 
+Runner verification reads the Room catalog while choosing a sample target. A new submission requires the chosen Room in the accepted catalog. On Access, a private Runner’s specific-Agent controls require both the Agent catalog and its own grant list. Grant changes invalidate the affected Runner’s grants.
+
 Complete a slow active read, then perform a needed follow-up when notifications arrive. Do not create a cancel/restart loop for each event. Suspend read subscriptions for shaded windows and hidden documents without discarding their mounted interaction state; revalidate on return. Optional apps load inside their existing window and recover a failed chunk locally.
 
 Keep browser queries/commands on HTTP and observations on the shared reconnectable SSE subscription. Capture the startup frontier before domain reads; reconnect from the durable event cursor. Commit notifications before waking readers, and retain durable replay/repair independently of process-local wakeups. Runner control and model traffic retain their separate [execution protocol](architecture.md#remote-execution-and-recovery).

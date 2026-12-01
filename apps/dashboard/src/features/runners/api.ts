@@ -141,6 +141,10 @@ export interface RunnerInstallation {
 
 const id = encodeURIComponent;
 
+export function runnerGrantsPath(runnerId: string) {
+  return `/runners/${id(runnerId)}/agents`;
+}
+
 export const runnersApi = {
   saveDefault: (
     scope: 'personal' | 'team',
@@ -151,13 +155,9 @@ export const runnersApi = {
       method: 'PATCH',
       json: { scope, runnerId, revision },
     }),
-  agents: (runnerId: string, signal?: AbortSignal) =>
-    request<{ agentIds: string[] }>(`/runners/${id(runnerId)}/agents`, {
-      signal,
-    }),
   grantAgent: (runnerId: string, agentId: string, allow: boolean) =>
     request<{ agentIds: string[] }>(
-      `/runners/${id(runnerId)}/agents/${id(agentId)}`,
+      `${runnerGrantsPath(runnerId)}/${id(agentId)}`,
       { method: allow ? 'PUT' : 'DELETE', json: {} },
     ),
   enroll: (name: string) =>
