@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button, PixelIcon, Select } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
-import { useRead } from '../../shared/reads/useRead';
+import { useRead, useReadPage } from '../../shared/reads/useRead';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
 import { useRecordedOperation } from '../../team/useRecordedOperation';
@@ -12,6 +12,7 @@ import { EvidenceRecord } from '../workitems/WorkRecord';
 import type { Message } from '../workspace/api';
 import {
   memoryApi,
+  memoryPath,
   memorySourceLabel,
   type Memory,
   type MemoryInput,
@@ -171,18 +172,26 @@ function MemoryForm({
 
 function MemoryRecord({
   memory,
+  active,
   onEdit,
   onChanged,
 }: {
   memory: Memory;
+  active: boolean;
   onEdit: () => void;
   onChanged: () => void;
 }) {
   const { user } = useAccount();
   const team = useTeam();
-  const [historical, setHistorical] = useState<Memory | null>(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [path, setPath] = useState<string | null>(null);
+  const currentPath = memoryPath(memory.id);
+  const read = useReadPage<{ memory: Memory }>(path, memory.id, {
+    enabled: active,
+  });
+  const historical =
+    read.displayed && read.displayed.path !== currentPath
+      ? read.displayed.data.memory
+      : undefined;
   const visible = historical ?? memory;
   const canEdit = memory.authorUserId === user.id || user.role === 'admin';
   const operation = useRecordedOperation(
@@ -191,101 +200,98 @@ function MemoryRecord({
     onChanged,
   );
 
-  async function read(revision?: number) {
-    setLoading(true);
-    try {
-      const { memory } = await memoryApi.get(visible.id, revision);
-      setHistorical(revision ? memory : null);
-      setError('');
-    } catch (error) {
-      setError(
-        error instanceof Error
-          ? error.message
-          : 'Could not read this revision.',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
+  const feedback = read.error && (
+    <p className="app-error" role="alert">
+      {read.error}{' '}
+      <Button onClick={() => void read.refresh()}>Retry Revision</Button>
+    </p>
+  );
   return (
     <li className="work-item-record memory-record">
-      {historical && (
-        <strong>
-          Historical revision {historical.revision}
-          {historical.current ? ' · Current' : ''}
-        </strong>
-      )}
-      <pre>{visible.content}</pre>
-      <small>
-        {memorySourceLabel[visible.provenance.kind]} ·{' '}
-        {new Date(visible.createdAt).toLocaleString()}
-        {!historical && ` · Revision ${visible.revision}`}
-      </small>
-      {visible.provenance.sourceEventId && (
-        <EvidenceRecord
-          key={visible.provenance.sourceEventId}
-          id={visible.provenance.sourceEventId}
-        />
-      )}
-      {visible.provenance.messageId && (
-        <Button
-          onClick={() =>
-            void team.navigate({
-              roomId: visible.roomId,
-              messageId: visible.provenance.messageId,
-            })
-          }
-        >
-          Original message
-        </Button>
-      )}
-      {visible.provenance.path && (
-        <details>
-          <summary className="p9-body-text">{visible.provenance.path}</summary>
-          <dl className="automation-facts">
-            <dt>File revision</dt>
-            <dd>{visible.provenance.commit}</dd>
-          </dl>
-        </details>
-      )}
-      {error && (
-        <p className="app-error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="app-actions">
-        {visible.revision > 1 && (
-          <Button
-            disabled={loading}
-            onClick={() => void read(visible.revision - 1)}
-          >
-            Previous Revision
-          </Button>
-        )}
-        {historical && (
-          <Button disabled={loading} onClick={() => void read()}>
-            Current Revision
-          </Button>
-        )}
-        {!historical && canEdit && (
-          <>
-            <Button disabled={operation.blocked} onClick={onEdit}>
-              Revise…
-            </Button>
+      {!read.accessDenied && (
+        <>
+          {historical && (
+            <strong>
+              Historical revision {historical.revision}
+              {historical.current ? ' · Current' : ''}
+            </strong>
+          )}
+          <pre>{visible.content}</pre>
+          <small>
+            {memorySourceLabel[visible.provenance.kind]} ·{' '}
+            {new Date(visible.createdAt).toLocaleString()}
+            {!historical && ` · Revision ${visible.revision}`}
+          </small>
+          {visible.provenance.sourceEventId && (
+            <EvidenceRecord
+              key={visible.provenance.sourceEventId}
+              id={visible.provenance.sourceEventId}
+              active={active}
+            />
+          )}
+          {visible.provenance.messageId && (
             <Button
-              disabled={operation.blocked}
               onClick={() =>
-                void operation.run((requestId) =>
-                  memoryApi.retract(memory.id, memory.revision, requestId),
-                )
+                void team.navigate({
+                  roomId: visible.roomId,
+                  messageId: visible.provenance.messageId,
+                })
               }
             >
-              Remove note
+              Original message
             </Button>
-          </>
-        )}
-      </div>
+          )}
+          {visible.provenance.path && (
+            <details>
+              <summary className="p9-body-text">
+                {visible.provenance.path}
+              </summary>
+              <dl className="automation-facts">
+                <dt>File revision</dt>
+                <dd>{visible.provenance.commit}</dd>
+              </dl>
+            </details>
+          )}
+          <div className="app-actions">
+            {visible.revision > 1 && (
+              <Button
+                disabled={read.refreshing}
+                onClick={() =>
+                  setPath(memoryPath(memory.id, visible.revision - 1))
+                }
+              >
+                Previous Revision
+              </Button>
+            )}
+            {historical && (
+              <Button
+                disabled={read.refreshing}
+                onClick={() => setPath(currentPath)}
+              >
+                Current Revision
+              </Button>
+            )}
+            {!historical && canEdit && (
+              <>
+                <Button disabled={operation.blocked} onClick={onEdit}>
+                  Revise…
+                </Button>
+                <Button
+                  disabled={operation.blocked}
+                  onClick={() =>
+                    void operation.run((requestId) =>
+                      memoryApi.retract(memory.id, memory.revision, requestId),
+                    )
+                  }
+                >
+                  Remove note
+                </Button>
+              </>
+            )}
+          </div>
+        </>
+      )}
+      {feedback}
       {operation.feedback}
     </li>
   );
@@ -382,6 +388,7 @@ export function RoomMemory({
             <MemoryRecord
               key={memory.id}
               memory={memory}
+              active={editing === null}
               onEdit={() => void select(memory.id)}
               onChanged={() => {
                 if (query === search) void read.refresh();

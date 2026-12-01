@@ -3036,9 +3036,57 @@ test('memory is room-scoped, versioned and recoverable without granting work', a
     .getByRole('button', { name: 'Previous Revision', exact: true })
     .click();
   await expect(memory.locator('pre')).toHaveText(original);
-  await memory
-    .getByRole('button', { name: 'Current Revision', exact: true })
-    .click();
+  let status = 403;
+  const revisions: (string | null)[] = [];
+  await page.route('**/api/memories/*', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    revisions.push(new URL(route.request().url()).searchParams.get('revision'));
+    return status === 200
+      ? route.fallback()
+      : route.fulfill({ status, json: { error: `Revision read ${status}` } });
+  });
+  const current = memory.getByRole('button', {
+    name: 'Current Revision',
+    exact: true,
+  });
+  const previous = memory.getByRole('button', {
+    name: 'Previous Revision',
+    exact: true,
+  });
+  const retry = memory.getByRole('button', {
+    name: 'Retry Revision',
+    exact: true,
+  });
+  await current.click();
+  await expect(memory.getByRole('alert')).toContainText('Revision read 403');
+  await memory.screenshot({
+    path: test.info().outputPath('denied-note-revision.png'),
+  });
+  await expect(memory.locator('pre')).toHaveCount(0);
+  await expect(current).toHaveCount(0);
+  await expect(memory.getByRole('button', { name: 'Revise…' })).toHaveCount(0);
+  status = 503;
+  await retry.click();
+  await expect(memory.getByRole('alert')).toContainText('Revision read 503');
+  await expect(memory.locator('pre')).toHaveCount(0);
+  status = 200;
+  await retry.click();
+  await expect(memory.locator('pre')).toHaveText(updated);
+  expect(revisions.at(-1)).toBeNull();
+  status = 503;
+  await previous.click();
+  await expect(memory.getByRole('alert')).toContainText('Revision read 503');
+  await expect(memory.locator('pre')).toHaveText(original);
+  status = 403;
+  await retry.click();
+  await expect(memory.getByRole('alert')).toContainText('Revision read 403');
+  await expect(memory.locator('pre')).toHaveCount(0);
+  status = 200;
+  await retry.click();
+  await expect(memory.locator('pre')).toHaveText(original);
+  expect(revisions.at(-1)).toBe('1');
+  await current.click();
+  await expect(memory.locator('pre')).toHaveText(updated);
   await memory
     .getByRole('button', { name: 'Remove note', exact: true })
     .click();

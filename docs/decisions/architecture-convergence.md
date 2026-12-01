@@ -292,6 +292,10 @@ Foreground and service startup now open the registration under the journal direc
 
 Ingress, explicit task commands, Work facts and historical message linking now write the immutable event JSON and its indexed identifiers through the source event storage owner. Each producer still owns admission, routing and notification order inside its transaction. All nine Work fact producers supply empty external and message lookup IDs. The compatibility case checks the original pending status and zero sequence alongside the assigned sequence and accepted status after processing. Seven focused race cases passed before migration. The full storage race suite passed after migration (360 seconds), along with storage vet and the documentation checks.
 
+### Room note revision reads
+
+Room memory now requests a selected revision through the account read store. The Room catalog owns the current row and its edit revision. Historical contents and provenance come from the selected detail response. The previous browser case kept displaying a prior note body after a denied request for the current revision. The corrected view retains an accepted note through a transient failure, removes it on denial and retries the same revision. The expanded browser case passed in Chromium, Firefox, WebKit, touch and short-window Chromium.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.

@@ -44,19 +44,19 @@ interface MemoryReceipt {
 
 const id = encodeURIComponent;
 
+export function memoryPath(memoryId: string, revision?: number) {
+  const path = `/memories/${id(memoryId)}`;
+  return revision === undefined ? path : `${path}?revision=${revision}`;
+}
+
 export const memoryApi = {
-  get: (memory: string, revision?: number, signal?: AbortSignal) =>
-    request<{ memory: Memory }>(
-      `/memories/${id(memory)}${revision ? `?revision=${revision}` : ''}`,
-      { signal },
-    ),
   save: (room: string, memory: string, input: MemoryInput) =>
     request<{ memory: Memory }>(
-      memory ? `/memories/${id(memory)}` : `/rooms/${id(room)}/memories`,
+      memory ? memoryPath(memory) : `/rooms/${id(room)}/memories`,
       { method: memory ? 'PUT' : 'POST', json: input },
     ).then(({ memory }) => ({ kind: 'memory', memory })),
   retract: (memory: string, revision: number, requestId: string) =>
-    request<{ memory: Memory }>(`/memories/${id(memory)}/retract`, {
+    request<{ memory: Memory }>(`${memoryPath(memory)}/retract`, {
       method: 'POST',
       json: { revision, requestId },
     }).then(({ memory }) => ({ kind: 'retract', memory })),
