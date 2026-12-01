@@ -25,6 +25,22 @@ func automationEvent(row sqlgen.AutomationEvent) (e orchestration.SourceEvent, e
 	e.PolicyRevision = row.PolicyRevision
 	return
 }
+
+// insertAutomationEvent freezes the original alongside its lookup columns.
+// SQLite assigns the sequence. Processing updates only change the projection.
+func insertAutomationEvent(ctx context.Context, q *sqlgen.Queries, e orchestration.SourceEvent) (int64, error) {
+	raw, err := json.Marshal(e)
+	if err != nil {
+		return 0, err
+	}
+	return q.InsertAutomationEvent(ctx, sqlgen.InsertAutomationEventParams{
+		ID: e.ID, RoomID: e.RoomID, SourceID: e.SourceID, ThreadKey: e.ThreadKey,
+		Kind: e.Kind, ActorID: e.ActorID, ActorKind: e.ActorKind,
+		MessageID: e.MessageID, ExternalEventID: e.ExternalEventID,
+		Status: e.Status, Value: string(raw),
+	})
+}
+
 func updateAutomationEvent(ctx context.Context, q *sqlgen.Queries, e orchestration.SourceEvent) error {
 	if err := q.UpdateAutomationEvent(ctx, sqlgen.UpdateAutomationEventParams{ID: e.ID, Status: e.Status, EvaluationID: e.EvaluationID, TaskID: e.TaskID, Reason: e.Reason, PolicyRevision: e.PolicyRevision}); err != nil {
 		return err
@@ -40,14 +56,11 @@ func recordAutomationSourceEvent(ctx context.Context, tx *sql.Tx, e orchestratio
 	if eligible {
 		e.Status = "pending"
 	}
-	raw, err := json.Marshal(e)
+	seq, err := insertAutomationEvent(ctx, q, e)
 	if err != nil {
 		return err
 	}
-	e.Seq, err = q.InsertAutomationEvent(ctx, sqlgen.InsertAutomationEventParams{ID: e.ID, RoomID: e.RoomID, SourceID: e.SourceID, ThreadKey: e.ThreadKey, Kind: e.Kind, ActorID: e.ActorID, ActorKind: e.ActorKind, MessageID: e.MessageID, ExternalEventID: e.ExternalEventID, Status: e.Status, Value: string(raw)})
-	if err != nil {
-		return err
-	}
+	e.Seq = seq
 	if err = recordWorkItemSourceEvent(ctx, tx, e, eligible); err != nil {
 		return err
 	}

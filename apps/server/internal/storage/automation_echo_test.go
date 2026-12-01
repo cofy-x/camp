@@ -125,11 +125,11 @@ func TestAutomationDelayedOwnOutputUsesFrozenActorAfterCredentialRotation(t *tes
 func TestAutomationRoomEventRecordsExplicitRunAndPostOnlyDecisions(t *testing.T) {
 	s, admin, _, room, writer, _ := taskFixture(t)
 	for _, scenario := range []struct {
-		input          SendMessageInput
-		status, reason string
+		input                         SendMessageInput
+		initialStatus, status, reason string
 	}{
-		{SendMessageInput{RequestID: newID(), Content: "Perform this explicit work.", RecipientAgentIDs: []string{writer.ID}}, "accepted", "explicit_run"},
-		{SendMessageInput{RequestID: newID(), Content: "Discussion only.", PostOnly: true}, "ignored", "post_only"},
+		{SendMessageInput{RequestID: newID(), Content: "Perform this explicit work.", RecipientAgentIDs: []string{writer.ID}}, "pending", "accepted", "explicit_run"},
+		{SendMessageInput{RequestID: newID(), Content: "Discussion only.", PostOnly: true}, "ignored", "ignored", "post_only"},
 	} {
 		result, err := s.SendMessage(admin, room.ID, scenario.input, roomBudget)
 		if err != nil {
@@ -138,6 +138,14 @@ func TestAutomationRoomEventRecordsExplicitRunAndPostOnlyDecisions(t *testing.T)
 		row, err := s.queries().GetAutomationEvent(ctx, "room:"+result.Message.ID)
 		if err != nil || row.Status != scenario.status || row.Reason != scenario.reason {
 			t.Fatal("source event lost its explicit decision", row, err)
+		}
+		var original orchestration.SourceEvent
+		if err := json.Unmarshal([]byte(row.Value), &original); err != nil {
+			t.Fatal(err)
+		}
+		if original.Seq != 0 || original.Status != scenario.initialStatus || original.Content != scenario.input.Content ||
+			row.Seq <= 0 || row.MessageID != result.Message.ID || row.ExternalEventID != "" || original.MessageID != row.MessageID {
+			t.Fatalf("immutable original or lookup columns changed: original=%+v row=%+v", original, row)
 		}
 	}
 }

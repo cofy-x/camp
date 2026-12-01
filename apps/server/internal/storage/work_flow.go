@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -218,16 +217,11 @@ func releaseWorkTaskReservation(ctx context.Context, q *sqlgen.Queries, t Collab
 }
 
 func insertWorkFact(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, ev orchestration.SourceEvent) error {
-	raw, e := json.Marshal(ev)
-	if e != nil {
-		return e
+	if _, err := insertAutomationEvent(ctx, q, ev); err != nil {
+		return err
 	}
-	_, e = q.InsertAutomationEvent(ctx, sqlgen.InsertAutomationEventParams{ID: ev.ID, RoomID: ev.RoomID, SourceID: ev.SourceID, ThreadKey: ev.ThreadKey, Kind: ev.Kind, ActorID: ev.ActorID, ActorKind: ev.ActorKind, Status: ev.Status, Value: string(raw)})
-	if e != nil {
-		return e
-	}
-	if e = linkWorkEvidence(ctx, q, w, []string{ev.ID}); e != nil {
-		return e
+	if err := linkWorkEvidence(ctx, q, w, []string{ev.ID}); err != nil {
+		return err
 	}
 	return event(ctx, q, "automation.event.updated", w.RoomID, ev.ID)
 }

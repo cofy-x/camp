@@ -288,6 +288,10 @@ The Work and memory context panels now read each frozen page by evaluation, kind
 
 Foreground and service startup now open the registration under the journal directory lock before loading settings, resolving the bundle or opening logs. The same descriptor remains owned while the daemon drains its workers and closes the journal. Acquiring it only after reading settings let startup use an older source or tool grant. A contender presented with a partially prepared synthetic record previously returned a JSON parse error while setup held the lock. It now reports contention. Linux CLI, daemon and remote execution race tests covered startup, receipt recovery and reconnect.
 
+### Immutable source event insertion
+
+Ingress, explicit task commands, Work facts and historical message linking now write the immutable event JSON and its indexed identifiers through the source event storage owner. Each producer still owns admission, routing and notification order inside its transaction. All nine Work fact producers supply empty external and message lookup IDs. The compatibility case checks the original pending status and zero sequence alongside the assigned sequence and accepted status after processing. Seven focused race cases passed before migration. The full storage race suite passed after migration (360 seconds), along with storage vet and the documentation checks.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.
