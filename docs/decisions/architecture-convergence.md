@@ -374,5 +374,8 @@ A shipped preparation sequence could retain the project digest and path before i
 
 ## Remaining work
 
+- Decide whether overlapping administrator edits to one model setting require a conflict response. Current field-level PATCH semantics and the decision boundary are documented under [concurrent model settings edits](../architecture.md#concurrent-model-settings-edits).
+- Design a compatible durable sort key for [indexed timestamps](../architecture.md#ordering-indexed-timestamps). The browser comparison fix preserves current SQL cursors. A storage migration must qualify old cursors, mixed timestamp precisions and query plans before rollout.
+
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.
 - Reconsider mutation locking across Resources after measuring overlapping writes, peak memory and the age of the acquired publication lease. The four role-specific managers can already overlap. Read and streaming archive paths do not take the mutation lock. A concurrency change must account for simultaneous old and new file snapshots and preserve the stopped maintenance contract.

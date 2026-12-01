@@ -310,6 +310,16 @@ Runner check/output reports assume a trusted machine; they are not remote attest
 
 Address shared-data correctness and contradictions in the shipped workflow first, then use measurements to select checkpoint or lifecycle work. The items below own the remaining implementation work; release milestones and completed implementation sequences belong in retained evidence.
 
+### Concurrent model settings edits
+
+The [model settings store](../apps/server/internal/configuration/models.go) serializes updates and merges only submitted fields with the latest managed settings. Two administrators can edit different fields independently. When both submit the same field, the last accepted PATCH determines its value. The [settings API](api.md#settings) exposes the resulting revision. Requiring confirmation for overlapping edits would change the write contract and needs a product decision about field-level or whole-form conflicts.
+
+### Ordering indexed timestamps
+
+[Review list pages](../apps/server/internal/storage/queries/review_list.sql) seek the existing text index by creation timestamp and ID. The [storage clock](../apps/server/internal/storage/values.go) emits UTC timestamps with variable fractional precision. An indexed descending query on two instants in the same second returned `.1234567Z` before the later `.123456789Z`. Existing cursors continue in that same index order. Other time-based list indexes also use the stored text.
+
+Changing durable order needs a migration design covering existing cursor frontiers, rows with different precisions and all affected indexes. Keep stored instants, original records and existing page traversal available across the transition. Verify same-second history in both directions and measure indexed access on large histories before adopting a new key.
+
 ### Work and Runner costs
 
 The Dashboard uses the [current Work projection](api.md#work-items) and opens bounded history when requested. [Library](../apps/server/internal/storage/queries/library.sql) reads display provenance with one query. [Activity](api.md#personal-state) separates an indexed unread count from paged notices. The [Task sweep](../apps/server/internal/remoteruns/scheduler.go) reads candidate identities and enters a writer transaction only when reconciliation can advance. The [Runner journal](../apps/server/internal/daemon/journal.go) accounts for inserted rows and UTF-8 bytes in the event transaction, backfills existing journals at open and retires aggregate rows with the accepted terminal receipt.
