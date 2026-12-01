@@ -6,12 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, type Page, type TestInfo } from '@playwright/test';
-
-const binary = join(
-  process.cwd(),
-  'dist',
-  process.platform === 'win32' ? 'camp.exe' : 'camp',
-);
+import { readBrowserManifest } from '../scripts/browser-fixture';
 
 export async function remoteBrowserEnvironment(
   info: TestInfo,
@@ -20,6 +15,7 @@ export async function remoteBrowserEnvironment(
     'notes.md': '# Source notes\n\nKeep this original unchanged.\n',
   },
 ) {
+  const { manifest } = await readBrowserManifest();
   const directory = await mkdtemp(join(tmpdir(), `camp-remote-${browser}-`));
   const listener = createServer();
   await new Promise<void>((resolve, reject) => {
@@ -41,7 +37,7 @@ export async function remoteBrowserEnvironment(
   );
 
   function launch(args: string[]) {
-    const child = spawn(binary, args, {
+    const child = spawn(manifest.binary, args, {
       cwd: directory,
       env: environment,
       stdio: ['pipe', 'pipe', 'pipe'],

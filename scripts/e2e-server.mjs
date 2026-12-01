@@ -1,9 +1,8 @@
 import { spawn } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { browserFixture } from './browser-fixture.ts';
+import { browserFixture, writeBrowserManifest } from './browser-fixture.ts';
 import { binary, command, dispose, root, scratch, waitFor } from './lib.mjs';
 
 const { port, baseURL } = browserFixture();
@@ -19,7 +18,11 @@ await new Promise((resolve, reject) =>
 );
 const dir = await scratch();
 const buildDir = join(dir, 'build');
-const manifestPath = join(dir, 'session.json');
+const manifestURL = pathToFileURL(join(dir, 'session.json'));
+const manifest = {
+  binary: join(buildDir, 'dist', basename(binary)),
+  dataDir: join(dir, 'data'),
+};
 const children = [];
 let stopping = false;
 
@@ -38,15 +41,9 @@ try {
     '--browser-fixture',
     buildDir,
   ]);
-  await writeFile(
-    manifestPath,
-    JSON.stringify({ dataDir: join(dir, 'data') }),
-    {
-      mode: 0o600,
-    },
-  );
+  await writeBrowserManifest(manifestURL, manifest);
   if (stopping) throw new Error('Browser test startup was cancelled.');
-  const child = spawn(join(buildDir, 'dist', basename(binary)), [], {
+  const child = spawn(manifest.binary, [], {
     cwd: dir,
     stdio: ['ignore', 'inherit', 'pipe'],
     env: {
@@ -54,7 +51,7 @@ try {
       HOME: process.env.HOME,
       LANG: 'C.UTF-8',
       ADDR: `127.0.0.1:${port}`,
-      DATA_DIR: join(dir, 'data'),
+      DATA_DIR: manifest.dataDir,
       // A fresh, keyless installation: no inherited model or runtime settings.
     },
   });
@@ -67,10 +64,7 @@ try {
     if (!stopping) void shutdown(code || 0);
   });
   await waitFor(`${baseURL}/api/health`, child);
-  if (!stopping)
-    console.log(
-      `Camp browser fixture ready ${pathToFileURL(manifestPath).href}`,
-    );
+  if (!stopping) console.log(`Camp browser fixture ready ${manifestURL.href}`);
 } catch (error) {
   if (!stopping) {
     console.error(error);

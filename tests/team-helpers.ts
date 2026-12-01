@@ -1,6 +1,9 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import {
+  readBrowserManifest,
+  writeBrowserManifest,
+} from '../scripts/browser-fixture';
 import type { User } from '../apps/dashboard/src/team/api';
 import {
   expect,
@@ -90,14 +93,7 @@ export async function openInboxActivity(page: Page) {
 let ownerCookies: Awaited<ReturnType<BrowserContext['cookies']>> = [];
 
 export async function signIn(page: Page) {
-  const fixture = process.env.CAMP_E2E_MANIFEST;
-  if (!fixture)
-    throw new Error('The browser Server did not provide its session manifest.');
-  const manifestPath = fileURLToPath(fixture);
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
-    dataDir: string;
-    ownerCookies?: Awaited<ReturnType<BrowserContext['cookies']>>;
-  };
+  const { url, manifest } = await readBrowserManifest();
   // Browser projects share the runner's temporary server. Reuse its already
   // authenticated owner session instead of consuming the real sign-in limiter
   // for every browser. The private manifest is deleted when that server stops.
@@ -131,9 +127,7 @@ export async function signIn(page: Page) {
     .click();
   await expect(workspace(page)).toBeVisible();
   ownerCookies = await page.context().cookies();
-  await writeFile(manifestPath, JSON.stringify({ ...manifest, ownerCookies }), {
-    mode: 0o600,
-  });
+  await writeBrowserManifest(url, { ...manifest, ownerCookies });
 }
 
 export async function mockMemberRole(page: Page) {

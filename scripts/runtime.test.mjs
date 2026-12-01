@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
-import { browserFixture } from './browser-fixture.ts';
+import { browserFixture, readBrowserManifest } from './browser-fixture.ts';
 import { command, root, stop, waitFor } from './lib.mjs';
 
 test('browser fixture canonicalizes decimal ports for listener and navigation', () => {
@@ -73,7 +73,6 @@ test(
       await rm(dir, { recursive: true, force: true });
     });
     await mkdir(join(dir, 'scripts'));
-    await mkdir(join(dir, 'dist'));
     for (const file of [
       'package.json',
       'scripts/e2e-server.mjs',
@@ -88,17 +87,17 @@ test(
       import { join } from 'node:path';
       const dist = join(process.argv[3], 'dist');
       mkdirSync(dist, { recursive: true });
-      copyFileSync('dist/camp', join(dist, 'camp'));
+      copyFileSync('scripts/fake-server', join(dist, 'camp'));
       console.log('build ready');
       process.stdin.once('data', () => process.exit(0));
     `,
     );
     await writeFile(
-      join(dir, 'dist/camp'),
+      join(dir, 'scripts/fake-server'),
       `#!/usr/bin/env node
       import { createServer } from 'node:http';
       const [host, port] = process.env.ADDR.split(':');
-      createServer((_, reply) => reply.end('healthy')).listen(+port, host, () => {
+      createServer((_, reply) => reply.end(process.argv[1])).listen(+port, host, () => {
         console.error('msg="desktop listening" url=http://' + process.env.ADDR + ' data=fixture');
       });
     `,
@@ -132,6 +131,9 @@ test(
     assert.match(ready, /^Camp browser fixture ready file:/);
     const manifest = new URL(ready.slice('Camp browser fixture ready '.length));
     const original = await readFile(manifest, 'utf8');
+    const { manifest: session } = await readBrowserManifest(manifest.href);
+    const response = await fetch(`http://127.0.0.1:${port}/api/health`);
+    assert.equal(session.binary, await response.text());
     loser.proc.stdin.end('go');
     assert.equal((await loser.exited)[0], 1);
     assert.equal((await loser.lines.next()).done, true);
@@ -140,6 +142,7 @@ test(
     winner.proc.kill('SIGTERM');
     assert.equal((await winner.exited)[0], 0);
     await assert.rejects(access(manifest), { code: 'ENOENT' });
+    await assert.rejects(access(session.binary), { code: 'ENOENT' });
   },
 );
 

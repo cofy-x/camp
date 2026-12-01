@@ -364,6 +364,10 @@ Resource metadata reads, revision-checked changes and administrator imports live
 
 The Server emits UTC RFC3339Nano timestamps with variable fractional precision. The import merge previously discarded a newer uploading observation, and the Files tab showed none of 25 retained files when its complete response followed the summary by one nanosecond. Dashboard now compares the full instant for import responses, accepted Run summaries and details, and thread Run selection. Display formatting and elapsed-time checks keep their original precision. Both reproductions passed after migrating all four order comparisons. All 273 frontend tests and 50 inspector checks across the three desktop engines, touch and short Chromium passed, as did typechecking, lint, formatting and documentation checks.
 
+### Private browser binary for nested Servers and Runners
+
+A clean checkout at daa36cc ran 1,292 browser cases. Four failed, one per project, because a nested Server read the checkout dist/camp before a separate build created it. Running the same four cases after that build passed. The launcher now records its compiled executable in the private session manifest. Nested Servers and Runners read that same path and shutdown removes the binary with the fixture. All 48 cases from the four dependent specs then passed in a fresh checkout without a dist/camp, with no skips or retries. The launcher, typecheck, lint, format and docs checks passed.
+
 ## Remaining work
 
 - Reconsider the [external answer lookup](../../apps/server/internal/storage/automation_tasks.go) when measurements show many tasks waiting on the same source thread. SQLite already seeks the subscription index and task primary key. The supported one-task fixture decoded one 1,742-byte snapshot and averaged 23.6 microseconds over 100 warm lookups. Preserve exact question identity, sent delivery and current authorization in any future projection.
