@@ -151,6 +151,35 @@ func TestSetupRejectsEarlierDefaultsAfterConcurrentCAChange(t *testing.T) {
 	}
 }
 
+func TestSetupChecksTheRegistrationUsedForPrompts(t *testing.T) {
+	for _, exists := range []bool{true, false} {
+		t.Run(map[bool]string{true: "saved connection", false: "new connection"}[exists], func(t *testing.T) {
+			config := daemon.Config{DataDir: t.TempDir(), ServerURL: "https://camp.example", Name: "Fixture", RunnerID: "runner", RegistrationID: "registration", StorageID: "storage", Executor: "fixture", Slots: 1}
+			prompt := "Camp Server URL"
+			answers := config.ServerURL + "\n" + config.Name + "\nfixture-code\n"
+			if exists {
+				writeTestSetupConfig(t, config)
+				prompt = "Using saved connection"
+				answers = ""
+			}
+			var changed bool
+			output := setupProgressHook(func(b []byte) {
+				if !changed && strings.Contains(string(b), prompt) {
+					config.DockerSocket = "/current.sock"
+					writeTestSetupConfig(t, config)
+					changed = true
+				}
+			})
+			input := runnerInput{reader: strings.NewReader(answers), isTerminal: func(io.Reader) bool { return true }, readSecret: readConnectionCode}
+			err := runRunnerWithInput(t.Context(), []string{"setup", "--executor", "fixture", "--data-dir", config.DataDir, "--docker-socket", "/earlier.sock"}, output, input)
+			current, readErr := daemon.LoadConfig(config.DataDir)
+			if !changed || err == nil || !strings.Contains(err.Error(), "settings changed") || readErr != nil || current.DockerSocket != "/current.sock" {
+				t.Fatalf("prompt used a different registration basis: changed=%t socket=%q setup=%v read=%v", changed, current.DockerSocket, err, readErr)
+			}
+		})
+	}
+}
+
 func TestSetupRetainsOwnershipAfterEnrollment(t *testing.T) {
 	config := daemon.Config{DataDir: t.TempDir(), ServerURL: "https://camp.example", RunnerID: "runner", StorageID: "storage", RegistrationID: "registration", Credential: "fixture", Name: "Fixture", Slots: 1, Executor: "fixture"}
 	writeTestSetupConfig(t, config)

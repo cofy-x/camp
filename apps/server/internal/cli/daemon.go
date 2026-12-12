@@ -175,34 +175,19 @@ On Mac use service enable-login / disable-login to choose login startup.
 		}
 	})
 	interactive := input.isTerminal(input.reader)
-	if action == "setup" && !interactive && directory != "" {
-		var err error
-		location, err := savedRunnerSetupLocation(runnerSetupLocation{directory, server, name})
+	var previous *daemon.Config
+	var err error
+	if action == "setup" {
+		location, err := resolveRunnerSetup(input.reader, output, runnerSetupLocation{directory: directory, server: server, name: name}, interactive)
 		if err != nil {
 			return err
 		}
-		directory, server, name = location.directory, location.server, location.name
-	}
-	if action == "setup" && !interactive && (directory == "" || server == "" || name == "") {
-		return errors.New("Noninteractive setup requires --server, --name and --data-dir; provide --code-file for a new connection")
-	}
-	if action == "setup" && interactive {
-		location, err := promptRunnerSetup(input.reader, output, runnerSetupLocation{directory: directory, server: server, name: name})
+		directory, server, name, previous = location.directory, location.server, location.name, location.previous
+	} else {
+		directory, err = runnerConfigDirectory(directory)
 		if err != nil {
 			return err
 		}
-		directory, server, name = location.directory, location.server, location.name
-	}
-	if directory == "" {
-		base, err := os.UserConfigDir()
-		if err != nil {
-			return err
-		}
-		directory = filepath.Join(base, "camp", "runner")
-	}
-	directory, err := filepath.Abs(directory)
-	if err != nil {
-		return err
 	}
 	if action == "status" {
 		return runRunnerStatus(ctx, directory, output, jsonOutput)
@@ -257,11 +242,7 @@ On Mac use service enable-login / disable-login to choose login startup.
 		}
 		return runner.Run(ctx, output)
 	}
-	previous, loadErr := daemon.LoadConfig(directory)
-	if loadErr != nil && !errors.Is(loadErr, os.ErrNotExist) {
-		return loadErr
-	}
-	if loadErr == nil {
+	if previous != nil {
 		if !explicitExecutor {
 			executor = previous.Executor
 		}
@@ -294,7 +275,7 @@ On Mac use service enable-login / disable-login to choose login startup.
 		return errors.New("Native tool roots apply only to Mac Runners")
 	}
 	updateToolRoots := clearToolRoots || len(toolRoots) > 0
-	if !updateToolRoots {
+	if !updateToolRoots && previous != nil {
 		toolRoots = previous.ToolRoots
 	}
 	if len(toolRoots) > 0 {
@@ -309,17 +290,17 @@ On Mac use service enable-login / disable-login to choose login startup.
 	if replaceSources && len(sources) == 0 {
 		return errors.New("Provide --source with --replace-sources; use --clear-sources to revoke every alias")
 	}
-	if loadErr == nil && len(sources) > 0 && !replaceSources && !maps.Equal(map[string]string(sources), previous.Sources) {
+	if previous != nil && len(sources) > 0 && !replaceSources && !maps.Equal(map[string]string(sources), previous.Sources) {
 		return errors.New("Source aliases differ from the saved configuration. Stop this Runner and repeat setup with --replace-sources and the complete --source map, or --clear-sources")
 	}
-	if loadErr == nil && replaceSources {
+	if previous != nil && replaceSources {
 		resolved, sourceErr := daemon.ResolveSources(directory, sources)
 		if sourceErr != nil {
 			return sourceErr
 		}
 		sources = sourceFlags(resolved)
 	}
-	needsCode := loadErr != nil || (previous.PendingToken == "" && previous.RunnerID == "")
+	needsCode := previous == nil || (previous.PendingToken == "" && previous.RunnerID == "")
 	if needsCode && !interactive && !explicitCode {
 		return errors.New("Noninteractive setup requires --code-file; use --code-file - to read the connection code from stdin")
 	}
@@ -423,11 +404,7 @@ On Mac use service enable-login / disable-login to choose login startup.
 			return errors.New("The connection code is too large")
 		}
 	}
-	var expected *daemon.Config
-	if loadErr == nil {
-		expected = &previous
-	}
-	registration, err := daemon.BeginSetup(ctx, daemon.Config{DataDir: directory, ServerURL: strings.TrimRight(server, "/"), Name: name, CAFile: caFile, CAFileSet: explicitCA, Executor: executor, Slots: slots, Sources: sources, ToolRoots: toolRoots, BundleDir: bundle, DockerSocket: docker, RuntimeSource: runtimeSource}, expected, string(data))
+	registration, err := daemon.BeginSetup(ctx, daemon.Config{DataDir: directory, ServerURL: strings.TrimRight(server, "/"), Name: name, CAFile: caFile, CAFileSet: explicitCA, Executor: executor, Slots: slots, Sources: sources, ToolRoots: toolRoots, BundleDir: bundle, DockerSocket: docker, RuntimeSource: runtimeSource}, previous, string(data))
 	if err != nil {
 		return err
 	}

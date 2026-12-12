@@ -18,7 +18,10 @@ type runnerInput struct {
 	readSecret func(io.Reader) ([]byte, error)
 }
 
-type runnerSetupLocation struct{ directory, server, name string }
+type runnerSetupLocation struct {
+	directory, server, name string
+	previous                *daemon.Config
+}
 
 func runnerShellArgument(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
@@ -50,32 +53,56 @@ func runnerNextSteps(output io.Writer, bundle, directory string) error {
 	return err
 }
 
-func promptRunnerSetup(input io.Reader, output io.Writer, location runnerSetupLocation) (runnerSetupLocation, error) {
-	var err error
-	// Choose storage first so a repeated setup can recover the exact registration
-	// instead of prompting for a replacement code or another Server's identity.
+// Take one registration snapshot for prompts, preflight and the final locked
+// comparison. A missing file is also part of the setup's basis.
+func resolveRunnerSetup(input io.Reader, output io.Writer, location runnerSetupLocation, interactive bool) (runnerSetupLocation, error) {
+	missing := errors.New("Noninteractive setup requires --server, --name and --data-dir; provide --code-file for a new connection")
 	if location.directory == "" {
-		base, err := os.UserConfigDir()
+		if !interactive {
+			return location, missing
+		}
+		fallback, err := runnerConfigDirectory("")
 		if err != nil {
 			return location, err
 		}
-		location.directory, err = runnerPrompt(input, output, "Private Runner data directory", filepath.Join(base, "camp", "runner"))
+		location.directory, err = runnerPrompt(input, output, "Private Runner data directory", fallback)
 		if err != nil {
 			return location, err
 		}
 	}
+	var err error
 	location.directory, err = filepath.Abs(location.directory)
 	if err != nil {
 		return location, err
 	}
-	saved, err := savedRunnerSetupLocation(location)
-	if err != nil {
+	previous, err := daemon.LoadConfig(location.directory)
+	if err == nil {
+		if location.server != "" && strings.TrimRight(location.server, "/") != previous.ServerURL {
+			return location, errors.New("This private directory belongs to another Camp Server; choose its saved connection or a different data directory")
+		}
+		if location.name != "" && location.name != previous.Name {
+			return location, errors.New("This private directory already has a Runner identity; rename the Runner in Camp instead of replacing its setup name")
+		}
+		location.previous = &previous
+		usedDefaults := location.server == "" || location.name == ""
+		if location.server == "" {
+			location.server = previous.ServerURL
+		}
+		if location.name == "" {
+			location.name = previous.Name
+		}
+		if interactive && usedDefaults && location.server != "" && location.name != "" {
+			fmt.Fprintln(output, "Using saved connection for", location.name, "at", location.server)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return location, err
 	}
-	if saved.server != "" && saved.name != "" && (saved.server != location.server || saved.name != location.name) {
-		fmt.Fprintln(output, "Using saved connection for", saved.name, "at", saved.server)
+	if !interactive {
+		if location.server == "" || location.name == "" {
+			return location, missing
+		}
+		return location, nil
 	}
-	location = saved
 
 	if location.server == "" {
 		location.server, err = runnerPrompt(input, output, "Camp Server URL", "")
@@ -132,34 +159,4 @@ func runnerPrompt(input io.Reader, output io.Writer, label, fallback string) (st
 		}
 		fmt.Fprintln(output, "Enter a value to continue.")
 	}
-}
-
-// Repeated noninteractive setup uses the same saved connection as the terminal
-// flow. Explicit conflicting names/Servers never replace an existing identity.
-func savedRunnerSetupLocation(location runnerSetupLocation) (runnerSetupLocation, error) {
-	var err error
-	location.directory, err = filepath.Abs(location.directory)
-	if err != nil {
-		return location, err
-	}
-	previous, loadErr := daemon.LoadConfig(location.directory)
-	if errors.Is(loadErr, os.ErrNotExist) {
-		return location, nil
-	}
-	if loadErr != nil {
-		return location, loadErr
-	}
-	if location.server != "" && strings.TrimRight(location.server, "/") != previous.ServerURL {
-		return location, errors.New("This private directory belongs to another Camp Server; choose its saved connection or a different data directory")
-	}
-	if location.name != "" && location.name != previous.Name {
-		return location, errors.New("This private directory already has a Runner identity; rename the Runner in Camp instead of replacing its setup name")
-	}
-	if location.server == "" {
-		location.server = previous.ServerURL
-	}
-	if location.name == "" {
-		location.name = previous.Name
-	}
-	return location, nil
 }
