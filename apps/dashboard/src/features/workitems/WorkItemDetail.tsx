@@ -8,7 +8,7 @@ import { useAccount } from '../../team/AuthContext';
 import { useRead } from '../../shared/reads/useRead';
 import type { Agent, WorkspaceStatus } from '../workspace/api';
 import type { AutomationPolicy } from '../automation/api';
-import { Report } from '../workspace/Report';
+import { Report } from '../../shared/content/Report';
 import { WorkItemActivity } from './WorkItemActivity';
 import { WorkItemRecords } from './WorkItemRecords';
 import { WorkItemResult } from './WorkItemResult';
@@ -548,6 +548,7 @@ export function WorkItemDetail({
                 )}
               {!question && summary && summary !== item.result?.summary && (
                 <Report
+                  key={execution?.taskId}
                   content={summary}
                   stateKey={`work-update:${item.id}:${item.activeTaskId}`}
                 />

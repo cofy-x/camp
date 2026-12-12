@@ -3,7 +3,7 @@ import { useTeam } from '../../team/TeamContext';
 import { useRead, useReadPage } from '../../shared/reads/useRead';
 import type { Resource } from '../library/resource';
 import type { Agent, Message, Room, RunTimeline, WorkspaceStatus } from './api';
-import { readStored, writeStored } from './conversationState';
+import { readStored, writeStored } from '../../shared/tabState';
 
 interface MessageWindow {
   messages: Message[];

@@ -24,11 +24,8 @@ import { RoomTimeline } from './RoomTimeline';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
 import { RunInspector } from './RunInspector';
 import { findRunReply } from './runMessages';
-import {
-  addDraftReferences,
-  conversationKey,
-  writeStored,
-} from './conversationState';
+import { writeStored } from '../../shared/tabState';
+import { addDraftReferences, conversationKey } from './conversationState';
 import { useWorkspace } from './useWorkspace';
 import { prepareHandoff } from './prepareHandoff';
 import { useTeam } from '../../team/TeamContext';

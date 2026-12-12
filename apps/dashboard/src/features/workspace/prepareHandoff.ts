@@ -1,9 +1,9 @@
 import type { Message, Run } from './api';
+import { writeStored } from '../../shared/tabState';
 import {
   addDraftReferences,
   conversationKey,
   draftReferences,
-  writeStored,
 } from './conversationState';
 import { handoffFiles, selectHandoffReferences } from './handoffFiles';
 

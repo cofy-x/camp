@@ -26,11 +26,11 @@ import { WorkActivity } from './WorkActivity';
 import { SystemMessage } from './SystemMessage';
 import type { ConversationTask, useWorkspace } from './useWorkspace';
 import {
-  conversationKey,
   readStored,
   subscribeStored,
   writeStored,
-} from './conversationState';
+} from '../../shared/tabState';
+import { conversationKey } from './conversationState';
 
 const starters = [
   {

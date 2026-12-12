@@ -1,12 +1,8 @@
 import { APIError } from '../../shared/api/http';
 import type { Reference } from './api';
 import { workspaceApi } from './api';
-import {
-  addDraftReferences,
-  draftReferences,
-  readStored,
-  writeStored,
-} from './conversationState';
+import { readStored, writeStored } from '../../shared/tabState';
+import { addDraftReferences, draftReferences } from './conversationState';
 
 export const uploadLimit = 8 * 1024 * 1024;
 

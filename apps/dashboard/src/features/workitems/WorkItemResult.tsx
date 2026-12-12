@@ -6,7 +6,7 @@ import {
   workResultReviewsPath,
   type WorkResultReviews,
 } from '../reviews/api';
-import { Report } from '../workspace/Report';
+import { Report } from '../../shared/content/Report';
 import type { WorkItem } from './api';
 
 const deleted = (status: string) => status === 'D' || status === 'deleted';

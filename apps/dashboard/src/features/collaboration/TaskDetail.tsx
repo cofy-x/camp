@@ -7,7 +7,7 @@ import {
   type DesktopAPI,
 } from '@cofy-x/camp-platinum';
 import { taskStatus } from './api';
-import { Report } from '../workspace/Report';
+import { Report } from '../../shared/content/Report';
 import { TaskHistory } from './TaskHistory';
 import { useTaskController } from './useTaskController';
 import { TaskAutomation } from '../automation/TaskAutomation';

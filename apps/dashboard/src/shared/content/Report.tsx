@@ -1,6 +1,5 @@
-import { MarkdownContent } from '../../shared/content/MarkdownContent';
-import { ReadingDisclosure } from '../../shared/content/ReadingDisclosure';
-import { readStored, writeStored } from './conversationState';
+import { MarkdownContent } from './MarkdownContent';
+import { ReadingDisclosure } from './ReadingDisclosure';
 
 // Keep the exact authored report available without parsing and mounting a long
 // transcript before the person asks to read it. Saved files and state stay outside.
@@ -44,8 +43,7 @@ export function Report({
       className="workspace-agent-reply"
       label={`Full ${kind}`}
       preview={preview}
-      defaultOpen={readStored(stateKey) === 'true'}
-      onOpenChange={(open) => writeStored(stateKey, open ? 'true' : '')}
+      stateKey={stateKey}
     >
       {report}
     </ReadingDisclosure>

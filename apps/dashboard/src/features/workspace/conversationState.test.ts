@@ -1,16 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Agent, SendInput } from './api';
 import {
+  accountTabKey,
+  setTabStateOwner,
+  subscribeStored,
+  readStored,
+  writeStored,
+} from '../../shared/tabState';
+import {
   acknowledgeDraft,
-  setConversationOwner,
   retryForIntent,
   unresolvedMentions,
-  subscribeStored,
   conversationKey,
   mentionedAgents,
-  readStored,
   requestForDraft,
-  writeStored,
 } from './conversationState';
 
 const agent = (id: string, handle: string, enabled = true) =>
@@ -27,15 +30,18 @@ describe('room conversation state', () => {
     writeStored(`draft:${conversationKey('general', 'm1')}`, 'Thread draft');
     vi.resetModules();
     const reloaded = await import('./conversationState');
+    const reloadedTab = await import('../../shared/tabState');
     expect(
-      reloaded.readStored(`draft:${reloaded.conversationKey('general')}`),
+      reloadedTab.readStored(`draft:${reloaded.conversationKey('general')}`),
     ).toBe('Room draft');
     expect(
-      reloaded.readStored(`draft:${reloaded.conversationKey('general', 'm1')}`),
+      reloadedTab.readStored(
+        `draft:${reloaded.conversationKey('general', 'm1')}`,
+      ),
     ).toBe('Thread draft');
-    reloaded.writeStored(`draft:${reloaded.conversationKey('general')}`, '');
+    reloadedTab.writeStored(`draft:${reloaded.conversationKey('general')}`, '');
     expect(
-      reloaded.readStored(`draft:${reloaded.conversationKey('general')}`),
+      reloadedTab.readStored(`draft:${reloaded.conversationKey('general')}`),
     ).toBe('');
     vi.stubGlobal('sessionStorage', {
       getItem: () => {
@@ -52,6 +58,36 @@ describe('room conversation state', () => {
     expect(readStored('quota-draft')).toBe('Keep the edit');
     vi.unstubAllGlobals();
   });
+  it('recovers report, navigation and draft values from historical tab keys', () => {
+    const saved = new Map([
+      ['camp:rooms:alex:task-report:task', 'true'],
+      ['camp:rooms:alex:room', 'general'],
+      ['draft:camp:rooms:alex:@general:room', 'Local draft'],
+    ]);
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: () => {
+        throw new Error('Quota');
+      },
+    });
+    try {
+      setTabStateOwner('alex');
+      expect(readStored('task-report:task')).toBe('true');
+      expect(readStored('room')).toBe('general');
+      expect(readStored(`draft:${conversationKey('general')}`)).toBe(
+        'Local draft',
+      );
+      const changed = vi.fn();
+      const stop = subscribeStored('task-report:task', changed);
+      writeStored(accountTabKey('task-report:task'), '');
+      expect(readStored('task-report:task')).toBe('');
+      expect(changed).toHaveBeenCalledOnce();
+      stop();
+    } finally {
+      setTabStateOwner('anonymous');
+      vi.unstubAllGlobals();
+    }
+  });
   it('keeps late completions attached to the account that started them', () => {
     const saved = new Map<string, string>();
     vi.stubGlobal('sessionStorage', {
@@ -59,19 +95,19 @@ describe('room conversation state', () => {
       setItem: (key: string, value: string) => saved.set(key, value),
       removeItem: (key: string) => saved.delete(key),
     });
-    setConversationOwner('alex');
+    setTabStateOwner('alex');
     const original = conversationKey('general');
     writeStored(`draft:${original}`, 'Alex private draft');
-    setConversationOwner('sam');
+    setTabStateOwner('sam');
     const current = conversationKey('general');
     writeStored(`draft:${current}`, 'Sam private draft');
     writeStored(`references:${original}`, 'Late Alex upload');
     expect(readStored(`references:${current}`)).toBe('');
     expect(readStored(`draft:${current}`)).toBe('Sam private draft');
-    setConversationOwner('alex');
+    setTabStateOwner('alex');
     expect(readStored(`draft:${original}`)).toBe('Alex private draft');
     expect(readStored(`references:${original}`)).toBe('Late Alex upload');
-    setConversationOwner('anonymous');
+    setTabStateOwner('anonymous');
     vi.unstubAllGlobals();
   });
   it('reuses request identity only for the same content, thread and recipients', () => {

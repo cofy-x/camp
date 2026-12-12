@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, type ComponentProps } from 'react';
 import { Button, Desktop } from '@cofy-x/camp-platinum';
 import type { DesktopAPI } from '@cofy-x/camp-platinum';
 import { PreferencesContext } from '../features/appearance/PreferencesContext';
-import { setConversationOwner } from '../features/workspace/conversationState';
+import { setTabStateOwner } from '../shared/tabState';
 import { uploadDrafts } from '../features/workspace/uploadState';
 import { CampMark } from '../shared/desktop/CampMark';
 import { runCommand } from '../shared/desktop/dialogs';
@@ -19,7 +19,7 @@ const controlStripApps = ['workspace', 'work', 'library'] as const;
 
 function changeWorkspaceOwner(ownerId: string): undefined {
   uploadDrafts.suspend();
-  setConversationOwner(ownerId);
+  setTabStateOwner(ownerId);
 }
 
 export function App() {

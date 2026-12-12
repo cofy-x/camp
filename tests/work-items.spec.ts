@@ -2183,6 +2183,68 @@ test('completed work keeps exact files ahead of a lazy full report and retains i
   expect(errors.errors).toEqual([]);
 });
 
+test('a replacement collaboration keeps its own report reading choice', async ({
+  page,
+  browserName,
+}, info) => {
+  const errors = watchPageErrors(page, browserName);
+  const execution = (taskId: string) => ({
+    taskId,
+    status: 'running',
+    revision: 1,
+    summary: `Update from ${taskId}
+
+${'Implementation details. '.repeat(45)}`,
+    error: '',
+    currentAgentName: 'Writer',
+    activeRunId: '',
+    updatedAt: '2026-11-17T08:00:00Z',
+  });
+  const original = execution('first-collaboration');
+  const next = execution('next-collaboration');
+  const value = await presentation(page, errors.reload, {
+    status: 'running',
+    activeTaskId: original.taskId,
+    execution: original,
+  });
+  await value.open();
+  const toggle = detail(page)
+    .locator('summary')
+    .filter({ hasText: /^Full report$/ });
+  await toggle.press('Enter');
+  const details = detail(page)
+    .locator('details')
+    .filter({ has: page.locator('summary', { hasText: /^Full report$/ }) });
+  await expect(details).toHaveAttribute('open', '');
+
+  if (info.project.name === 'firefox')
+    await page.setViewportSize({ width: 1024, height: 480 });
+  value.setItem({
+    revision: 2,
+    activeTaskId: undefined,
+    execution: { ...original, status: 'completed' },
+  });
+  await openWorkAction(page, 'Refresh');
+  await expect(
+    detail(page).getByText('Update from first-collaboration', { exact: true }),
+  ).toBeVisible();
+  await expect(details).toHaveAttribute('open', '');
+
+  value.setItem({ revision: 3, activeTaskId: next.taskId, execution: next });
+  await openWorkAction(page, 'Refresh');
+  await expect(
+    detail(page)
+      .getByText('Update from next-collaboration', { exact: true })
+      .first(),
+  ).toBeVisible();
+  await expect(details).not.toHaveAttribute('open');
+  await expect(details.getByText(/Implementation details/)).toHaveCount(0);
+  await detail(page).screenshot({
+    path: info.outputPath('replacement-report.png'),
+  });
+  expect(errors.errors).toEqual([]);
+});
+
 test('a text-only Work result has no file actions', async ({
   page,
   browserName,
