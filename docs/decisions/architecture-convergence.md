@@ -2,7 +2,7 @@
 
 ## Scope and progress
 
-The audit starts at `fc550a3`. The [architecture](../architecture.md#package-boundaries) maps package responsibilities and the [lifecycle map](../lifecycles.md) identifies the authority for each transition. This log records migration decisions, their evidence and the remaining audit work.
+The audit starts at `fc550a3`. The [architecture](../architecture.md#package-boundaries) maps package responsibilities and the [lifecycle map](../lifecycles.md) identifies the authority for each transition. The [December audit](#governance-audit-from-89bcd14) records the latest migration decisions and verification. The [task pool](#remaining-work) retains outstanding decisions and measurements.
 
 | Area | Evidence to inspect | Initial finding |
 | --- | --- | --- |
@@ -430,7 +430,7 @@ A full scheduler used to stop scanning upon reaching a modern queued Run. An old
 
 ### Dashboard state and feature dependencies
 
-Library selects import sources from the current eligible Runner catalog. The source list can disappear on loss of authority while the original request remains recoverable. Shared Run progress and task status now own the labels and terminal classifications used across features. Stopping a task ends its eligibility for new followed context before a terminal result arrives. Unknown historical status values retain the caller's display fallback. The runtime owner guard removed the collaboration-to-Workspace and automation-to-collaboration exceptions. The December graph has 205 production TypeScript files, 848 source imports and 689 runtime imports, with zero file cycles. Among 23 grouped owners, the runtime graph has 94 edges and 12 reviewed cyclic edges, down from 96 and 14 at the starting revision. The graph including type imports has 107 owner edges and 43 cyclic edges.
+Library selects import sources from the current eligible Runner catalog. The source list can disappear on loss of authority while the original request remains recoverable. Shared Run progress and task status now own the labels and terminal classifications used across features. Stopping a task ends its eligibility for new followed context before a terminal result arrives. Unknown historical status values retain the caller's display fallback. The runtime owner guard removed the collaboration-to-Workspace and automation-to-collaboration exceptions. At `d2e3365` the graph had 205 production TypeScript files, 848 source imports and 689 runtime imports, with zero file cycles. Among 23 grouped owners, the runtime graph has 94 edges and 12 reviewed cyclic edges, down from 96 and 14 at the starting revision. The graph including type imports has 107 owner edges and 43 cyclic edges.
 
 Report readers share rendering and account-scoped tab persistence. Work binds both the mounted report and its persisted reading choice to the displayed execution's task ID. A completed task can remain readable after its active ID clears. Preserving historical key prefixes maintains existing choices for identifiable tasks. Ambiguous old entries cannot identify an execution. Browser regressions cover task switching, release and reload with normal, short and touch layouts.
 
@@ -445,6 +445,16 @@ The Run redactor builds its replacement table once per distinct key loaded by th
 ### Source import receipts across window and account changes
 
 An import receipt belongs to its submitting account and frozen input. The previous component-local copy let a delayed acceptance restore an old request or a delayed rejection clear its successor after reopening Library. The account-scoped owner publishes updates to mounted panels and tracks overlapping attempts at the same input. A confirmed server ID survives a later response. Unmounting suppresses source refreshes for the old panel while the original receipt can still settle. Three window sizes compared the original and revised Library and Work scenes using synthetic data. Separate real-Server checks exercised navigation and recovery on all four browser projects.
+
+### Room commands and Unicode name collisions
+
+HTTP passes both forms of Room creation to one typed collaboration command. Storage hashes the original input for requests with an ID. A legacy submission still creates a new Room or reports a name conflict, and failed creation cleans up its prepared Git directory. The tests exercise both forms with a real member account and compare the retained resources. Room writes and source imports now use the same case-insensitive name check. SQLite projects only IDs and names, with no sort, and Go preserves Unicode simple folding. On 1,025 Rooms with 4 KiB descriptions, a name save dropped from 10.05–11.20 ms and 5.15 MB to 1.22–1.27 ms and 221 KB of allocation. Tests include same-Room renames, long-s/ASCII-S collisions, source publication and receipt replay.
+
+### Independent boundary review
+
+The review compared UI controls, domain transitions, HTTP contracts, state ownership, storage access, configuration, retries, observability, authority, import boundaries, shared utilities and tooling against the starting tree. All 171 literal HTTP method/path registrations match. The shipped Runner protocol, team migration history, Platinum package and dependency manifests match as well. The approved grouped runtime cycles are listed individually in the [import guard](../../scripts/frontend-dependencies.test.mjs). Their actual file imports form a directed acyclic graph. The [ownership decisions](#ownership-decisions-retained-after-review) explain why receipt families, Git objects and SQL pointers, native logs and diagnostic observations still have separate lifetimes.
+
+The published `v0.1.0-alpha.17` catalog and role descriptors matched all nine artifact identities against the local tag commit `bbe3e4a`. This check fetched public metadata. The archive integrity and installer gates still verify transferred bytes independently.
 
 ### Verification checkpoint
 
