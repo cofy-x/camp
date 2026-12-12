@@ -19,27 +19,49 @@ import {
   submitImport,
   useImportState,
   type ImportFields,
+  type ImportReceipt,
 } from './sourceImportState';
 
-export function RunnerImport({
+type RunnerImportProps = { onClose: (restoreFocus?: boolean) => void };
+
+export function RunnerImport({ onClose }: RunnerImportProps) {
+  const [inspected, setInspected] = useState<SourceImport>();
+  return (
+    <ImportPanel
+      key={inspected?.id}
+      inspected={inspected}
+      onInspect={setInspected}
+      onClose={onClose}
+    />
+  );
+}
+
+function ImportPanel({
+  inspected,
+  onInspect,
   onClose,
-}: {
-  onClose: (restoreFocus?: boolean) => void;
+}: RunnerImportProps & {
+  inspected?: SourceImport;
+  onInspect: (item?: SourceImport) => void;
 }) {
   const { user } = useAccount();
   const team = useTeam();
   const { runners, loading, error: runnerError, refresh } = useRunners();
   const state = useImportState(user.id);
-  const receipt = state && 'draft' in state ? null : state;
-  const draft = state && 'draft' in state ? state.draft : undefined;
-  const initial = draft ?? receipt?.input;
+  const storedReceipt = state && 'draft' in state ? null : state;
+  const receipt: ImportReceipt | null = inspected
+    ? { importId: inspected.id }
+    : storedReceipt;
+  const draft =
+    !inspected && state && 'draft' in state ? state.draft : undefined;
+  const initial = inspected ?? draft ?? receipt?.input;
   const [fields, setFields] = useState<ImportFields>(() => ({
     runnerId: initial?.runnerId ?? '',
     sourceId: initial?.sourceId ?? '',
     roomName: initial?.roomName ?? '',
   }));
   const { runnerId, sourceId, roomName } = draft ?? fields;
-  const [accepted, setValue] = useState<SourceImport | null>(null);
+  const [accepted, setValue] = useState<SourceImport | null>(inspected ?? null);
   const [operationError, setError] = useState('');
   const [submittingId, setSubmittingId] = useState('');
   const [cancellingId, setCancellingId] = useState('');
@@ -152,16 +174,23 @@ export function RunnerImport({
     }
   }
 
+  function isSelectedImport(id: string) {
+    return (
+      panel.current &&
+      (inspected?.id ?? readImportReceipt(user.id)?.importId) === id
+    );
+  }
+
   async function cancel() {
     if (!cancelTarget || cancelDisabled) return;
     setCancellingId(cancelTarget);
     setError('');
     try {
       const result = await runnersApi.cancelImport(cancelTarget);
-      if (readImportReceipt(user.id)?.importId === cancelTarget)
+      if (isSelectedImport(cancelTarget))
         setValue((current) => mergeImportStatus(current, result.sourceImport));
     } catch (error) {
-      if (readImportReceipt(user.id)?.importId !== cancelTarget) return;
+      if (!isSelectedImport(cancelTarget)) return;
       setError(
         error instanceof Error
           ? error.message
@@ -181,6 +210,9 @@ export function RunnerImport({
     >
       <header className="app-toolbar camp-import-heading">
         <Button onClick={() => onClose(true)}>Back to Files</Button>
+        {inspected && (
+          <Button onClick={() => onInspect()}>Back to Import Draft</Button>
+        )}
       </header>
       <div className="camp-import-content" ref={content}>
         <div className="camp-import-page">
@@ -416,7 +448,7 @@ export function RunnerImport({
                   </div>
                 </div>
               )}
-              {terminal && (
+              {terminal && !inspected && (
                 <div className="camp-import-another">
                   <Button
                     onClick={() => {
@@ -435,7 +467,7 @@ export function RunnerImport({
           {error && (
             <p className="app-error" role="alert">
               {error}
-              {active
+              {active && !inspected
                 ? ' The import may still be active; its receipt is preserved.'
                 : ''}{' '}
               {importRead.error && (
@@ -473,6 +505,10 @@ export function RunnerImport({
                         </div>
                         <Button
                           onClick={() => {
+                            if (draft || inspected) {
+                              onInspect(item);
+                              return;
+                            }
                             saveImportState(user.id, { importId: item.id });
                             setValue(item);
                             setFields({

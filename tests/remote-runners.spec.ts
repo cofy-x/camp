@@ -1336,10 +1336,39 @@ for (const reopened of ['before', 'after'] as const) {
     await signIn(page);
     if (info.project.name === 'firefox')
       await page.setViewportSize({ width: 1024, height: 480 });
+    const history: SourceImport = {
+      id: 'older-snapshot',
+      runnerId: runners[1].id,
+      sourceId: 'archive',
+      sourceAlias: 'Archive',
+      roomName: 'Past Room',
+      status: 'queued',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:01Z',
+    };
+    const denied = 'Import status permission was withdrawn.';
+    await page.route('**/api/source-imports/older-snapshot', (route) =>
+      reopened === 'after'
+        ? route.fulfill({ status: 403, json: { error: denied } })
+        : route.fulfill({ json: { sourceImport: history } }),
+    );
+    const cancellations: string[] = [];
+    await page.route('**/api/source-imports/*/cancel', (route) => {
+      cancellations.push(new URL(route.request().url()).pathname);
+      return route.fulfill({
+        json: {
+          sourceImport: {
+            ...history,
+            status: 'cancelled',
+            updatedAt: '2026-01-01T00:01:00Z',
+          },
+        },
+      });
+    });
     const requests: Route[] = [];
     await page.route('**/api/source-imports', (route) => {
       if (route.request().method() === 'POST') requests.push(route);
-      else return route.fulfill({ json: { sourceImports: [] } });
+      else return route.fulfill({ json: { sourceImports: [history] } });
     });
     await openApp(page, 'Library');
     let panel = await openImport(page);
@@ -1374,6 +1403,42 @@ for (const reopened of ['before', 'after'] as const) {
       path: info.outputPath('editable-name-refusal.png'),
     });
     await panel.getByLabel('New Room name').fill('Corrected name');
+    await panel.getByText('Recent imports', { exact: true }).click();
+    await panel.getByRole('button', { name: 'View Import' }).click();
+    const historyTitle = panel.getByRole('heading', { name: history.roomName });
+    const cancel = panel.getByRole('button', { name: 'Cancel Import' });
+    await expect(panel.getByText(refusal, { exact: true })).toHaveCount(0);
+    if (reopened === 'before') {
+      await expect(historyTitle).toBeVisible();
+      await expect(panel.getByRole('status')).toHaveText('Waiting for Runner');
+      await cancel.click();
+      await expect(panel.getByRole('status')).toHaveText('Import cancelled');
+      expect(cancellations).toEqual([
+        '/api/source-imports/older-snapshot/cancel',
+      ]);
+      await library(page).screenshot({
+        path: info.outputPath('inspect-import-with-draft.png'),
+      });
+      await panel.getByRole('button', { name: 'Back to Import Draft' }).click();
+    } else {
+      await expect(panel.getByRole('alert')).toContainText(denied);
+      await expect(historyTitle).toHaveCount(0);
+      await expect(cancel).toHaveCount(0);
+      expect(cancellations).toEqual([]);
+      await panel.getByRole('button', { name: 'Back to Files' }).click();
+      panel = await openImport(page);
+    }
+    await expect(panel.getByLabel('New Room name')).toHaveValue(
+      'Corrected name',
+    );
+    await expect(panel.getByLabel('Source Runner')).toHaveValue(runners[0].id);
+    await expect(panel.getByLabel('Registered directory')).toHaveValue(
+      'source-notes',
+    );
+    await expect(panel.getByRole('alert')).toHaveText(refusal);
+    await library(page).screenshot({
+      path: info.outputPath('restored-draft-after-history.png'),
+    });
     await page.route('**/api/runners/*/sources', (route) =>
       route.fulfill({
         json: {
