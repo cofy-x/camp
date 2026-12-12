@@ -54,7 +54,7 @@ The append-only schema upgrade transactionally assigns missing avatars before se
 | GET | `/api/rooms/:id/messages/:messageId` | `{message}` |
 | POST | `/api/rooms/:id/messages` | Send input → `{message,runs,replayed}` |
 
-Room writes with a stable request ID commit their actor-scoped receipt in the same transaction. After an uncertain response, read that receipt or repeat the exact submitted request. An absent receipt returns `not_found`. Reusing an ID for different content or another Room operation returns `request_conflict`. A new rename compares `expectedUpdatedAt` against the Room's current `updatedAt` and returns `revision_conflict` if the Room has changed. Replaying a successful rename returns its original receipt, even after later Room changes.
+The [Room creation command](../apps/server/internal/collaboration/service.go) creates the empty working Resource for requests with or without an ID. Omitting the ID creates the Room without a replay receipt. Room writes with a stable request ID commit their actor-scoped receipt in the same transaction. After an uncertain response, read that receipt or repeat the exact submitted request. An absent receipt returns `not_found`. Reusing an ID for different content or another Room operation returns `request_conflict`. A new rename compares `expectedUpdatedAt` against the Room's current `updatedAt` and returns `revision_conflict` if the Room has changed. Replaying a successful rename returns its original receipt, even after later Room changes.
 
 ```json
 {

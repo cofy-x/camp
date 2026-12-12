@@ -38,7 +38,7 @@ func TestDefaultRoomAndFailedCreationDoNotLeaveResources(t *testing.T) {
 	if err != nil || len(rooms) != 1 || rooms[0].Name != "general" || rooms[0].DefaultAgentID == "" {
 		t.Fatalf("seed: %+v %v", rooms, err)
 	}
-	if _, err := service.CreateRoom(ctx, "Invalid\nRoom", ""); err == nil {
+	if _, err := service.CreateRoom(ctx, storage.RoomCreateInput{Name: "Invalid\nRoom"}); err == nil {
 		t.Fatal("Invalid room accepted")
 	}
 	files, err := os.ReadDir(filepath.Join(dir, "resources"))

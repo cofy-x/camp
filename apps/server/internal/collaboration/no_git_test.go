@@ -35,7 +35,7 @@ func TestFreshDesktopAndRoomsWorkWithoutGit(t *testing.T) {
 	if err != nil || len(files) != 0 {
 		t.Fatalf("files %v %v", files, err)
 	}
-	if _, err = service.CreateRoom(ctx, "ideas", "A new room without native dependencies."); err != nil {
+	if _, err = service.CreateRoom(ctx, storage.RoomCreateInput{Name: "ideas", Description: "A new room without native dependencies."}); err != nil {
 		t.Fatal(err)
 	}
 	posted, err := service.Send(ctx, rooms[0].ID, storage.SendMessageInput{RequestID: "offline-note", Content: "Keep this useful note.", PostOnly: true})

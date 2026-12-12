@@ -41,7 +41,7 @@ func TestAgentOwnerCanDisableAgentWhileTeammateWorkIsRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	room, err := rooms.CreateRoom(owner, "Shared work", "")
+	room, err := rooms.CreateRoom(owner, storage.RoomCreateInput{Name: "Shared work"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestSchedulerSettlesRevokedLegacyQueueWithoutAssigningRunner(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	room, err := rooms.CreateRoom(actor, "Legacy requests", "")
+	room, err := rooms.CreateRoom(actor, storage.RoomCreateInput{Name: "Legacy requests"})
 	if err != nil {
 		t.Fatal(err)
 	}

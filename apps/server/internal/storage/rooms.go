@@ -496,12 +496,15 @@ func (s *Store) CreateRoomWithResource(ctx context.Context, room Room, resource 
 	return s.createRoomWithResource(ctx, room, resource, "", "")
 }
 
-func (s *Store) CreateRoomWithResourceRequest(ctx context.Context, room Room, resource Resource, input RoomCreateInput) (Room, error) {
-	if input.RequestID == "" {
-		return Room{}, problem("invalid_room", "Provide a stable Room request ID.")
+// SaveRoomCreation publishes the submitted Room and its prepared resource,
+// recording a receipt bound to the submitted input when it carries a request ID.
+func (s *Store) SaveRoomCreation(ctx context.Context, input RoomCreateInput, resource Resource, defaultAgentID string) (Room, error) {
+	room := Room{Name: input.Name, Description: input.Description, DefaultAgentID: defaultAgentID}
+	hash := ""
+	if input.RequestID != "" {
+		hash = roomRequestHash("create", "", input)
 	}
-	room.Name, room.Description = input.Name, input.Description
-	return s.createRoomWithResource(ctx, room, resource, input.RequestID, roomRequestHash("create", "", input))
+	return s.createRoomWithResource(ctx, room, resource, input.RequestID, hash)
 }
 
 func (s *Store) createRoomWithResource(ctx context.Context, room Room, resource Resource, requestID, hash string) (Room, error) {

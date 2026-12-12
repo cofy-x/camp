@@ -40,7 +40,7 @@ func TestNewRoomDoesNotImplicitlySharePersonalAssistant(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := &Service{store: s, files: resources.New(filepath.Join(dir, "resources"))}
-	room, err := service.CreateRoom(storage.WithUser(ctx, member), "Member room", "")
+	room, err := service.CreateRoom(storage.WithUser(ctx, member), storage.RoomCreateInput{Name: "Member room"})
 	if err != nil {
 		t.Fatal(err)
 	}

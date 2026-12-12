@@ -86,11 +86,7 @@ func (s *Service) maxConcurrent() int {
 	return 2
 }
 
-func (s *Service) CreateRoom(ctx context.Context, name, description string) (storage.Room, error) {
-	return s.CreateRoomWithRequest(ctx, storage.RoomCreateInput{Name: name, Description: description})
-}
-
-func (s *Service) CreateRoomWithRequest(ctx context.Context, input storage.RoomCreateInput) (storage.Room, error) {
+func (s *Service) CreateRoom(ctx context.Context, input storage.RoomCreateInput) (storage.Room, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if input.RequestID != "" {
@@ -109,19 +105,14 @@ func (s *Service) CreateRoomWithRequest(ctx context.Context, input storage.RoomC
 		_ = s.files.DiscardImported(id)
 		return storage.Room{}, err
 	}
-	room := storage.Room{Name: input.Name, Description: input.Description, ResourceID: resource.ID}
+	defaultAgentID := ""
 	for _, agent := range agents {
 		if agent.Handle == "assistant" && agent.Enabled && agent.OwnerUserID == "" {
-			room.DefaultAgentID = agent.ID
+			defaultAgentID = agent.ID
 			break
 		}
 	}
-	var saved storage.Room
-	if input.RequestID == "" {
-		saved, err = s.store.CreateRoomWithResource(ctx, room, resource)
-	} else {
-		saved, err = s.store.CreateRoomWithResourceRequest(ctx, room, resource, input)
-	}
+	saved, err := s.store.SaveRoomCreation(ctx, input, resource, defaultAgentID)
 	if err != nil || saved.ResourceID != id {
 		// Discard only after confirming no persisted Resource owns this Git
 		// directory. The original request context may have been cancelled.

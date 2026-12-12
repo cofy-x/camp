@@ -17,7 +17,7 @@ import (
 // RoomService owns application commands that cross process and file boundaries.
 // Read-only persistence endpoints remain directly backed by the store.
 type RoomService interface {
-	CreateRoom(context.Context, string, string) (storage.Room, error)
+	CreateRoom(context.Context, storage.RoomCreateInput) (storage.Room, error)
 	ImportResource(context.Context, string, string, json.RawMessage) (storage.Resource, error)
 	Send(context.Context, string, storage.SendMessageInput) (storage.SendResult, error)
 	Cancel(context.Context, string) (storage.Run, error)
@@ -31,9 +31,6 @@ type RoomService interface {
 }
 type resourceUpdater interface {
 	UpdateResource(context.Context, storage.Resource) (storage.Resource, error)
-}
-type roomRequestCreator interface {
-	CreateRoomWithRequest(context.Context, storage.RoomCreateInput) (storage.Room, error)
 }
 
 func localRoomRequest(r *http.Request) bool {
@@ -101,17 +98,7 @@ func (a *API) roomRoutes(mux *http.ServeMux) {
 		if !decode(w, r, &in, 8192) || !a.runtime(w) {
 			return
 		}
-		if in.RequestID != "" {
-			creator, ok := a.rooms.(roomRequestCreator)
-			if !ok {
-				writeError(w, http.StatusServiceUnavailable, "execution_unavailable", "Recoverable Room creation is unavailable.")
-				return
-			}
-			v, e := creator.CreateRoomWithRequest(r.Context(), in)
-			a.respond(w, r, map[string]any{"room": v}, e)
-			return
-		}
-		v, e := a.rooms.CreateRoom(r.Context(), in.Name, in.Description)
+		v, e := a.rooms.CreateRoom(r.Context(), in)
 		a.respond(w, r, map[string]any{"room": v}, e)
 	})
 	register("GET /api/room-requests/{requestId}", func(w http.ResponseWriter, r *http.Request) {
