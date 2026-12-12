@@ -15,8 +15,8 @@ import {
   mutate,
   openApp,
   owner,
-  settings,
   signIn,
+  switchAccount,
   workspace,
 } from './team-helpers';
 
@@ -1340,24 +1340,7 @@ for (const outcome of ['accepted', 'rejected'] as const) {
     await arrived.promise;
 
     async function switchTo(account: { username: string; password: string }) {
-      await openApp(page, 'Settings');
-      await expect(settings(page).getByRole('main')).toBeVisible();
-      const chooser = settings(page).getByLabel('Control panel', {
-        exact: true,
-      });
-      if (await chooser.isVisible()) await chooser.selectOption('account');
-      else
-        await settings(page)
-          .getByRole('navigation', { name: 'Settings sections' })
-          .getByRole('button', { name: 'Account', exact: true })
-          .click();
-      await settings(page)
-        .getByRole('button', { name: 'Sign Out', exact: true })
-        .click();
-      await page.getByLabel('Username', { exact: true }).fill(account.username);
-      await page.getByLabel(/^Password/).fill(account.password);
-      await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-      await expect(page.getByRole('menubar')).toBeVisible();
+      await switchAccount(page, account);
       await openApp(page, 'Library');
       return openImport(page);
     }

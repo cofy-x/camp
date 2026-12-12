@@ -77,6 +77,10 @@ export async function remoteBrowserEnvironment(
     origin,
     directory,
     async setup(page: Page) {
+      const account = {
+        username: 'remote-owner',
+        password: `Private browser ${randomUUID()}`,
+      };
       await page.goto(origin);
       await page
         .getByLabel('Team name', { exact: true })
@@ -92,16 +96,15 @@ export async function remoteBrowserEnvironment(
           ).trim(),
         );
       await page.getByLabel('Your name', { exact: true }).fill('Remote Owner');
-      await page.getByLabel('Username', { exact: true }).fill('remote-owner');
-      await page
-        .getByLabel(/^Password/)
-        .fill(`Private browser ${randomUUID()}`);
+      await page.getByLabel('Username', { exact: true }).fill(account.username);
+      await page.getByLabel(/^Password/).fill(account.password);
       await page
         .getByRole('button', { name: 'Create Team', exact: true })
         .click();
       await expect(
         page.getByRole('region', { name: 'general — Workspace', exact: true }),
       ).toBeVisible();
+      return account;
     },
     async join(name: string, token: string) {
       const data = join(directory, name);

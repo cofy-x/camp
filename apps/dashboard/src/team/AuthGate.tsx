@@ -7,7 +7,7 @@ import {
 } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
 import { teamApi, type User } from './api';
-import { APIError } from '../shared/api/http';
+import { APIError, changeRequestSession } from '../shared/api/http';
 import { CampMark } from '../shared/desktop/CampMark';
 import { flushPrivateDrafts } from './draftRegistry';
 import { AuthContext } from './AuthContext';
@@ -38,6 +38,7 @@ export function AuthGate({
     (next: User | null) => {
       const nextOwner = next?.id ?? 'signed-out';
       if (owner.current !== nextOwner) {
+        changeRequestSession();
         onOwnerChange(nextOwner);
         owner.current = nextOwner;
       }

@@ -166,6 +166,30 @@ export async function openApp(page: Page, name: string) {
     .click();
 }
 
+export async function switchAccount(
+  page: Page,
+  account: { username: string; password: string },
+) {
+  await openApp(page, 'Settings');
+  await expect(settings(page).getByRole('main')).toBeVisible();
+  const chooser = settings(page).getByLabel('Control panel', {
+    exact: true,
+  });
+  if (await chooser.isVisible()) await chooser.selectOption('account');
+  else
+    await settings(page)
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Account', exact: true })
+      .click();
+  await settings(page)
+    .getByRole('button', { name: 'Sign Out', exact: true })
+    .click();
+  await page.getByLabel('Username', { exact: true }).fill(account.username);
+  await page.getByLabel(/^Password/).fill(account.password);
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await expect(page.getByRole('menubar')).toBeVisible();
+}
+
 export async function openRoomMore(page: Page, name: string) {
   await workspace(page)
     .getByRole('button', { name: 'Room actions', exact: true })

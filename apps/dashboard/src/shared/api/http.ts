@@ -9,6 +9,13 @@ export class APIError extends Error {
   }
 }
 
+// Only a denial from the current login may expire the desktop session.
+let sessionRevision = 0;
+
+export function changeRequestSession() {
+  sessionRevision++;
+}
+
 type RequestOptions = Omit<RequestInit, 'body'> &
   ({ json?: object; body?: never } | { body: FormData; json?: never });
 
@@ -16,6 +23,7 @@ export async function request<T>(
   path: string,
   { json, ...init }: RequestOptions = {},
 ): Promise<T> {
+  const startedIn = sessionRevision;
   const options: RequestInit = init;
   if (json !== undefined) {
     const body = JSON.stringify(json);
@@ -44,7 +52,11 @@ export async function request<T>(
     );
   }
   if (!response.ok) {
-    if (response.status === 401 && !path.startsWith('/auth/'))
+    if (
+      response.status === 401 &&
+      startedIn === sessionRevision &&
+      !path.startsWith('/auth/')
+    )
       window.dispatchEvent(new Event('camp:session-expired'));
     const body = await response
       .json()
