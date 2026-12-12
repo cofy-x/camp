@@ -3,6 +3,7 @@ export class APIError extends Error {
     message: string,
     public status: number,
     public code: string,
+    public saved?: unknown,
   ) {
     super(message);
   }
@@ -52,6 +53,7 @@ export async function request<T>(
       body.error || 'The server could not complete this operation.',
       response.status,
       body.code,
+      body.saved,
     );
   }
   return response.json() as Promise<T>;

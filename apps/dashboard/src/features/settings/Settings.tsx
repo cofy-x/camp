@@ -112,18 +112,20 @@ function ModelForm({
     setError('');
     setNotice('');
     try {
-      const result = await settingsApi.saveModel(
+      const { saved: result, auditWarning } = await settingsApi.saveModel(
         clearAPIKey
           ? { clearApiKey: true }
           : { ...edits, apiKey: key || undefined },
       );
-      if (!form.current) return onSaved();
       store.acceptWrite(modelSettingsPath, saved, result);
+      if (!form.current) return onSaved();
       if (!clearAPIKey) {
         setDraft({});
         setAPIKey('');
       }
-      setNotice(clearAPIKey ? 'Saved key cleared.' : 'Model settings saved.');
+      if (auditWarning) setError(auditWarning);
+      else
+        setNotice(clearAPIKey ? 'Saved key cleared.' : 'Model settings saved.');
       onSaved();
     } catch (error) {
       if (!form.current || store.rejectWrite(modelSettingsPath, error)) return;

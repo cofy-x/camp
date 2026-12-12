@@ -2,16 +2,19 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/remoteruns"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
+	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
 func TestCredentialWriteHTTPErrors(t *testing.T) {
@@ -123,5 +126,58 @@ func TestSettingsAreAdminOnlyWriteOnlyAndAudited(t *testing.T) {
 	requireHTTP(t, response, http.StatusForbidden)
 	if !strings.Contains(response.Body.String(), "import_disabled") {
 		t.Fatal("server import was not explicitly disabled")
+	}
+}
+
+func TestPrivateModelUpdateRequiresCurrentAuthorityAndReportsPartialSave(t *testing.T) {
+	f := newTeamFixture(t)
+	manager, err := remoteruns.New(context.Background(), f.store, remoteruns.Config{DataDir: f.directory}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
+	f.api.EnableSettings(manager, configuration.ImportPolicy{})
+	actor := storage.WithUser(context.Background(), f.admin)
+	role := "admin"
+	other, err := f.store.UpdateUserAccess(actor, f.member.ID, &role, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	role = "member"
+	if _, err = f.store.UpdateUserAccess(actor, f.member.ID, &role, nil); err != nil {
+		t.Fatal(err)
+	}
+	baseline := manager.ModelSettings()
+	model := "new-fixture-model"
+	if _, err = manager.UpdateModelSettings(storage.WithUser(context.Background(), other), configuration.Update{Model: &model}); err == nil || manager.ModelSettings().Revision != baseline.Revision {
+		t.Error("a former administrator changed the private revision")
+	}
+
+	db, err := sql.Open("sqlite", filepath.Join(f.directory, "team.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec("CREATE TRIGGER fail_audit BEFORE INSERT ON management_events BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END"); err != nil {
+		t.Fatal(err)
+	}
+	response := teamRequest(t, f, f.adminCookie, "PATCH", "/api/settings/models", map[string]any{"model": model})
+	requireHTTP(t, response, http.StatusInternalServerError)
+	var problem struct {
+		Code  string             `json:"code"`
+		Saved configuration.View `json:"saved"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &problem); err != nil || problem.Code != "settings_audit_failed" || problem.Saved.Model.Model != model || problem.Saved.Revision == "" {
+		t.Errorf("expected a confirmed private save with an unconfirmed audit, got %s", response.Body)
+	}
+	response = teamRequest(t, f, f.adminCookie, "GET", "/api/settings/models", nil)
+	requireHTTP(t, response, http.StatusOK)
+	var observed configuration.View
+	if err := json.Unmarshal(response.Body.Bytes(), &observed); err != nil || observed.Model.Model != model || observed.Revision == baseline.Revision || observed.Revision != problem.Saved.Revision {
+		t.Fatal("readback did not show the saved private revision")
+	}
+	var count int
+	if err = db.QueryRow("SELECT COUNT(*) FROM management_events").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("unexpected management events: %d, %v", count, err)
 	}
 }

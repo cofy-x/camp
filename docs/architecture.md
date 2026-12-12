@@ -316,6 +316,8 @@ Address shared-data correctness and contradictions in the shipped workflow first
 
 The [model settings store](../apps/server/internal/configuration/models.go) serializes updates and merges only submitted fields with the latest managed settings. Two administrators can edit different fields independently. When both submit the same field, the last accepted PATCH determines its value. The [settings API](api.md#settings) exposes the resulting revision. Requiring confirmation for overlapping edits would change the write contract and needs a product decision about field-level or whole-form conflicts.
 
+Team storage holds its administrator check and writer lock across the private model save and the metadata-only audit. The private files and team database have separate commit points. A crash after the private save can leave its revision without a management event. A reported audit failure distinguishes the saved settings from the unconfirmed evidence. Crash reconciliation would require a durable record tying the admitted actor to that exact private write.
+
 ### Ordering indexed timestamps
 
 [Review list pages](../apps/server/internal/storage/queries/review_list.sql) seek the existing text index by creation timestamp and ID. The [storage clock](../apps/server/internal/storage/values.go) emits UTC timestamps with variable fractional precision. An indexed descending query on two instants in the same second returned `.1234567Z` before the later `.123456789Z`. Existing cursors continue in that same index order. Other time-based list indexes also use the stored text. [Issue #178](https://github.com/cofy-x/camp/issues/178) includes a minimal SQLite reproduction.

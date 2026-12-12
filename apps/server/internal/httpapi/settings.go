@@ -58,7 +58,8 @@ func (a *API) settingsRespond(w http.ResponseWriter, r *http.Request, value any,
 	if errors.As(err, &problem) {
 		status := http.StatusBadRequest
 		if problem.Code == "settings_audit_failed" {
-			status = http.StatusInternalServerError
+			a.write(w, http.StatusInternalServerError, map[string]any{"code": problem.Code, "error": problem.Message, "saved": value})
+			return
 		}
 		if problem.Code == "settings_overridden" || problem.Code == "runtime_busy" {
 			status = http.StatusConflict

@@ -229,6 +229,85 @@ test('clearing a saved model key preserves other unsaved settings', async ({
   expect(writes).toEqual([{ clearApiKey: true }]);
 });
 
+test('a saved model with missing audit evidence uses the confirmed revision without resubmitting', async ({
+  page,
+}, info) => {
+  if (info.project.name === 'webkit')
+    await page.setViewportSize({ width: 900, height: 480 });
+  await signIn(page);
+  let saved: ModelSettings = {
+    model: 'initial-model',
+    baseUrl: 'https://provider.example/v1',
+    maxTokens: 4096,
+    maxSteps: 8,
+    timeoutSeconds: 180,
+    apiKeyConfigured: false,
+    revision: 'initial',
+    fields: {},
+  };
+  const writes: unknown[] = [];
+  const message =
+    'Model settings were saved, but the audit record could not be confirmed.';
+  await page.route('**/api/settings/models', (route) => {
+    if (route.request().method() === 'GET') {
+      if (writes.length)
+        return route.fulfill({
+          status: 503,
+          json: { error: 'Readback unavailable.' },
+        });
+      return route.fulfill({ json: saved });
+    }
+    const input = route.request().postDataJSON();
+    writes.push(input);
+    saved = {
+      ...saved,
+      model: input.model ?? saved.model,
+      apiKeyConfigured: !input.clearApiKey,
+      revision: String(writes.length),
+    };
+    return route.fulfill({
+      status: 500,
+      json: { code: 'settings_audit_failed', error: message, saved },
+    });
+  });
+  await openApp(page, 'Settings');
+  await selectPanel(page, 'models', 'Models');
+  const app = settings(page);
+  const name = app.getByLabel('Model', { exact: true });
+  const key = app.getByLabel('API key', { exact: true });
+  const submit = app.getByRole('button', {
+    name: 'Save Model Settings',
+    exact: true,
+  });
+  await name.fill('updated-model');
+  await key.fill('synthetic-form-key');
+  await submit.click();
+  await expect(app.getByRole('form').getByRole('alert')).toContainText(message);
+  await app.screenshot({ path: info.outputPath('model-audit-result.png') });
+  await expect(key).toHaveValue('');
+  await expect(submit).toBeDisabled();
+  await expect(name).toHaveValue('updated-model');
+
+  const clear = app.getByRole('button', {
+    name: 'Clear Saved Key',
+    exact: true,
+  });
+  await name.fill('unsaved-edit');
+  await key.fill('synthetic-next-edit');
+  await clear.click();
+  await expect(clear).toHaveCount(0);
+  await expect(name).toHaveValue('unsaved-edit');
+  await expect(key).toHaveValue('synthetic-next-edit');
+  await expect(submit).toBeEnabled();
+  await expect(
+    app.getByText('Readback unavailable.', { exact: false }),
+  ).toBeVisible();
+  expect(writes).toEqual([
+    { model: 'updated-model', apiKey: 'synthetic-form-key' },
+    { clearApiKey: true },
+  ]);
+});
+
 test('failed model saves preserve edits until save or discard', async ({
   page,
 }) => {

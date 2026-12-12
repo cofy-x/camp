@@ -42,6 +42,8 @@ The Room notes index supplies current rows and their edit baselines. Selecting a
 
 Runner verification reads the Room catalog while choosing a sample target. A new submission requires the chosen Room in the accepted catalog. On Access, a private Runner’s specific-Agent controls require both the Agent catalog and its own grant list. Grant changes invalidate the affected Runner’s grants. Diagnostics and Library share the registered directory read for the selected Runner. Library scopes it to the current importable Runner catalog. Removing eligibility hides its sources while retaining the import draft. A rejected source revision requires a fresh source list before another submission.
 
+The Models read accepts the confirmed private revision even when its team audit is unconfirmed. The receipt supersedes a pending GET of its baseline. A newer accepted observation or loss of administrator scope still takes precedence.
+
 Compare Run summaries, details and source import observations at the full precision of their Server timestamps. A stale response must preserve the newer state, including when both updates occurred within one millisecond.
 
 Complete a slow active read, then perform a needed follow-up when notifications arrive. Do not create a cancel/restart loop for each event. Suspend read subscriptions for shaded windows and hidden documents without discarding their mounted interaction state; revalidate on return. Optional apps load inside their existing window and recover a failed chunk locally.
