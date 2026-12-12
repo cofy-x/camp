@@ -112,11 +112,11 @@ func runServe(ctx context.Context, options serveOptions, output io.Writer, geten
 	if err != nil {
 		return fmt.Errorf("resolve working directory: %w", err)
 	}
-	settings, err := readServiceSettings(options, getenv, cwd)
+	overrides, err := readModelOverrides(options, getenv, cwd)
 	if err != nil {
 		return err
 	}
-	config.Models = settings.ModelInput
+	config.Models.ModelOverrides = &overrides
 	config.Logger = logger
 	config.OnReady = func(address, setupPath string) {
 		config.Addr = address

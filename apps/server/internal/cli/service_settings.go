@@ -5,29 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
 )
 
-var serviceKeys = []string{
-	"DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "CAMP_DSH_MODEL", "CAMP_DSH_REASONING_EFFORT",
-	"CAMP_DSH_MAX_TOKENS", "CAMP_DSH_MAX_STEPS", "CAMP_DSH_TIMEOUT_SECONDS",
-}
-
-// serviceSettings owns private model bootstrap configuration.
-type serviceSettings struct {
-	configuration.ModelInput
-}
-
-func readServiceSettings(options serveOptions, getenv func(string) string, cwd string) (serviceSettings, error) {
+func readModelOverrides(options serveOptions, getenv func(string) string, cwd string) (configuration.Overrides, error) {
 	filename := options.envFile
 	if filename == "" {
 		filename = getenv("CAMP_ENV_FILE")
@@ -41,73 +28,9 @@ func readServiceSettings(options serveOptions, getenv func(string) string, cwd s
 	}
 	values, err := readPrivateEnv(filename, explicitFile)
 	if err != nil {
-		return serviceSettings{}, err
+		return configuration.Overrides{}, err
 	}
-
-	overrides := &configuration.Overrides{Environment: map[string]string{}, EnvFile: map[string]string{}}
-	modelFields := map[string]string{"DEEPSEEK_API_KEY": "apiKey", "DEEPSEEK_BASE_URL": "baseUrl", "CAMP_DSH_MODEL": "model", "CAMP_DSH_REASONING_EFFORT": "reasoningEffort", "CAMP_DSH_MAX_TOKENS": "maxTokens", "CAMP_DSH_MAX_STEPS": "maxSteps", "CAMP_DSH_TIMEOUT_SECONDS": "timeoutSeconds"}
-	for key, field := range modelFields {
-		if values[key] != "" {
-			overrides.EnvFile[field] = values[key]
-		}
-	}
-	for _, key := range serviceKeys {
-		if value := getenv(key); value != "" {
-			values[key] = value
-			if field := modelFields[key]; field != "" {
-				overrides.Environment[field] = value
-			}
-		}
-		if !utf8.ValidString(values[key]) || strings.ContainsAny(values[key], "\x00\r\n") {
-			return serviceSettings{}, fmt.Errorf("%s must be a single-line UTF-8 value", key)
-		}
-	}
-	value := func(key, fallback string) string {
-		if values[key] != "" {
-			return values[key]
-		}
-		return fallback
-	}
-	defaults := configuration.Defaults()
-	config := serviceSettings{ModelInput: configuration.ModelInput{
-		ModelOverrides:  overrides,
-		APIKey:          values["DEEPSEEK_API_KEY"],
-		BaseURL:         value("DEEPSEEK_BASE_URL", defaults.BaseURL),
-		Model:           value("CAMP_DSH_MODEL", defaults.Model),
-		ReasoningEffort: values["CAMP_DSH_REASONING_EFFORT"],
-	}}
-	if !configuration.ValidReasoningEffort(config.ReasoningEffort) {
-		return serviceSettings{}, errors.New("CAMP_DSH_REASONING_EFFORT must be off, low, high or max when set")
-	}
-	parsedURL, err := url.Parse(config.BaseURL)
-	if err != nil || parsedURL.Hostname() == "" || (parsedURL.Scheme != "https" && parsedURL.Scheme != "http") || parsedURL.User != nil || parsedURL.RawQuery != "" || parsedURL.Fragment != "" {
-		return serviceSettings{}, errors.New("DEEPSEEK_BASE_URL must be an HTTP(S) URL without credentials, query parameters, or a fragment")
-	}
-	config.MaxTokens, err = dshBudget(values, "CAMP_DSH_MAX_TOKENS", defaults.MaxTokens, 8192)
-	if err != nil {
-		return serviceSettings{}, err
-	}
-	config.MaxSteps, err = dshBudget(values, "CAMP_DSH_MAX_STEPS", defaults.MaxSteps, 32)
-	if err != nil {
-		return serviceSettings{}, err
-	}
-	seconds, err := dshBudget(values, "CAMP_DSH_TIMEOUT_SECONDS", defaults.TimeoutSeconds, 900)
-	if err != nil {
-		return serviceSettings{}, err
-	}
-	config.Timeout = time.Duration(seconds) * time.Second
-	return config, nil
-}
-
-func dshBudget(values map[string]string, key string, fallback, maximum int) (int, error) {
-	if values[key] == "" {
-		return fallback, nil
-	}
-	n, err := strconv.Atoi(values[key])
-	if err != nil || n < 1 || n > maximum {
-		return 0, fmt.Errorf("%s must be an integer between 1 and %d", key, maximum)
-	}
-	return n, nil
+	return configuration.ReadModelOverrides(values, getenv)
 }
 
 func readPrivateEnv(filename string, required bool) (map[string]string, error) {
@@ -137,11 +60,7 @@ func readPrivateEnv(filename string, required bool) (map[string]string, error) {
 }
 
 func parseDSHEnv(input io.Reader) (map[string]string, error) {
-	allowed := make(map[string]bool, len(serviceKeys))
-	for _, key := range serviceKeys {
-		allowed[key] = true
-	}
-	values := make(map[string]string, len(serviceKeys))
+	values := map[string]string{}
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 4096), 64<<10)
 	lineNumber := 0
@@ -159,7 +78,7 @@ func parseDSHEnv(input io.Reader) (map[string]string, error) {
 			end++
 		}
 		key := line[:end]
-		if !allowed[key] {
+		if !configuration.IsModelVariable(key) {
 			continue
 		}
 		remaining := strings.TrimSpace(line[end:])

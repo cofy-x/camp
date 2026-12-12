@@ -85,8 +85,6 @@ type Models struct {
 	redactor      *strings.Replacer
 }
 
-var fields = []string{"apiKey", "baseUrl", "model", "reasoningEffort", "maxTokens", "maxSteps", "timeoutSeconds"}
-
 func Defaults() Model {
 	return Model{Model: "deepseek-v4-pro", BaseURL: "https://api.deepseek.com/anthropic", MaxTokens: 8192, MaxSteps: 32, TimeoutSeconds: 600}
 }
@@ -126,19 +124,32 @@ func Open(directory string, defaults Model, overrides Overrides) (*Models, error
 }
 
 func (m *Models) resolve(managed map[string]string) (Model, map[string]Field, error) {
-	values := map[string]string{"apiKey": m.defaults.APIKey, "baseUrl": m.defaults.BaseURL, "model": m.defaults.Model, "reasoningEffort": m.defaults.ReasoningEffort, "maxTokens": strconv.Itoa(m.defaults.MaxTokens), "maxSteps": strconv.Itoa(m.defaults.MaxSteps), "timeoutSeconds": strconv.Itoa(m.defaults.TimeoutSeconds)}
+	model, metadata, issue := m.overrides.resolve(m.defaults, managed)
+	if issue != nil {
+		return Model{}, nil, &Error{"invalid_settings", issue.message}
+	}
+	return model, metadata, nil
+}
+
+func (o Overrides) resolve(defaults Model, managed map[string]string) (Model, map[string]Field, *modelProblem) {
+	values := map[string]string{
+		"apiKey": defaults.APIKey, "baseUrl": defaults.BaseURL, "model": defaults.Model,
+		"reasoningEffort": defaults.ReasoningEffort, "maxTokens": strconv.Itoa(defaults.MaxTokens),
+		"maxSteps": strconv.Itoa(defaults.MaxSteps), "timeoutSeconds": strconv.Itoa(defaults.TimeoutSeconds),
+	}
 	metadata := map[string]Field{}
-	for _, key := range fields {
+	for _, field := range modelFields {
+		key := field.key
 		metadata[key] = Field{Source: "default"}
 		if value, ok := managed[key]; ok {
 			values[key] = value
 			metadata[key] = Field{Source: "managed"}
 		}
-		if value := m.overrides.EnvFile[key]; value != "" {
+		if value := o.EnvFile[key]; value != "" {
 			values[key] = value
 			metadata[key] = Field{Source: "env-file", Overridden: true}
 		}
-		if value := m.overrides.Environment[key]; value != "" {
+		if value := o.Environment[key]; value != "" {
 			values[key] = value
 			metadata[key] = Field{Source: "environment", Overridden: true}
 		}
@@ -147,26 +158,47 @@ func (m *Models) resolve(managed map[string]string) (Model, map[string]Field, er
 	result.MaxTokens, _ = strconv.Atoi(values["maxTokens"])
 	result.MaxSteps, _ = strconv.Atoi(values["maxSteps"])
 	result.TimeoutSeconds, _ = strconv.Atoi(values["timeoutSeconds"])
-	return result, metadata, validate(result)
+	return result, metadata, result.problem()
 }
-func validate(m Model) error {
+
+type modelProblem struct{ message, variableMessage string }
+
+func (m Model) problem() *modelProblem {
 	if !ValidReasoningEffort(m.ReasoningEffort) {
-		return &Error{"invalid_settings", "Choose provider default, off, low, high or max reasoning effort."}
+		return &modelProblem{
+			message:         "Choose provider default, off, low, high or max reasoning effort.",
+			variableMessage: "CAMP_DSH_REASONING_EFFORT must be off, low, high or max when set",
+		}
 	}
 	for _, value := range []string{m.APIKey, m.BaseURL, m.Model} {
 		if !utf8.ValidString(value) || strings.ContainsAny(value, "\x00\r\n") || len(value) > 8192 {
-			return &Error{"invalid_settings", "Model settings must be bounded, single-line UTF-8 values."}
+			return &modelProblem{message: "Model settings must be bounded, single-line UTF-8 values."}
 		}
 	}
 	if strings.TrimSpace(m.Model) == "" || len(m.Model) > 128 {
-		return &Error{"invalid_settings", "Provide a model name of at most 128 bytes."}
+		return &modelProblem{message: "Provide a model name of at most 128 bytes."}
 	}
 	u, err := url.Parse(m.BaseURL)
 	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return &Error{"invalid_settings", "The model URL must be HTTP(S), without credentials, query parameters, or a fragment."}
+		return &modelProblem{
+			message:         "The model URL must be HTTP(S), without credentials, query parameters, or a fragment.",
+			variableMessage: "DEEPSEEK_BASE_URL must be an HTTP(S) URL without credentials, query parameters, or a fragment",
+		}
 	}
-	if m.MaxTokens < 1 || m.MaxTokens > 8192 || m.MaxSteps < 1 || m.MaxSteps > 32 || m.TimeoutSeconds < 1 || m.TimeoutSeconds > 900 {
-		return &Error{"invalid_settings", "Use 1–8192 output tokens, 1–32 observed steps, and a 1–900 second timeout."}
+	for _, budget := range []struct {
+		variable   string
+		value, max int
+	}{
+		{"CAMP_DSH_MAX_TOKENS", m.MaxTokens, 8192},
+		{"CAMP_DSH_MAX_STEPS", m.MaxSteps, 32},
+		{"CAMP_DSH_TIMEOUT_SECONDS", m.TimeoutSeconds, 900},
+	} {
+		if budget.value < 1 || budget.value > budget.max {
+			return &modelProblem{
+				message:         "Use 1–8192 output tokens, 1–32 observed steps, and a 1–900 second timeout.",
+				variableMessage: fmt.Sprintf("%s must be an integer between 1 and %d", budget.variable, budget.max),
+			}
+		}
 	}
 	return nil
 }
@@ -268,7 +300,7 @@ func (m *Models) readVersion(revision string) (Model, error) {
 		return Model{}, &Error{"configuration_missing", "The private model configuration for this request is unavailable. Restore its configuration backup or send a new request."}
 	}
 	record.Model.APIKey = record.APIKey
-	if record.Revision != revision || validate(record.Model) != nil {
+	if record.Revision != revision || record.Model.problem() != nil {
 		return Model{}, errors.New("The private model configuration version is invalid")
 	}
 	m.cacheVersion(revision, record.Model)
