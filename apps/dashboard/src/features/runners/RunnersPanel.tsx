@@ -6,7 +6,12 @@ import {
   Tabs,
   type DesktopAPI,
 } from '@cofy-x/camp-platinum';
-import { runnersApi, type ExecutionDefaults, type Runner } from './api';
+import {
+  canManageRunner,
+  runnersApi,
+  type ExecutionDefaults,
+  type Runner,
+} from './api';
 import { runnerStatus } from './presentation';
 import { useRunners } from './useRunners';
 import { useAccount } from '../../team/AuthContext';
@@ -74,8 +79,7 @@ export function RunnersPanel({
   useEffect(() => {
     desktop.setTitle(windowId, location ? `${location} — Runners` : 'Runners');
   }, [desktop, windowId, location]);
-  const manage =
-    selected && (user.role === 'admin' || selected.ownerUserId === user.id);
+  const manage = selected && canManageRunner(user, selected);
   const owner = (runner: Runner) =>
     runner.ownerUserId === user.id
       ? 'You'

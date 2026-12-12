@@ -40,7 +40,7 @@ An open assessment reads frozen context by evaluation, record kind and offset. T
 
 The Room notes index supplies current rows and their edit baselines. Selecting a revision subscribes to its exact note path, and returning to the current row checks the current detail path. Denial hides the note and its controls until retry succeeds. Editing a note suspends the index rows’ detail reads.
 
-Runner verification reads the Room catalog while choosing a sample target. A new submission requires the chosen Room in the accepted catalog. On Access, a private Runner’s specific-Agent controls require both the Agent catalog and its own grant list. Grant changes invalidate the affected Runner’s grants.
+Runner verification reads the Room catalog while choosing a sample target. A new submission requires the chosen Room in the accepted catalog. On Access, a private Runner’s specific-Agent controls require both the Agent catalog and its own grant list. Grant changes invalidate the affected Runner’s grants. Diagnostics and Library share the registered directory read for the selected Runner. Library scopes it to the current importable Runner catalog. Removing eligibility hides its sources while retaining the import draft. A rejected source revision requires a fresh source list before another submission.
 
 Compare Run summaries, details and source import observations at the full precision of their Server timestamps. A stale response must preserve the newer state, including when both updates occurred within one millisecond.
 

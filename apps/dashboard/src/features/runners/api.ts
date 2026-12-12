@@ -1,4 +1,5 @@
 import type { RunnerResultStatus } from '../../shared/api/runnerResult';
+import type { User } from '../../team/api';
 import { request } from '../../shared/api/http';
 
 export interface RunnerStorageHealth {
@@ -56,6 +57,13 @@ export interface Runner {
     taskInputsVersion?: number;
     reasoningEffortVersion?: number;
   };
+}
+
+export function canManageRunner(
+  user: Pick<User, 'role' | 'id'>,
+  runner: Runner,
+) {
+  return user.role === 'admin' || runner.ownerUserId === user.id;
 }
 
 export interface RunnerSource {

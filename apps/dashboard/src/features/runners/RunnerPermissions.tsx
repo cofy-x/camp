@@ -4,6 +4,7 @@ import { useAccount } from '../../team/AuthContext';
 import type { Agent } from '../workspace/api';
 import { useRead } from '../../shared/reads/useRead';
 import {
+  canManageRunner,
   runnerGrantsPath,
   runnersApi,
   type ExecutionDefaults,
@@ -22,7 +23,7 @@ export function RunnerPermissions({
   onSaved: () => void;
 }) {
   const { user } = useAccount();
-  const manage = user.role === 'admin' || runner.ownerUserId === user.id;
+  const manage = canManageRunner(user, runner);
   const showGrants = manage && !runner.revoked && !runner.teamShared;
   const agentsRead = useRead<{ agents: Agent[] }>(
     showGrants ? '/agents' : null,

@@ -6,6 +6,7 @@ import { useTeam } from '../../team/TeamContext';
 import { APIError } from '../../shared/api/http';
 import { useRead } from '../../shared/reads/useRead';
 import {
+  canManageRunner,
   runnersApi,
   type RunnerSource,
   type SourceImport,
@@ -16,7 +17,7 @@ import {
   mergeImportStatus,
   runnerStatus,
 } from '../runners/presentation';
-import { useRunners } from '../runners/useRunners';
+import { useRunnerSources, useRunners } from '../runners/useRunners';
 import {
   readImportReceipt,
   saveImportReceipt,
@@ -37,10 +38,7 @@ export function RunnerImport({
   const [runnerId, setRunnerId] = useState(receipt?.input?.runnerId ?? '');
   const [sourceId, setSourceId] = useState(receipt?.input?.sourceId ?? '');
   const [roomName, setRoomName] = useState(receipt?.input?.roomName ?? '');
-  const [sources, setSources] = useState<{
-    runnerId: string;
-    items: RunnerSource[];
-  } | null>(null);
+  const [rejectedSources, setRejectedSources] = useState<RunnerSource[]>();
   const [accepted, setValue] = useState<SourceImport | null>(null);
   const [operationError, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -48,17 +46,17 @@ export function RunnerImport({
   const announced = useRef('');
   const panel = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const source =
-    sources?.runnerId === runnerId
-      ? sources.items.find((item) => item.id === sourceId)
-      : undefined;
   const runner = runners.find((item) => item.id === runnerId);
   const importRunners = runners.filter(
-    (item) =>
-      item.enabled &&
-      !item.revoked &&
-      (user.role === 'admin' || item.ownerUserId === user.id),
+    (item) => item.enabled && !item.revoked && canManageRunner(user, item),
   );
+  const sourceRunner = importRunners.find((item) => item.id === runnerId);
+  const sourcesRead = useRunnerSources(sourceRunner?.id, !receipt);
+  // A rejected source revision needs a fresh observation before another submission.
+  const observedSources = sourcesRead.data?.sources;
+  const sources =
+    observedSources === rejectedSources ? undefined : observedSources;
+  const source = sources?.find((item) => item.id === sourceId);
   const importId = receipt?.importId;
   const importRead = useRead<{ sourceImport: SourceImport }>(
     importId ? `/source-imports/${encodeURIComponent(importId)}` : null,
@@ -74,10 +72,6 @@ export function RunnerImport({
   const historyRead = useRead<{ sourceImports: SourceImport[] }>(
     '/source-imports',
     { enabled: !active },
-  );
-  const sourcesRead = useRead<{ sources: RunnerSource[] }>(
-    runnerId ? `/runners/${encodeURIComponent(runnerId)}/sources` : null,
-    { enabled: !receipt },
   );
   const historyError = historyRead.error;
   const sourceError = sourcesRead.error;
@@ -99,12 +93,6 @@ export function RunnerImport({
   }
 
   useEffect(() => {
-    setSources(
-      sourcesRead.data ? { runnerId, items: sourcesRead.data.sources } : null,
-    );
-  }, [runnerId, sourcesRead.data]);
-
-  useEffect(() => {
     if (!importRead.data) {
       if (importRead.accessDenied) setValue(null);
       return;
@@ -124,15 +112,7 @@ export function RunnerImport({
 
   async function start() {
     if (receipt?.importId) return;
-    if (
-      !receipt &&
-      (!source ||
-        !source.available ||
-        !runner?.enabled ||
-        runner.revoked ||
-        !roomName.trim())
-    )
-      return;
+    if (!receipt && (!source?.available || !roomName.trim())) return;
     const record = receipt ?? {
       input: {
         requestId: crypto.randomUUID(),
@@ -161,7 +141,7 @@ export function RunnerImport({
         ].includes(error.code)
       ) {
         remember(null);
-        setSources(null);
+        setRejectedSources(observedSources);
         void sourcesRead.refresh();
         refresh();
       }
@@ -225,14 +205,13 @@ export function RunnerImport({
                 <div className="camp-import-source-fields">
                   <Select
                     label="Source Runner"
-                    value={runnerId}
+                    value={sourceRunner?.id ?? ''}
                     disabled={loading}
                     onChange={(event) => {
                       const next = event.target.value;
                       if (next === runnerId) return;
                       setRunnerId(next);
                       setSourceId('');
-                      setSources(null);
                     }}
                   >
                     <option value="" disabled>
@@ -244,20 +223,17 @@ export function RunnerImport({
                       </option>
                     ))}
                   </Select>
-                  {runnerId && (
+                  {sourceRunner && (
                     <Select
                       label="Registered directory"
                       value={sourceId}
-                      disabled={sources?.runnerId !== runnerId}
+                      disabled={!sources}
                       onChange={(event) => setSourceId(event.target.value)}
                     >
                       <option value="" disabled>
                         Choose Source
                       </option>
-                      {(sources?.runnerId === runnerId
-                        ? sources.items
-                        : []
-                      ).map((source) => (
+                      {sources?.map((source) => (
                         <option
                           key={source.id}
                           value={source.id}
@@ -284,10 +260,10 @@ export function RunnerImport({
                     </Button>
                   </div>
                 )}
-                {runnerId && !sourceError && sources?.runnerId !== runnerId && (
+                {sourceRunner && !sourceError && !sources && (
                   <p role="status">Loading registered sources…</p>
                 )}
-                {sources?.runnerId === runnerId && !sources.items.length && (
+                {sources && !sources.length && (
                   <p>
                     No sources are registered on this Runner. Its operator can
                     add a directory alias in the Runner configuration.
@@ -319,17 +295,12 @@ export function RunnerImport({
                   <Button
                     type="submit"
                     primary
-                    disabled={
-                      !source?.available ||
-                      !roomName.trim() ||
-                      !runner?.enabled ||
-                      runner.revoked
-                    }
+                    disabled={!source?.available || !roomName.trim()}
                   >
                     Import Snapshot
                   </Button>
                 </div>
-                {runner && !runner.online && (
+                {sourceRunner && !sourceRunner.online && (
                   <p>This snapshot will wait until the Runner reconnects.</p>
                 )}
               </fieldset>
@@ -505,7 +476,6 @@ export function RunnerImport({
                             setRunnerId(item.runnerId);
                             setSourceId(item.sourceId);
                             setRoomName(item.roomName);
-                            setSources(null);
                             setError('');
                             setNavigation((current) => current + 1);
                           }}

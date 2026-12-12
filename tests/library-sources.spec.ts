@@ -11,7 +11,7 @@ import type { Runner } from '../apps/dashboard/src/features/runners/api';
 
 test('a member can import from owned Runners while shared execution does not grant source access', async ({
   page,
-}) => {
+}, info) => {
   await signIn(page);
   const user = await mockMemberRole(page);
   const owned: Runner = {
@@ -102,6 +102,39 @@ test('a member can import from owned Runners while shared execution does not gra
       (element) => element.scrollWidth <= element.clientWidth + 1,
     ),
   ).toBe(true);
+
+  const importButton = panel.getByRole('button', {
+    name: 'Import Snapshot',
+    exact: true,
+  });
+  const directory = panel.getByLabel('Registered directory', { exact: true });
+  // A current catalog can withdraw eligibility before the source read changes.
+  runners = [{ ...owned, enabled: false }];
+  await notify('runner.updated', '', owned.id);
+  await expect(picker.locator('option')).toHaveText(['Choose Runner']);
+  await expect(picker).toHaveValue('');
+  await expect(directory).toHaveCount(0);
+  await panel.screenshot({
+    path: info.outputPath('import-runner-withdrawn.png'),
+  });
+  await expect(importButton).toBeDisabled();
+  await expect(panel.getByLabel('New Room name')).toHaveValue(
+    'Imported briefs',
+  );
+
+  runners = [owned];
+  await notify('runner.updated', '', owned.id);
+  await expect(directory).toHaveValue('briefs');
+  await expect(importButton).toBeEnabled();
+  if (info.project.name === 'chromium') {
+    await page.setViewportSize({ width: 1024, height: 480 });
+    await expect(importButton).toBeEnabled();
+    await importButton.focus();
+    await expect(importButton).toBeInViewport();
+    await panel.screenshot({
+      path: info.outputPath('import-runner-restored-short.png'),
+    });
+  }
 
   await panel
     .getByRole('button', { name: 'Back to Files', exact: true })
