@@ -50,7 +50,8 @@ test('Darwin Runner and sandbox helper dependencies select native qualification'
     for (const source of sources) files.push(`${directory}/${source}`);
   }
   assert.ok(files.length > 0);
-  checkInputs(files, 'native');
+  // The packaged Runner starts at the same main function as the Server.
+  checkInputs(['apps/server/cmd/server/main.go', ...files], 'native');
 });
 
 for (const [group, workflow] of [
@@ -65,8 +66,20 @@ for (const [group, workflow] of [
       ),
     );
     assert.ok(files.size > 0);
-    // The native package checker executes the smoke harness in a child Node process.
-    if (group === 'native') files.add('scripts/smoke-bundle.mjs');
+    if (group === 'native') {
+      // make build invokes the production script. The package checker starts
+      // the smoke harness in a child Node process.
+      const manifest = JSON.parse(await readFile('package.json', 'utf8'));
+      const build = /^node (scripts\/[\w./-]+\.mjs)$/.exec(
+        manifest.scripts['build:production'],
+      );
+      assert.ok(
+        build,
+        'Resolve the production build entry before classifying it.',
+      );
+      files.add(build[1]);
+      files.add('scripts/smoke-bundle.mjs');
+    }
     for (const file of files) {
       if (!file.endsWith('.mjs')) continue;
       const script = await readFile(file, 'utf8');
