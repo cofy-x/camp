@@ -34,7 +34,13 @@ export function RunnerImport({
   const [roomName, setRoomName] = useState(receipt?.input?.roomName ?? '');
   const [accepted, setValue] = useState<SourceImport | null>(null);
   const [operationError, setError] = useState('');
-  const [pending, setPending] = useState(false);
+  const [submittingId, setSubmittingId] = useState('');
+  const [cancellingId, setCancellingId] = useState('');
+  const submitting = Boolean(
+    submittingId &&
+    submittingId === receipt?.input?.requestId &&
+    !receipt.importId,
+  );
   const [navigation, setNavigation] = useState(0);
   const announced = useRef('');
   const panel = useRef<HTMLElement>(null);
@@ -60,7 +66,8 @@ export function RunnerImport({
     !importRead.accessDenied && (!value || importPending(value))
       ? importId
       : undefined;
-  const cancelDisabled = pending || value?.status === 'cancelling';
+  const cancelDisabled =
+    cancellingId === cancelTarget || value?.status === 'cancelling';
   const historyRead = useRead<{ sourceImports: SourceImport[] }>(
     '/source-imports',
     { enabled: !active },
@@ -107,7 +114,7 @@ export function RunnerImport({
       expectedSourceRevision: source!.revision,
       roomName: roomName.trim(),
     };
-    setPending(true);
+    setSubmittingId(input.requestId);
     setError('');
     try {
       const result = await submitImport(user.id, input, observedSources);
@@ -125,13 +132,15 @@ export function RunnerImport({
           : 'Could not confirm the import request.',
       );
     } finally {
-      setPending(false);
+      setSubmittingId((current) =>
+        current === input.requestId ? '' : current,
+      );
     }
   }
 
   async function cancel() {
     if (!cancelTarget || cancelDisabled) return;
-    setPending(true);
+    setCancellingId(cancelTarget);
     setError('');
     try {
       const result = await runnersApi.cancelImport(cancelTarget);
@@ -145,7 +154,7 @@ export function RunnerImport({
           : 'Could not cancel this import.',
       );
     } finally {
-      setPending(false);
+      setCancellingId((current) => (current === cancelTarget ? '' : current));
     }
   }
 
@@ -176,7 +185,7 @@ export function RunnerImport({
               <p className="camp-import-intro">
                 Bring a directory into a new Room to work on with your team.
               </p>
-              <fieldset className="app-control-group" disabled={pending}>
+              <fieldset className="app-control-group">
                 <legend>Directory snapshot</legend>
                 <div className="camp-import-source-fields">
                   <Select
@@ -292,7 +301,7 @@ export function RunnerImport({
                   <p className="camp-import-status" role="status">
                     {value
                       ? importStatusLabel(value.status)
-                      : pending
+                      : submitting
                         ? 'Submitting import…'
                         : 'Import receipt not confirmed'}
                   </p>
@@ -330,7 +339,7 @@ export function RunnerImport({
                     Room.
                   </p>
                   <div className="camp-import-actions">
-                    <Button disabled={pending} onClick={() => void start()}>
+                    <Button disabled={submitting} onClick={() => void start()}>
                       Check Import Receipt
                     </Button>
                   </div>

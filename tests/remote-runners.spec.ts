@@ -1250,6 +1250,84 @@ for (const late of ['accepted', 'rejected'] as const) {
   });
 }
 
+test('an admitted import can be cancelled while its receipt check is still pending', async ({
+  page,
+}, info) => {
+  await mockRunners(page);
+  await signIn(page);
+  if (info.project.name === 'firefox')
+    await page.setViewportSize({ width: 1024, height: 480 });
+  const requests: Route[] = [];
+  const cancels: Route[] = [];
+  const admitted: SourceImport = {
+    id: 'accepted-before-replay',
+    runnerId: runners[0].id,
+    sourceId: 'source-notes',
+    sourceAlias: 'Team Notes',
+    roomName: 'Cancellable snapshot',
+    status: 'queued',
+    createdAt: '2026-10-28T10:00:00Z',
+    updatedAt: '2026-10-28T10:00:00Z',
+  };
+  await page.route('**/api/source-imports', (route) => {
+    if (route.request().method() === 'POST') requests.push(route);
+    else return route.fulfill({ json: { sourceImports: [] } });
+  });
+  await page.route('**/api/source-imports/accepted-before-replay', (route) =>
+    route.fulfill({ json: { sourceImport: admitted } }),
+  );
+  await page.route('**/api/source-imports/*/cancel', (route) => {
+    cancels.push(route);
+  });
+  await openApp(page, 'Library');
+  let panel = await openImport(page);
+  await panel.getByLabel('Source Runner').selectOption(runners[0].id);
+  await panel.getByLabel('Registered directory').selectOption('source-notes');
+  await panel.getByLabel('New Room name').fill(admitted.roomName);
+  await panel
+    .getByRole('button', { name: 'Import Snapshot', exact: true })
+    .click();
+  await expect.poll(() => requests.length).toBe(1);
+  await panel.getByRole('button', { name: 'Back to Files' }).click();
+  panel = await openImport(page);
+  await panel.getByRole('button', { name: 'Check Import Receipt' }).click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1].request().postDataJSON()).toEqual(
+    requests[0].request().postDataJSON(),
+  );
+  await requests[0].fulfill({ json: { sourceImport: admitted } });
+  await expect(panel.getByRole('status')).toHaveText('Waiting for Runner');
+  const cancel = panel.getByRole('button', {
+    name: 'Cancel Import',
+    exact: true,
+  });
+  await expect(cancel).toBeEnabled();
+  await library(page).screenshot({
+    path: info.outputPath('cancel-during-receipt-check.png'),
+  });
+  await cancel.click();
+  await expect.poll(() => cancels.length).toBe(1);
+  expect(new URL(cancels[0].request().url()).pathname).toBe(
+    '/api/source-imports/accepted-before-replay/cancel',
+  );
+  await requests[1].fulfill({
+    status: 503,
+    json: { code: 'unavailable', error: 'Confirmation unavailable.' },
+  });
+  await expect(panel.getByRole('button', { name: 'Stopping…' })).toBeDisabled();
+  await cancels[0].fulfill({
+    json: {
+      sourceImport: {
+        ...admitted,
+        status: 'cancelled',
+        updatedAt: '2026-10-28T10:01:00Z',
+      },
+    },
+  });
+  await expect(panel.getByRole('status')).toHaveText('Import cancelled');
+  expect(cancels).toHaveLength(1);
+});
+
 test('overlapping name refusals reopen the draft when the original import replies last', async ({
   page,
 }) => {
