@@ -14,7 +14,7 @@ This contract applies when adding UI reads, live events, histories, rendering or
 
 The initial Room renders Markdown synchronously and loads the Work view and its styles on demand. Hashed Markdown assets remain reusable across a desktop shell update. The [compiled bundle check](../scripts/frontend-bundle.test.mjs) verifies these properties against a shell-only change.
 
-Work lists, personal attention, Review lists and Review audit pages measure the empty response once and each candidate record once. The [storage page builder](../apps/server/internal/storage/cursor_page.go) counts JSON escaping, array separators, the response newline and the reader's continuation reserve. Room collaboration summaries use the same measurement on their SQL JSON projections. Each reader owns its cursor and identifies the next page from the accepted records.
+Work lists, personal attention, Review lists and Review audit pages measure the empty response once and each candidate record once. The [storage page builder](../apps/server/internal/storage/cursor_page.go) counts JSON escaping, array separators, the response newline and the reader's continuation reserve. Room collaboration history and attention use one [summary projection](../apps/server/internal/storage/queries/conversation_pages.sql). Each scope seeks its indexed rows before the page builder measures their encoded JSON. Each reader owns its cursor and identifies the next page from the accepted records.
 
 When replacing an ordinary-view read path, remove its superseded callers and refresh loops. Full or compatibility readers need an explicit remaining owner; normal navigation must not fetch both the old heavy record and its new projection.
 

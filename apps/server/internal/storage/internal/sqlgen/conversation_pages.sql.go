@@ -274,70 +274,22 @@ func (q *Queries) MessagesBefore(ctx context.Context, arg MessagesBeforeParams) 
 	return items, nil
 }
 
-const roomTaskAttentionPage = `-- name: RoomTaskAttentionPage :many
-SELECT CAST(json_object('id',id,'roomId',room_id,'status',status,
- 'workItemId',coalesce(json_extract(snapshot,'$.workItemId'),''),
- 'goal',json_extract(snapshot,'$.goal'),'error',json_extract(snapshot,'$.error'),
- 'question',json_extract(snapshot,'$.question'),
- 'participants',json(coalesce((SELECT json_group_array(json_object('agent',json_object('name',json_extract(p.value,'$.agent.name'))))
- FROM json_each(snapshot,'$.participants') p),'[]'))) AS TEXT) AS value,created_at,id
-FROM collaboration_tasks WHERE room_id=?1
- AND status IN ('waiting_for_person','needs_attention','interrupted')
- AND (created_at,id)<(?2,?3)
-ORDER BY created_at DESC,id DESC LIMIT ?4
-`
-
-type RoomTaskAttentionPageParams struct {
-	RoomID    string
-	BeforeAt  string
-	BeforeID  string
-	PageLimit int64
-}
-
-type RoomTaskAttentionPageRow struct {
-	Value     string
-	CreatedAt string
-	ID        string
-}
-
-func (q *Queries) RoomTaskAttentionPage(ctx context.Context, arg RoomTaskAttentionPageParams) ([]RoomTaskAttentionPageRow, error) {
-	rows, err := q.db.QueryContext(ctx, roomTaskAttentionPage,
-		arg.RoomID,
-		arg.BeforeAt,
-		arg.BeforeID,
-		arg.PageLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []RoomTaskAttentionPageRow{}
-	for rows.Next() {
-		var i RoomTaskAttentionPageRow
-		if err := rows.Scan(&i.Value, &i.CreatedAt, &i.ID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const roomTaskListPage = `-- name: RoomTaskListPage :many
-SELECT CAST(json_object('id',id,'roomId',room_id,'status',status,
- 'workItemId',coalesce(json_extract(snapshot,'$.workItemId'),''),
- 'goal',json_extract(snapshot,'$.goal'),'error',json_extract(snapshot,'$.error'),
- 'question',json_extract(snapshot,'$.question'),
+WITH selected AS (
+ SELECT id,room_id,status,snapshot,created_at FROM collaboration_tasks WHERE NOT CAST(?5 AS BOOLEAN)
+ UNION ALL
+ SELECT id,room_id,status,snapshot,created_at FROM collaboration_tasks WHERE CAST(?5 AS BOOLEAN)
+ AND status IN ('waiting_for_person','needs_attention','interrupted')
+)
+SELECT CAST(json_object('id',t.id,'roomId',t.room_id,'status',t.status,
+ 'workItemId',coalesce(json_extract(t.snapshot,'$.workItemId'),''),
+ 'goal',json_extract(t.snapshot,'$.goal'),'error',json_extract(t.snapshot,'$.error'),
+ 'question',json_extract(t.snapshot,'$.question'),
  'participants',json(coalesce((SELECT json_group_array(json_object('agent',json_object('name',json_extract(p.value,'$.agent.name'))))
- FROM json_each(snapshot,'$.participants') p),'[]'))) AS TEXT) AS value,created_at,id
-FROM collaboration_tasks WHERE room_id=?1
- AND (created_at,id)<(?2,?3)
-ORDER BY created_at DESC,id DESC LIMIT ?4
+ FROM json_each(t.snapshot,'$.participants') p),'[]'))) AS TEXT) AS value,t.created_at,t.id
+FROM selected t WHERE t.room_id=CAST(?1 AS TEXT)
+ AND (t.created_at,t.id)<(CAST(?2 AS TEXT),CAST(?3 AS TEXT))
+ORDER BY t.created_at DESC,t.id DESC LIMIT ?4
 `
 
 type RoomTaskListPageParams struct {
@@ -345,6 +297,7 @@ type RoomTaskListPageParams struct {
 	BeforeAt  string
 	BeforeID  string
 	PageLimit int64
+	Attention bool
 }
 
 type RoomTaskListPageRow struct {
@@ -353,12 +306,14 @@ type RoomTaskListPageRow struct {
 	ID        string
 }
 
+// Keep each scope's indexed seek while projecting the same summary fields.
 func (q *Queries) RoomTaskListPage(ctx context.Context, arg RoomTaskListPageParams) ([]RoomTaskListPageRow, error) {
 	rows, err := q.db.QueryContext(ctx, roomTaskListPage,
 		arg.RoomID,
 		arg.BeforeAt,
 		arg.BeforeID,
 		arg.PageLimit,
+		arg.Attention,
 	)
 	if err != nil {
 		return nil, err
