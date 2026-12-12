@@ -136,7 +136,7 @@ func roomAPI(t *testing.T) (http.Handler, *storage.Store, storage.Room) {
 		t.Fatal(e)
 	}
 	storagetest.SetTeamRunner(t, s)
-	return New(s, nil, fixtureRoomService{s}), s, r
+	return New(s, nil, fixtureRoomService{s}, nil), s, r
 }
 func roomRequest(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()

@@ -59,7 +59,7 @@ func newTeamFixture(t *testing.T) teamFixture {
 	if e != nil {
 		t.Fatal(e)
 	}
-	api := New(s, nil, fixtureRoomService{s})
+	api := New(s, nil, fixtureRoomService{s}, nil)
 	api.EnableTeam(auth, nil)
 	t.Cleanup(api.StopStreams)
 	return teamFixture{api, s, auth, admin, member, &http.Cookie{Name: sessionCookie, Value: session}, &http.Cookie{Name: sessionCookie, Value: session2}, room}
@@ -263,7 +263,7 @@ func TestTeamInviteOneUseLogoutAndSecureCookie(t *testing.T) {
 	}
 	requireHTTP(t, teamRequest(t, f, f.memberCookie, "POST", "/api/auth/logout", map[string]any{}), 200)
 	requireHTTP(t, teamRequest(t, f, f.memberCookie, "GET", "/api/rooms", nil), 401)
-	api := New(f.store, nil)
+	api := New(f.store, nil, nil, nil)
 	api.EnableTeam(f.auth, nil, "https://camp.example")
 	r := httptest.NewRequest("POST", "http://camp.example/api/auth/login", strings.NewReader(`{"username":"writer","password":"another good password"}`))
 	r.Header.Set("Origin", "https://camp.example")

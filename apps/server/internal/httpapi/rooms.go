@@ -29,12 +29,6 @@ type RoomService interface {
 	RunPatch(context.Context, string) ([]byte, error)
 	Status() any
 }
-type runReader interface {
-	Get(context.Context, string) (storage.Run, error)
-}
-type roomRunsReader interface {
-	ListRoomRuns(context.Context, string) ([]storage.Run, error)
-}
 type resourceUpdater interface {
 	UpdateResource(context.Context, storage.Resource) (storage.Resource, error)
 }
@@ -199,11 +193,7 @@ func (a *API) roomRoutes(mux *http.ServeMux) {
 			a.roomRunTimeline(w, r)
 			return
 		}
-		read := a.store.ListRoomRuns
-		if reader, ok := a.rooms.(roomRunsReader); ok {
-			read = reader.ListRoomRuns
-		}
-		v, e := read(r.Context(), r.PathValue("id"))
+		v, e := a.runReader().ListRoomRuns(r.Context(), r.PathValue("id"))
 		a.respond(w, r, map[string]any{"runs": v}, e)
 	})
 	register("GET /api/resources", func(w http.ResponseWriter, r *http.Request) {
@@ -266,13 +256,7 @@ func (a *API) roomRoutes(mux *http.ServeMux) {
 			a.runSummary(w, r)
 			return
 		}
-		var v storage.Run
-		var e error
-		if reader, ok := a.rooms.(runReader); ok {
-			v, e = reader.Get(r.Context(), r.PathValue("id"))
-		} else {
-			v, e = a.store.GetRun(r.Context(), r.PathValue("id"))
-		}
+		v, e := a.runReader().GetRun(r.Context(), r.PathValue("id"))
 		a.respond(w, r, map[string]any{"run": v}, e)
 	})
 	register("GET /api/runs/{id}/reply", func(w http.ResponseWriter, r *http.Request) {

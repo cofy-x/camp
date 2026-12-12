@@ -109,7 +109,7 @@ func Run(ctx context.Context, config Config) (result error) {
 		return fmt.Errorf("initialize rooms: %w", err)
 	}
 	mux := http.NewServeMux()
-	api := httpapi.New(store, logger, rooms)
+	api := httpapi.New(store, logger, rooms, runManager)
 	webhookSecrets, err := configuration.OpenWebhookSecrets(filepath.Join(config.DataDir, "configuration", "github-webhooks"))
 	if err != nil {
 		return fmt.Errorf("initialize webhook credentials: %w", err)
@@ -138,7 +138,6 @@ func Run(ctx context.Context, config Config) (result error) {
 	api.EnableGitHubDelivery(delivery)
 	api.EnableAutomation(commentCredentials)
 	api.EnableTeam(auth, config.TrustedOrigins, config.PublicOrigin)
-	api.EnableRemote(runManager)
 	api.EnableSettings(runManager, importPolicy)
 	api.EnableLibrary(library.New(store, resources.New(filepath.Join(config.DataDir, "resources"))))
 	defer api.StopStreams()

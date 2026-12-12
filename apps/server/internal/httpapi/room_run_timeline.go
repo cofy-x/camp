@@ -1,15 +1,11 @@
 package httpapi
 
 import (
-	"context"
-	"github.com/cofy-x/camp/apps/server/internal/storage"
 	"net/http"
 	"strconv"
-)
 
-type roomTimelineReader interface {
-	RoomRunTimeline(context.Context, string, string, int) (storage.RoomRunTimelinePage, error)
-}
+	"github.com/cofy-x/camp/apps/server/internal/storage"
+)
 
 func (a *API) roomRunTimeline(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
@@ -29,15 +25,6 @@ func (a *API) roomRunTimeline(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
-	var page storage.RoomRunTimelinePage
-	var err error
-	if reader, ok := a.rooms.(roomTimelineReader); ok {
-		page, err = reader.RoomRunTimeline(r.Context(), r.PathValue("id"), cursor, limit)
-	} else if _, managed := a.rooms.(runReader); managed {
-		writeError(w, http.StatusServiceUnavailable, "execution_unavailable", "Execution timeline summaries are unavailable.")
-		return
-	} else {
-		page, err = a.store.RoomRunTimeline(r.Context(), r.PathValue("id"), cursor, limit)
-	}
+	page, err := a.runReader().RoomRunTimeline(r.Context(), r.PathValue("id"), cursor, limit)
 	a.respond(w, r, page, err)
 }

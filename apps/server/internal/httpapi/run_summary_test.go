@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/remoteruns"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
@@ -65,23 +66,34 @@ func TestRunSummaryAndReplyKeepOriginalDetailsExplicit(t *testing.T) {
 	}
 }
 
-type fullOnlyRoomService struct {
-	fixtureRoomService
-	getCalls int
-}
+func TestRunReadRoutesIncludeSchedulerState(t *testing.T) {
+	f := routedTeamFixture(t)
+	response := teamRequest(t, f, f.adminCookie, "POST", "/api/rooms/"+f.room.ID+"/messages", map[string]any{
+		"requestId": "queued", "content": "@assistant Work",
+	})
+	requireHTTP(t, response, http.StatusOK)
+	var sent storage.SendResult
+	if err := json.Unmarshal(response.Body.Bytes(), &sent); err != nil || len(sent.Runs) != 1 {
+		t.Fatal("expected one queued Run", response.Body, err)
+	}
+	dir := t.TempDir()
+	manager, err := remoteruns.New(t.Context(), f.store, remoteruns.Config{DataDir: dir, AllowFixture: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
+	f.api = New(f.store, nil, nil, manager)
+	f.api.EnableTeam(f.auth, nil)
+	t.Cleanup(f.api.StopStreams)
 
-func (f *fullOnlyRoomService) Get(context.Context, string) (storage.Run, error) {
-	f.getCalls++
-	return storage.Run{}, nil
-}
-
-func TestRunSummaryDoesNotFallBackToManagedFullGet(t *testing.T) {
-	_, store, _ := roomAPI(t)
-	service := &fullOnlyRoomService{fixtureRoomService: fixtureRoomService{store}}
-	h := New(store, nil, service)
-	requireHTTP(t, roomRequest(t, h, "GET", "/api/runs/one?view=summary", ""), http.StatusServiceUnavailable)
-	if service.getCalls != 0 {
-		t.Fatal("summary materialized a managed full Run")
+	run := "/api/runs/" + sent.Runs[0].ID
+	list := "/api/rooms/" + f.room.ID + "/runs"
+	for _, path := range []string{run, run + "?view=summary", list, list + "?view=timeline", list + "?view=conversation&messageIds=" + sent.Message.ID} {
+		result := teamRequest(t, f, f.memberCookie, "GET", path, nil)
+		requireHTTP(t, result, http.StatusOK)
+		if !strings.Contains(result.Body.String(), `"waitingReason":"Waiting for the assigned runner to connect."`) {
+			t.Errorf("%s omitted the scheduler's current queue reason: %s", path, result.Body)
+		}
 	}
 }
 

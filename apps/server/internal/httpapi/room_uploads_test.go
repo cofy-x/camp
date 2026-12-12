@@ -43,7 +43,7 @@ func uploadAPI(t *testing.T) (http.Handler, *storage.Store, storage.Room) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(store, nil, service), store, rooms[0]
+	return New(store, nil, service, manager), store, rooms[0]
 }
 
 func multipartUpload(t *testing.T, path, requestID, filename string, content []byte, extra func(*multipart.Writer)) *http.Request {

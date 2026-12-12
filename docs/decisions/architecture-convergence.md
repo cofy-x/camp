@@ -406,6 +406,14 @@ The 33 commits in `a1a4fb1..baed05b` cover the owners described in the [package 
 
 The runtime and release checks used deterministic local model responses. Native Mac execution, system service installation, external delivery and paid model calls have separate acceptance requirements. The [implementation limits](../architecture.md#current-implementation-limits) and task pool below retain the decisions and measurements needed for further changes.
 
+## Governance audit from 89bcd14
+
+The source tree at `89bcd14` matches the integrated owner-convergence branch at `d581eca`. The package map, import checks and lifecycle inventory above still apply. This pass traces paths where an owner can be selected again after composition, a scoped read or an operator decision.
+
+### Full and bounded Run reads
+
+HTTP previously selected a reader independently for five views. Three projections also passed through capability assertions in collaboration before reaching the scheduler. Extending the Room command interface would preserve five forwarding methods and tie future projection changes to Room commands. The API now selects the scheduler or store through a complete typed reader. The scheduler owns current queue reasons. Storage owns bounded SQL projections and batching. Removing the reader interface would put the selection back in each endpoint. The authenticated regression exercises all five views with an offline assigned Runner. Store-only tests continue to cover complete originals, bounded summaries, invalid positions and member access.
+
 ## Remaining work
 
 - Decide whether overlapping administrator edits to one model setting require a conflict response. Current field-level PATCH semantics and the decision boundary are documented under [concurrent model settings edits](../architecture.md#concurrent-model-settings-edits).

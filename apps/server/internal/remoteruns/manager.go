@@ -168,7 +168,7 @@ func (m *Manager) Send(ctx context.Context, room string, input storage.SendMessa
 	return result, err
 }
 
-func (m *Manager) Get(ctx context.Context, id string) (storage.Run, error) {
+func (m *Manager) GetRun(ctx context.Context, id string) (storage.Run, error) {
 	run, err := m.store.GetRun(ctx, id)
 	if err == nil && run.Status == "queued" {
 		run.WaitingReason, err = m.queueReason(ctx, run.RunnerID, run.TaskID)

@@ -25,7 +25,7 @@ func TestRoomRunTimelineRetainsCurrentQueueReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full, err := m.Get(actor, sent.Runs[0].ID)
+	full, err := m.GetRun(actor, sent.Runs[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}

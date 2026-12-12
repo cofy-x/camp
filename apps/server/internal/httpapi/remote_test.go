@@ -20,7 +20,7 @@ func remoteTeamFixture(t *testing.T) (teamFixture, storage.Runner) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
-	f.api.EnableRemote(manager)
+	f.api.remote = manager
 	response := teamRequest(t, f, f.adminCookie, "POST", "/api/runner-enrollments", map[string]any{"name": "Review machine"})
 	requireHTTP(t, response, http.StatusOK)
 	var enrollment struct {

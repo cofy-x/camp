@@ -30,8 +30,7 @@ type RunManager interface {
 	Availability() (bool, string, configuration.Budget)
 	AgentStates(context.Context) (map[string]string, error)
 	Send(context.Context, string, storage.SendMessageInput) (storage.SendResult, error)
-	Get(context.Context, string) (storage.Run, error)
-	ListRoomRuns(context.Context, string) ([]storage.Run, error)
+	GetRun(context.Context, string) (storage.Run, error)
 	Cancel(context.Context, string) (storage.Run, error)
 	Wake()
 }
@@ -165,15 +164,6 @@ func (s *Service) UpdateResource(ctx context.Context, resource storage.Resource)
 func (s *Service) Send(ctx context.Context, room string, input storage.SendMessageInput) (storage.SendResult, error) {
 	return s.runs.Send(ctx, room, input)
 }
-func (s *Service) Get(ctx context.Context, id string) (storage.Run, error) {
-	return s.runs.Get(ctx, id)
-}
-func (s *Service) ListRoomRuns(ctx context.Context, room string) ([]storage.Run, error) {
-	if s.runs == nil {
-		return s.store.ListRoomRuns(ctx, room)
-	}
-	return s.runs.ListRoomRuns(ctx, room)
-}
 func (s *Service) Cancel(ctx context.Context, id string) (storage.Run, error) {
 	return s.runs.Cancel(ctx, id)
 }
@@ -229,7 +219,7 @@ func (s *Service) ResourceFile(ctx context.Context, id, path, commit string) ([]
 	return data, nil
 }
 func (s *Service) RunPatch(ctx context.Context, id string) ([]byte, error) {
-	run, err := s.runs.Get(ctx, id)
+	run, err := s.runs.GetRun(ctx, id)
 	if err != nil {
 		return nil, err
 	}
