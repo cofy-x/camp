@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,14 +73,16 @@ type version struct {
 	APIKey   string `json:"apiKey"`
 }
 type Models struct {
-	mu        sync.RWMutex
-	directory string
-	defaults  Model
-	overrides Overrides
-	saved     saved
-	current   Model
-	fields    map[string]Field
-	versions  map[string]Model
+	mu            sync.RWMutex
+	directory     string
+	defaults      Model
+	overrides     Overrides
+	saved         saved
+	current       Model
+	fields        map[string]Field
+	versions      map[string]Model
+	redactionKeys []string
+	redactor      *strings.Replacer
 }
 
 var fields = []string{"apiKey", "baseUrl", "model", "reasoningEffort", "maxTokens", "maxSteps", "timeoutSeconds"}
@@ -242,7 +245,7 @@ func (m *Models) commit(model Model, metadata map[string]Field, managed map[stri
 		return err
 	}
 	m.saved, m.current, m.fields = next, model, metadata
-	m.versions[revision] = model
+	m.cacheVersion(revision, model)
 	return nil
 }
 func (m *Models) Resolve(revision string) (Model, error) {
@@ -268,16 +271,35 @@ func (m *Models) readVersion(revision string) (Model, error) {
 	if record.Revision != revision || validate(record.Model) != nil {
 		return Model{}, errors.New("The private model configuration version is invalid")
 	}
-	m.versions[revision] = record.Model
+	m.cacheVersion(revision, record.Model)
 	return record.Model, nil
 }
+
+// cacheVersion runs under the model lock or during Open before publication.
+// Revisions can share one key across changes to the model name and budgets.
+func (m *Models) cacheVersion(revision string, model Model) {
+	m.versions[revision] = model
+	key := model.APIKey
+	if key == "" || slices.Contains(m.redactionKeys, key) {
+		return
+	}
+	m.redactionKeys = append(m.redactionKeys, key)
+	slices.SortFunc(m.redactionKeys, func(a, b string) int { return len(b) - len(a) })
+	replacements := make([]string, 0, 2*len(m.redactionKeys))
+	for _, key := range m.redactionKeys {
+		replacements = append(replacements, key, "[REDACTED]")
+	}
+	// A single pass prefers the longest match at each position and never
+	// interprets replacement text as another credential.
+	m.redactor = strings.NewReplacer(replacements...)
+}
+
 func (m *Models) Redact(text string) string {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-	for _, model := range m.versions {
-		if model.APIKey != "" {
-			text = strings.ReplaceAll(text, model.APIKey, "[REDACTED]")
-		}
+	redactor := m.redactor
+	m.mu.RUnlock()
+	if redactor == nil {
+		return text
 	}
-	return text
+	return redactor.Replace(text)
 }

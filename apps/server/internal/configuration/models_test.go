@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -76,6 +77,44 @@ func TestReasoningSettingsRetainFrozenVersionsAndProviderDefault(t *testing.T) {
 	if err != nil || old.ReasoningEffort != "off" {
 		t.Fatal("reopening settings changed frozen reasoning", err)
 	}
+}
+
+func TestRedactUsesLongestLoadedModelKeyAndPreservesSurroundingText(t *testing.T) {
+	directory := t.TempDir()
+	models, err := Open(directory, Defaults(), Overrides{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	short := "fixture-alpha"
+	long := short + "-beta"
+	old, err := models.Update(Update{APIKey: &short})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := models.Update(Update{APIKey: &long}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := models.Update(Update{MaxSteps: ptr(7)}); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		input := "first " + short + "; second " + long + "."
+		for range 64 {
+			if models.Redact(input) != "first [REDACTED]; second [REDACTED]." {
+				t.Fatal("loaded revisions did not redact the complete matching values")
+			}
+		}
+	}
+	check()
+	models, err = Open(directory, Defaults(), Overrides{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := models.Resolve(old.Revision); err != nil {
+		t.Fatal(err)
+	}
+	check()
 }
 
 func TestPrecedencePrivateVersionsAndWriteOnlyKey(t *testing.T) {
@@ -240,5 +279,23 @@ func TestExecutionBudgetProjectsOnlyFrozenModelLimits(t *testing.T) {
 	}
 	if string(body) != `{"model":"configured-model","runtimeKey":"frozen-revision","maxTokens":2560,"maxSteps":11,"timeoutSeconds":90}` {
 		t.Fatal("execution budget does not match its public persisted fields")
+	}
+}
+
+func BenchmarkRedactAcrossModelRevisions(b *testing.B) {
+	models, err := Open(b.TempDir(), Defaults(), Overrides{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	key := "fixture-alpha"
+	for i := range 128 {
+		if _, err := models.Update(Update{APIKey: &key, Model: ptr("fixture-" + strconv.Itoa(i))}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	text := strings.Repeat("ordinary run output ", 200) + key
+	b.ReportAllocs()
+	for b.Loop() {
+		models.Redact(text)
 	}
 }
