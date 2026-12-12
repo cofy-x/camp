@@ -88,3 +88,50 @@ func TestStartupInterruptsOnlyActiveHistoricalLocalRuns(t *testing.T) {
 		t.Fatal("repeated restart duplicated the completion", completions, err)
 	}
 }
+
+func TestSaturatedSchedulerSettlesRevokedHistoricalQueue(t *testing.T) {
+	m, store, actor, active, _ := proxyFixture(t, "http://127.0.0.1:1")
+	m.config.Concurrency = 1
+	current, err := store.GetRun(actor, active.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	room, err := store.GetRoom(actor, current.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(id string) storage.Run {
+		t.Helper()
+		result, err := m.Send(actor, current.RoomID, storage.SendMessageInput{RequestID: id, Content: "Retain the original request.", RecipientAgentIDs: []string{current.AgentID}, RunnerRevision: &room.RunnerRevision})
+		if err != nil || len(result.Runs) != 1 {
+			t.Fatal(result, err)
+		}
+		return result.Runs[0]
+	}
+	earlier := request("queued-remote")
+	local := request("revoked-local")
+	db, err := sql.Open("sqlite", filepath.Join(m.config.DataDir, "camp.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const reason = "The requesting member was disabled."
+	if _, err := db.ExecContext(t.Context(), `UPDATE runs SET snapshot=json_set(json_remove(snapshot,'$.runnerId','$.runnerName'),'$.cancellationReason',?) WHERE id=?`, reason, local.ID); err != nil {
+		t.Fatal(err)
+	}
+	queue, err := store.ListQueuedRuns(actor)
+	if err != nil || len(queue) != 2 || queue[0].ID != earlier.ID || queue[1].CancellationReason != reason {
+		t.Fatal("missing the remote predecessor or the historical revocation", err)
+	}
+	if err := m.tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	settled, err := store.GetRun(actor, local.ID)
+	if err != nil || settled.Status != "cancelled" || settled.CancellationReason != reason || settled.RunnerID != "" || settled.OriginMessageID != local.OriginMessageID {
+		t.Fatalf("historical revocation waited for admission capacity: status=%s reason=%q err=%v", settled.Status, settled.CancellationReason, err)
+	}
+	queue, err = store.ListQueuedRuns(actor)
+	if err != nil || len(queue) != 1 || queue[0].ID != earlier.ID || queue[0].AttemptID != "" {
+		t.Fatal("saturated scheduler changed the preceding remote request", err)
+	}
+}
