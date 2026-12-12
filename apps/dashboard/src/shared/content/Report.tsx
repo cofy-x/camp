@@ -40,6 +40,7 @@ export function Report({
 
   return (
     <ReadingDisclosure
+      key={stateKey}
       className="workspace-agent-reply"
       label={`Full ${kind}`}
       preview={preview}

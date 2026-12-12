@@ -2230,6 +2230,9 @@ ${'Implementation details. '.repeat(45)}`,
   ).toBeVisible();
   await expect(details).toHaveAttribute('open', '');
 
+  await page.reload();
+  await value.open();
+  await expect(details).toHaveAttribute('open', '');
   value.setItem({ revision: 3, activeTaskId: next.taskId, execution: next });
   await openWorkAction(page, 'Refresh');
   await expect(
@@ -2242,6 +2245,34 @@ ${'Implementation details. '.repeat(45)}`,
   await detail(page).screenshot({
     path: info.outputPath('replacement-report.png'),
   });
+  value.setItem({
+    revision: 4,
+    activeTaskId: undefined,
+    execution: { ...next, status: 'completed' },
+  });
+  // Old Work views could persist an unidentifiable reading choice on release.
+  await page.evaluate(
+    ({ userId, itemId }) => {
+      sessionStorage.setItem(
+        `camp:rooms:${userId}:work-update:${itemId}:undefined`,
+        'true',
+      );
+      sessionStorage.setItem(
+        `camp:rooms:${userId}:work-update:${itemId}:`,
+        'true',
+      );
+    },
+    { userId: value.item.ownerUserId, itemId: value.item.id },
+  );
+  await page.reload();
+  await value.open();
+  await expect(
+    detail(page)
+      .getByText('Update from next-collaboration', { exact: true })
+      .first(),
+  ).toBeVisible();
+  await expect(details).not.toHaveAttribute('open');
+
   expect(errors.errors).toEqual([]);
 });
 

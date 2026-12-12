@@ -56,7 +56,6 @@ export function WorkItemResult({
 
   const report = result.summary ? (
     <Report
-      key={`${result.taskId}:${result.commit}`}
       content={result.summary}
       stateKey={`work-report:${item.id}:${result.taskId}:${result.commit}`}
       compact={Boolean(result.commit && hasFiles && !item.githubDelivery)}
