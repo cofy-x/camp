@@ -4,12 +4,7 @@ import { Button, PixelIcon, Select } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
 import { useRead } from '../../shared/reads/useRead';
-import {
-  canManageRunner,
-  runnersApi,
-  type RunnerSource,
-  type SourceImport,
-} from '../runners/api';
+import { canManageRunner, runnersApi, type SourceImport } from '../runners/api';
 import {
   importPending,
   importStatusLabel,
@@ -18,6 +13,7 @@ import {
 } from '../runners/presentation';
 import { useRunnerSources, useRunners } from '../runners/useRunners';
 import {
+  currentImportSources,
   readImportReceipt,
   saveImportReceipt,
   submitImport,
@@ -36,7 +32,6 @@ export function RunnerImport({
   const [runnerId, setRunnerId] = useState(receipt?.input?.runnerId ?? '');
   const [sourceId, setSourceId] = useState(receipt?.input?.sourceId ?? '');
   const [roomName, setRoomName] = useState(receipt?.input?.roomName ?? '');
-  const [rejectedSources, setRejectedSources] = useState<RunnerSource[]>();
   const [accepted, setValue] = useState<SourceImport | null>(null);
   const [operationError, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -50,10 +45,8 @@ export function RunnerImport({
   );
   const sourceRunner = importRunners.find((item) => item.id === runnerId);
   const sourcesRead = useRunnerSources(sourceRunner?.id, !receipt);
-  // A rejected source revision needs a fresh observation before another submission.
   const observedSources = sourcesRead.data?.sources;
-  const sources =
-    observedSources === rejectedSources ? undefined : observedSources;
+  const sources = currentImportSources(observedSources);
   const source = sources?.find((item) => item.id === sourceId);
   const importId = receipt?.importId;
   const importRead = useRead<{ sourceImport: SourceImport }>(
@@ -117,12 +110,11 @@ export function RunnerImport({
     setPending(true);
     setError('');
     try {
-      const result = await submitImport(user.id, input);
+      const result = await submitImport(user.id, input, observedSources);
       if (result) setValue((current) => mergeImportStatus(current, result));
     } catch (error) {
       // A closed panel cannot refresh its former Runner scope under another session.
       if (!panel.current) return;
-      setRejectedSources(observedSources);
       if (!readImportReceipt(user.id)) {
         void sourcesRead.refresh();
         refresh();

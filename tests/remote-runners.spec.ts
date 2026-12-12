@@ -1295,6 +1295,88 @@ test('overlapping name refusals reopen the draft when the original import replie
   expect(pending).toHaveLength(2);
 });
 
+for (const remount of [false, true]) {
+  test(`rejected import revisions wait for a fresh source catalog in the ${remount ? 'reopened' : 'mounted'} replay panel`, async ({
+    page,
+  }) => {
+    await mockRunners(page);
+    await signIn(page);
+    const source = {
+      id: 'source-notes',
+      alias: 'Team Notes',
+      revision: 'initial-revision',
+      available: true,
+    };
+    const reads: Route[] = [];
+    let holdSources = false;
+    await page.route('**/api/runners/*/sources', (route) => {
+      if (holdSources) reads.push(route);
+      else return route.fulfill({ json: { sources: [source] } });
+    });
+    const pending: Route[] = [];
+    await page.route('**/api/source-imports', (route) => {
+      if (route.request().method() === 'POST') pending.push(route);
+      else return route.fulfill({ json: { sourceImports: [] } });
+    });
+    await openApp(page, 'Library');
+    let panel = await openImport(page);
+    await panel
+      .getByLabel('Source Runner', { exact: true })
+      .selectOption(runners[0].id);
+    await panel
+      .getByLabel('Registered directory', { exact: true })
+      .selectOption(source.id);
+    await panel.getByLabel('New Room name').fill('Import from changed source');
+    const submit = panel.getByRole('button', {
+      name: 'Import Snapshot',
+      exact: true,
+    });
+    await submit.click();
+    await expect.poll(() => pending.length).toBe(1);
+    holdSources = true;
+    await panel.getByRole('button', { name: 'Back to Files' }).click();
+    panel = await openImport(page);
+    await panel.getByRole('button', { name: 'Check Import Receipt' }).click();
+    await expect.poll(() => pending.length).toBe(2);
+    const refused = {
+      status: 409,
+      json: {
+        code: 'revision_conflict',
+        error: 'The approved source changed. Refresh before importing.',
+      },
+    };
+    await pending[1].fulfill(refused);
+    await expect(panel.getByRole('alert')).toContainText(refused.json.error);
+    if (remount) {
+      await panel.getByRole('button', { name: 'Back to Files' }).click();
+      panel = await openImport(page);
+    }
+    await pending[0].fulfill(refused);
+    await expect.poll(() => reads.length).toBeGreaterThan(0);
+    await expect(panel.getByLabel('Registered directory')).toBeDisabled();
+    await expect(submit).toBeDisabled();
+    source.revision = 'fresh-revision';
+    holdSources = false;
+    for (const read of reads)
+      await read.fulfill({ json: { sources: [source] } });
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect.poll(() => pending.length).toBe(3);
+    const inputs = pending.map((route) => route.request().postDataJSON());
+    expect(inputs[1]).toEqual(inputs[0]);
+    expect(inputs[2]).toMatchObject({
+      ...inputs[0],
+      requestId: expect.any(String),
+      expectedSourceRevision: source.revision,
+    });
+    expect(inputs[2].requestId).not.toBe(inputs[0].requestId);
+    await pending[2].fulfill({
+      status: 503,
+      json: { code: 'unavailable', error: 'Receipt unknown.' },
+    });
+  });
+}
+
 for (const outcome of ['accepted', 'rejected'] as const) {
   test(`an import ${outcome} after an account switch updates only its submitter`, async ({
     page,

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '../../shared/api/http';
 import { runnersApi, type SourceImport } from '../runners/api';
 import {
+  currentImportSources,
   parseImportReceipt,
   readImportReceipt,
   saveImportReceipt,
@@ -72,6 +73,9 @@ describe.each(['original first', 'replay first'] as const)(
       ['accepted', 'refused', 'admitted'],
       ['refused', 'accepted', 'admitted'],
       ['uncertain', 'accepted', 'admitted'],
+      ['source refused', 'refused', 'clear'],
+      ['source refused', 'uncertain', 'frozen'],
+      ['source refused', 'accepted', 'admitted'],
     ] as const)(
       'preserves the correct receipt for original %s and replay %s',
       async (original, replay, expected) => {
@@ -88,7 +92,16 @@ describe.each(['original first', 'replay first'] as const)(
           createdAt: '2026-12-12T00:00:00Z',
           updatedAt: '2026-12-12T00:00:00Z',
         };
-        type Outcome = 'accepted' | 'refused' | 'uncertain';
+        const catalog = [
+          {
+            id: input.sourceId,
+            alias: 'Notes',
+            revision: input.expectedSourceRevision,
+            available: true,
+          },
+        ];
+        const fresh = [{ ...catalog[0], revision: 'different-revision' }];
+        type Outcome = 'accepted' | 'refused' | 'uncertain' | 'source refused';
         const replies: ((outcome: Outcome) => void)[] = [];
         const post = vi.spyOn(runnersApi, 'importSource').mockImplementation(
           () =>
@@ -97,12 +110,25 @@ describe.each(['original first', 'replay first'] as const)(
                 if (outcome === 'accepted') resolve({ sourceImport: accepted });
                 else if (outcome === 'refused')
                   reject(new APIError('Room exists.', 409, 'name_conflict'));
+                else if (outcome === 'source refused')
+                  reject(
+                    new APIError(
+                      'Source unavailable.',
+                      409,
+                      'source_unavailable',
+                    ),
+                  );
                 else reject(new APIError('No response.', 0, 'network_error'));
               });
             }),
         );
-        const submit = () => submitImport(actor, input).catch(() => {});
-        const attempts = [submit(), submit()];
+        const submit = () =>
+          submitImport(actor, input, catalog).catch(() => {});
+        // A replay may already see an independently refreshed catalog.
+        const attempts = [
+          submit(),
+          submitImport(actor, input, fresh).catch(() => {}),
+        ];
         const outcomes = [original, replay];
         const first = order === 'original first' ? 0 : 1;
         const second = 1 - first;
@@ -111,6 +137,12 @@ describe.each(['original first', 'replay first'] as const)(
         expect(readImportReceipt(actor)?.input).toBe(input);
         replies[second](outcomes[second]);
         await attempts[second];
+        expect(currentImportSources(fresh)).toBe(fresh);
+        expect(currentImportSources(catalog)).toBe(
+          expected === 'clear' && original === 'source refused'
+            ? undefined
+            : catalog,
+        );
         if (expected === 'admitted')
           expect(readImportReceipt(actor)).toEqual({
             input,
@@ -132,3 +164,25 @@ describe.each(['original first', 'replay first'] as const)(
     );
   },
 );
+
+it('a retired import cannot reject the source catalog or replace the newer selection', async () => {
+  const actor = 'superseded';
+  const input = { ...record.input! };
+  const catalog = [
+    {
+      id: input.sourceId,
+      alias: 'Updated source',
+      revision: input.expectedSourceRevision,
+      available: true,
+    },
+  ];
+  vi.spyOn(runnersApi, 'importSource').mockRejectedValue(
+    new APIError('Source changed.', 409, 'revision_conflict'),
+  );
+  const pending = submitImport(actor, input, catalog);
+  const selected = { importId: 'selected-import' };
+  saveImportReceipt(actor, selected);
+  await pending;
+  expect(readImportReceipt(actor)).toBe(selected);
+  expect(currentImportSources(catalog)).toBe(catalog);
+});

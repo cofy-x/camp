@@ -1,6 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import { APIError } from '../../shared/api/http';
-import { runnersApi, type SourceImportInput } from '../runners/api';
+import {
+  runnersApi,
+  type RunnerSource,
+  type SourceImportInput,
+} from '../runners/api';
 
 export type ImportReceipt =
   | { input: SourceImportInput; importId?: string }
@@ -83,18 +87,45 @@ type ImportSubmissions = {
   input: SourceImportInput;
   pending: number;
   uncertain: boolean;
+  sourceRefused: boolean;
+  catalogs: Set<RunnerSource[]>;
 };
 
 const submissions = new Map<string, ImportSubmissions>();
+const rejectedCatalogs = new WeakSet<RunnerSource[]>();
 
-export async function submitImport(userId: string, input: SourceImportInput) {
+// A new scoped GET supplies a new observation, even when the source list is
+// unchanged. Reopening the panel alone cannot make a rejected observation fresh.
+export function currentImportSources(catalog: RunnerSource[] | undefined) {
+  return catalog && !rejectedCatalogs.has(catalog) ? catalog : undefined;
+}
+
+export async function submitImport(
+  userId: string,
+  input: SourceImportInput,
+  catalog?: RunnerSource[],
+) {
   const selected = readImportReceipt(userId);
   if (selected && (selected.input !== input || selected.importId)) return;
   let group = submissions.get(userId);
   if (group?.input !== input) {
-    group = { input, pending: 0, uncertain: false };
+    group = {
+      input,
+      pending: 0,
+      uncertain: false,
+      sourceRefused: false,
+      catalogs: new Set(),
+    };
     submissions.set(userId, group);
   }
+  if (
+    catalog?.some(
+      (source) =>
+        source.id === input.sourceId &&
+        source.revision === input.expectedSourceRevision,
+    )
+  )
+    group.catalogs.add(catalog);
   group.pending++;
   const attempt = { input };
   saveImportReceipt(userId, attempt);
@@ -107,18 +138,23 @@ export async function submitImport(userId: string, input: SourceImportInput) {
   } catch (error) {
     const current = readImportReceipt(userId);
     if (current?.input !== input || current.importId) return;
-    const refused =
-      error instanceof APIError &&
+    const code = error instanceof APIError ? error.code : '';
+    if (
       [
-        'invalid_import',
-        'name_conflict',
         'revision_conflict',
         'source_unavailable',
         'runner_unavailable',
-      ].includes(error.code);
-    if (!refused) group.uncertain = true;
-    if (group.pending === 1 && !group.uncertain)
+      ].includes(code)
+    )
+      group.sourceRefused = true;
+    else if (code !== 'invalid_import' && code !== 'name_conflict')
+      group.uncertain = true;
+    if (group.pending === 1 && !group.uncertain) {
+      if (group.sourceRefused)
+        for (const observation of group.catalogs)
+          rejectedCatalogs.add(observation);
       saveImportReceipt(userId, null);
+    }
     if (current === attempt) throw error;
   } finally {
     group.pending--;
