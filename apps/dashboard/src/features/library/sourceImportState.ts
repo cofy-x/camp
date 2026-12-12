@@ -100,6 +100,7 @@ export async function submitImport(userId: string, input: SourceImportInput) {
       error instanceof APIError &&
       [
         'invalid_import',
+        'name_conflict',
         'revision_conflict',
         'source_unavailable',
         'runner_unavailable',

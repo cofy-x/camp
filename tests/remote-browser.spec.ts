@@ -346,9 +346,28 @@ test('an offline source import can be recovered and cancelled, then its snapshot
   await panel
     .getByLabel('Registered directory', { exact: true })
     .selectOption('notes');
+  const roomName = panel.getByLabel('New Room name', { exact: true });
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      request.url().endsWith('/api/source-imports')
+    )
+      requests.push(request.postDataJSON().requestId);
+  });
+  await roomName.fill('general');
   await panel
-    .getByLabel('New Room name', { exact: true })
-    .fill('Cancelled notes');
+    .getByRole('button', { name: 'Import Snapshot', exact: true })
+    .click();
+  await expect(panel.getByRole('alert')).toContainText(
+    'A room already uses this name.',
+  );
+  await expect(roomName).toHaveValue('general');
+  await expect(panel.getByLabel('Registered directory')).toHaveValue('notes');
+  await library(page).screenshot({
+    path: info.outputPath('import-name-conflict.png'),
+  });
+  await roomName.fill('Cancelled notes');
   await expect(library(page).locator('.camp-library-toolbar')).toHaveCount(0);
   await expect(
     library(page).getByRole('complementary', { name: 'Library resources' }),
@@ -358,6 +377,8 @@ test('an offline source import can be recovered and cancelled, then its snapshot
     .getByRole('button', { name: 'Import Snapshot', exact: true })
     .click();
   await expect(panel).toContainText('Waiting for Runner');
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).not.toBe(requests[0]);
   await panel
     .getByRole('button', { name: 'Back to Files', exact: true })
     .click();
