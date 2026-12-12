@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,12 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/remoteruns"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 	"github.com/cofy-x/camp/apps/server/internal/team"
 )
 
 type teamFixture struct {
+	directory                 string
 	api                       *API
 	store                     *storage.Store
 	auth                      *team.Service
@@ -62,7 +65,7 @@ func newTeamFixture(t *testing.T) teamFixture {
 	api := New(s, nil, fixtureRoomService{s}, nil)
 	api.EnableTeam(auth, nil)
 	t.Cleanup(api.StopStreams)
-	return teamFixture{api, s, auth, admin, member, &http.Cookie{Name: sessionCookie, Value: session}, &http.Cookie{Name: sessionCookie, Value: session2}, room}
+	return teamFixture{dir, api, s, auth, admin, member, &http.Cookie{Name: sessionCookie, Value: session}, &http.Cookie{Name: sessionCookie, Value: session2}, room}
 }
 func routedTeamFixture(t *testing.T) teamFixture {
 	t.Helper()
@@ -170,6 +173,70 @@ func TestTeamPrivateStateAndDisableRevocation(t *testing.T) {
 	}
 	requireHTTP(t, teamRequest(t, f, f.memberCookie, "GET", "/api/rooms", nil), 401)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/team/members/"+f.admin.ID, map[string]any{"enabled": false}), 409)
+}
+
+func TestDisableMemberRetainsHistoricalRevocationUntilSchedulerSettles(t *testing.T) {
+	f := routedTeamFixture(t)
+	response := teamRequest(t, f, f.memberCookie, "POST", "/api/rooms/"+f.room.ID+"/messages", map[string]any{
+		"requestId": "historical-request", "content": "@assistant Keep the original request.",
+	})
+	requireHTTP(t, response, http.StatusOK)
+	var sent storage.SendResult
+	if err := json.Unmarshal(response.Body.Bytes(), &sent); err != nil || len(sent.Runs) != 1 {
+		t.Fatal("expected one queued Run", response.Body, err)
+	}
+	id := sent.Runs[0].ID
+	db, err := sql.Open("sqlite", filepath.Join(f.directory, "team.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.ExecContext(t.Context(), `UPDATE runs SET snapshot=json_remove(snapshot,'$.runnerId','$.runnerName') WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	member := "/api/team/members/" + f.member.ID
+	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", member, map[string]any{"enabled": false}), http.StatusOK)
+	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", member, map[string]any{"enabled": true}), http.StatusOK)
+	login := teamRequest(t, f, nil, "POST", "/api/auth/login", map[string]any{"username": "writer", "password": "another good password"})
+	requireHTTP(t, login, http.StatusOK)
+	cookies := login.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatal("missing fresh session")
+	}
+	newRequest := teamRequest(t, f, cookies[0], "POST", "/api/rooms/"+f.room.ID+"/messages", map[string]any{
+		"requestId": "after-reenable", "content": "@assistant Start fresh.",
+	})
+	requireHTTP(t, newRequest, http.StatusOK)
+	var fresh storage.SendResult
+	if err := json.Unmarshal(newRequest.Body.Bytes(), &fresh); err != nil || len(fresh.Runs) != 1 {
+		t.Fatal("newly authorized Run was not queued", err)
+	}
+	manager, err := remoteruns.New(t.Context(), f.store, remoteruns.Config{DataDir: f.directory}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		run, err := f.store.GetRun(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.Status == "cancelled" {
+			if !strings.Contains(run.CancellationReason, "disabled") || run.RunnerID != "" || run.OriginMessageID != sent.Message.ID {
+				t.Fatalf("lost the historical request's revocation or origin: status=%s reason=%q runner=%q message=%q", run.Status, run.CancellationReason, run.RunnerID, run.OriginMessageID)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("scheduler did not settle the revoked request: %s", run.Status)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	newRun, err := f.store.GetRun(t.Context(), fresh.Runs[0].ID)
+	if err != nil || newRun.CancellationReason != "" || newRun.Status != "queued" {
+		t.Fatal("previous revocation changed newly authorized work", newRun.Status, newRun.CancellationReason, err)
+	}
 }
 
 func TestPersonalPreferencesPatchMergesCommittedValues(t *testing.T) {

@@ -372,14 +372,6 @@ func (s *Store) UpdateUserAccess(ctx context.Context, id string, role *string, e
 	})
 	return user, err
 }
-func (s *Store) ListUserActiveRuns(ctx context.Context, userID string) ([]Run, error) {
-	rows, e := s.queries().ListUserActiveRuns(ctx, userID)
-	if e != nil {
-		return nil, e
-	}
-	return runsFromSnapshots(rows)
-}
-
 type Team struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`

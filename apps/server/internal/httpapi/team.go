@@ -1,17 +1,11 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
-	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
-
-type userRunsCanceller interface {
-	CancelUser(context.Context, string) error
-}
 
 func (a *API) teamRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/team", func(w http.ResponseWriter, r *http.Request) {
@@ -45,21 +39,8 @@ func (a *API) teamRoutes(mux *http.ServeMux) {
 			return
 		}
 		u, e := a.team.UpdateUser(r.Context(), r.PathValue("id"), in.Role, in.Enabled)
-		if e == nil && !u.Enabled {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
-			defer cancel()
-			if manager, ok := a.rooms.(userRunsCanceller); ok {
-				e = manager.CancelUser(cleanup, u.ID)
-			} else if a.rooms != nil {
-				var runs []storage.Run
-				runs, e = a.store.ListUserActiveRuns(cleanup, u.ID)
-				for _, run := range runs {
-					if e != nil {
-						break
-					}
-					_, e = a.rooms.Cancel(cleanup, run.ID)
-				}
-			}
+		if e == nil && !u.Enabled && a.remote != nil {
+			a.remote.Wake()
 		}
 		a.respond(w, r, map[string]any{"member": u}, e)
 	}))

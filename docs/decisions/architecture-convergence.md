@@ -414,6 +414,10 @@ The source tree at `89bcd14` matches the integrated owner-convergence branch at 
 
 HTTP previously selected a reader independently for five views. Three projections also passed through capability assertions in collaboration before reaching the scheduler. Extending the Room command interface would preserve five forwarding methods and tie future projection changes to Room commands. The API now selects the scheduler or store through a complete typed reader. The scheduler owns current queue reasons. Storage owns bounded SQL projections and batching. Removing the reader interface would put the selection back in each endpoint. The authenticated regression exercises all five views with an offline assigned Runner. Store-only tests continue to cover complete originals, bounded summaries, invalid positions and member access.
 
+### Member disable and the original cancellation reason
+
+The access transaction records revocations for work requested by the member and for work using their Agents and Runners. HTTP used to query active Runs again after commit and submit another cancel command for each Run the disabled member requested. On a historical queued request, the second command replaced the recorded reason with an ordinary cancellation. Reading a fresh list after commit also widens the scope if the member is re-enabled and new work arrives. HTTP now wakes the scheduler after a successful disable. The scheduler consumes the committed revocations, including after restart. The regression sends the disable through HTTP, restores access, submits a new request with a fresh session and checks the two Run outcomes.
+
 ## Remaining work
 
 - Decide whether overlapping administrator edits to one model setting require a conflict response. Current field-level PATCH semantics and the decision boundary are documented under [concurrent model settings edits](../architecture.md#concurrent-model-settings-edits).
