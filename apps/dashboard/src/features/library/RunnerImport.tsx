@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, PixelIcon, Select } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
-import { APIError } from '../../shared/api/http';
 import { useRead } from '../../shared/reads/useRead';
 import {
   canManageRunner,
@@ -21,7 +20,8 @@ import { useRunnerSources, useRunners } from '../runners/useRunners';
 import {
   readImportReceipt,
   saveImportReceipt,
-  type ImportReceipt,
+  submitImport,
+  useImportReceipt,
 } from './sourceImportState';
 
 export function RunnerImport({
@@ -32,9 +32,7 @@ export function RunnerImport({
   const { user } = useAccount();
   const team = useTeam();
   const { runners, loading, error: runnerError, refresh } = useRunners();
-  const [receipt, setReceipt] = useState<ImportReceipt | null>(() =>
-    readImportReceipt(user.id),
-  );
+  const receipt = useImportReceipt(user.id);
   const [runnerId, setRunnerId] = useState(receipt?.input?.runnerId ?? '');
   const [sourceId, setSourceId] = useState(receipt?.input?.sourceId ?? '');
   const [roomName, setRoomName] = useState(receipt?.input?.roomName ?? '');
@@ -61,7 +59,8 @@ export function RunnerImport({
   const importRead = useRead<{ sourceImport: SourceImport }>(
     importId ? `/source-imports/${encodeURIComponent(importId)}` : null,
   );
-  const value = importRead.accessDenied ? null : accepted;
+  const value =
+    !importRead.accessDenied && accepted?.id === importId ? accepted : null;
   const terminal = value !== null && isRunnerResultStatus(value.status);
   const active = Boolean(receipt && !terminal);
   const cancelTarget =
@@ -87,11 +86,6 @@ export function RunnerImport({
     panel.current?.focus({ preventScroll: true });
   }, [navigation]);
 
-  function remember(record: ImportReceipt | null) {
-    saveImportReceipt(user.id, record);
-    setReceipt(record);
-  }
-
   useEffect(() => {
     if (!importRead.data) {
       if (importRead.accessDenied) setValue(null);
@@ -113,34 +107,22 @@ export function RunnerImport({
   async function start() {
     if (receipt?.importId) return;
     if (!receipt && (!source?.available || !roomName.trim())) return;
-    const record = receipt ?? {
-      input: {
-        requestId: crypto.randomUUID(),
-        runnerId,
-        sourceId,
-        expectedSourceRevision: source!.revision,
-        roomName: roomName.trim(),
-      },
+    const input = receipt?.input ?? {
+      requestId: crypto.randomUUID(),
+      runnerId,
+      sourceId,
+      expectedSourceRevision: source!.revision,
+      roomName: roomName.trim(),
     };
-    if (!record.input) return;
-    remember(record);
     setPending(true);
     setError('');
     try {
-      const result = await runnersApi.importSource(record.input);
-      remember({ ...record, importId: result.sourceImport.id });
-      setValue((current) => mergeImportStatus(current, result.sourceImport));
+      const result = await submitImport(user.id, input);
+      if (result) setValue((current) => mergeImportStatus(current, result));
     } catch (error) {
-      if (
-        error instanceof APIError &&
-        [
-          'invalid_import',
-          'revision_conflict',
-          'source_unavailable',
-          'runner_unavailable',
-        ].includes(error.code)
-      ) {
-        remember(null);
+      // A closed panel cannot refresh its former Runner scope under another session.
+      if (!panel.current) return;
+      if (!readImportReceipt(user.id)) {
         setRejectedSources(observedSources);
         void sourcesRead.refresh();
         refresh();
@@ -161,8 +143,10 @@ export function RunnerImport({
     setError('');
     try {
       const result = await runnersApi.cancelImport(cancelTarget);
-      setValue((current) => mergeImportStatus(current, result.sourceImport));
+      if (readImportReceipt(user.id)?.importId === cancelTarget)
+        setValue((current) => mergeImportStatus(current, result.sourceImport));
     } catch (error) {
+      if (readImportReceipt(user.id)?.importId !== cancelTarget) return;
       setError(
         error instanceof Error
           ? error.message
@@ -418,7 +402,7 @@ export function RunnerImport({
                 <div className="camp-import-another">
                   <Button
                     onClick={() => {
-                      remember(null);
+                      saveImportReceipt(user.id, null);
                       setValue(null);
                       setError('');
                       setNavigation((current) => current + 1);
@@ -471,7 +455,7 @@ export function RunnerImport({
                         </div>
                         <Button
                           onClick={() => {
-                            remember({ importId: item.id });
+                            saveImportReceipt(user.id, { importId: item.id });
                             setValue(item);
                             setRunnerId(item.runnerId);
                             setSourceId(item.sourceId);

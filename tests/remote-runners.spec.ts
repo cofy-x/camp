@@ -14,6 +14,8 @@ import {
   mockMemberRole,
   mutate,
   openApp,
+  owner,
+  settings,
   signIn,
   workspace,
 } from './team-helpers';
@@ -1124,6 +1126,284 @@ test('Runner imports recover an uncertain receipt after closing the panel and ca
     panel.getByRole('button', { name: 'Import Another Snapshot', exact: true }),
   ).toBeEnabled();
 });
+
+for (const late of ['accepted', 'rejected'] as const) {
+  test(`a late ${late} import response preserves a newer frozen request`, async ({
+    page,
+  }, info) => {
+    await mockRunners(page);
+    await signIn(page);
+    const arrived = deferred(),
+      release = deferred();
+    const secondArrived = deferred(),
+      confirmSecond = deferred();
+    const requests: SourceImportInput[] = [];
+    const first: SourceImport = {
+      id: 'first-import',
+      runnerId: runners[0].id,
+      sourceId: 'source-notes',
+      sourceAlias: 'Team Notes',
+      roomName: 'First snapshot',
+      status: 'cancelled',
+      createdAt: '2026-10-28T10:00:00Z',
+      updatedAt: '2026-10-28T10:00:01Z',
+    };
+    const second: SourceImport = {
+      ...first,
+      id: 'second-import',
+      roomName: 'Second snapshot',
+      status: 'capturing',
+    };
+    await page.route('**/api/source-imports/second-import', (route) =>
+      route.fulfill({ json: { sourceImport: second } }),
+    );
+    await page.route('**/api/source-imports/first-import', (route) =>
+      route.fulfill({ json: { sourceImport: first } }),
+    );
+    await page.route('**/api/source-imports', async (route) => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({ json: { sourceImports: [] } });
+      requests.push(route.request().postDataJSON());
+      if (requests.length === 1) {
+        arrived.release();
+        await release.promise;
+        if (late === 'rejected')
+          return route.fulfill({
+            status: 409,
+            json: {
+              code: 'source_unavailable',
+              error: 'Source was unavailable.',
+            },
+          });
+      } else if (requests.length === 3) {
+        secondArrived.release();
+        await confirmSecond.promise;
+        return route.fulfill({ json: { sourceImport: second } });
+      } else if (requests.length === 4)
+        return route.fulfill({
+          status: 409,
+          json: {
+            code: 'revision_conflict',
+            error: 'Source revision changed.',
+          },
+        });
+      return route.fulfill({ json: { sourceImport: first } });
+    });
+    await openApp(page, 'Library');
+    let panel = await openImport(page);
+    await panel
+      .getByLabel('Source Runner', { exact: true })
+      .selectOption(runners[0].id);
+    await panel
+      .getByLabel('Registered directory', { exact: true })
+      .selectOption('source-notes');
+    await panel.getByLabel('New Room name').fill(first.roomName);
+    await panel
+      .getByRole('button', { name: 'Import Snapshot', exact: true })
+      .click();
+    await arrived.promise;
+    await panel.getByRole('button', { name: 'Back to Files' }).click();
+    panel = await openImport(page);
+    await panel.getByRole('button', { name: 'Check Import Receipt' }).click();
+    await panel
+      .getByRole('button', { name: 'Import Another Snapshot' })
+      .click();
+    expect(requests[1]).toEqual(requests[0]);
+    await panel.getByLabel('New Room name').fill('Second snapshot');
+    await panel
+      .getByRole('button', { name: 'Import Snapshot', exact: true })
+      .click();
+    await secondArrived.promise;
+    if (info.project.name === 'firefox')
+      await page.setViewportSize({ width: 1024, height: 480 });
+    const lateReply = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/source-imports') &&
+        response.request().method() === 'POST',
+    );
+    release.release();
+    await (await lateReply).finished();
+    await panel.getByRole('button', { name: 'Back to Files' }).click();
+    panel = await openImport(page);
+    await expect(
+      panel.getByRole('heading', { name: 'Second snapshot' }),
+    ).toBeVisible();
+    await library(page).screenshot({
+      path: info.outputPath('retained-second-import.png'),
+    });
+    await panel.getByRole('button', { name: 'Check Import Receipt' }).click();
+    await expect.poll(() => requests.length).toBe(4);
+    expect(requests[3]).toEqual(requests[2]);
+    expect(requests[2].requestId).not.toBe(requests[0].requestId);
+    await expect(panel.getByRole('alert')).toContainText(
+      'Source revision changed.',
+    );
+    await expect(
+      panel.getByRole('button', { name: 'Check Import Receipt' }),
+    ).toBeEnabled();
+    confirmSecond.release();
+    await expect(panel.getByRole('status')).toHaveText('Capturing snapshot');
+    await expect(
+      panel.getByRole('heading', { name: second.roomName }),
+    ).toBeVisible();
+    expect(requests).toHaveLength(4);
+  });
+}
+
+for (const outcome of ['accepted', 'rejected'] as const) {
+  test(`an import ${outcome} after an account switch updates only its submitter`, async ({
+    page,
+  }) => {
+    await signIn(page);
+    const invite = await mutate(page, '/team/invites', {});
+    expect(invite.ok()).toBe(true);
+    const { token } = await invite.json();
+    const ownerCookies = await page.context().cookies();
+    await page.context().clearCookies();
+    const member = {
+      username: `import-${randomUUID().slice(0, 8)}`,
+      name: 'Import submitter',
+      password: 'A private import test password',
+    };
+    const joined = await mutate(page, '/auth/accept-invite', {
+      token,
+      ...member,
+    });
+    expect(joined.ok()).toBe(true);
+    const { user } = await joined.json();
+    const memberCookies = await page.context().cookies();
+    // Switch between real fixture sessions without revoking the suite's shared
+    // owner cookie or spending the server's login limiter on repeated switches.
+    await page.route('**/api/auth/logout', async (route) => {
+      await page.context().clearCookies();
+      return route.fulfill({ json: {} });
+    });
+    await page.route('**/api/auth/login', async (route) => {
+      const { username } = route.request().postDataJSON();
+      expect([owner.username, member.username]).toContain(username);
+      await page
+        .context()
+        .addCookies(username === owner.username ? ownerCookies : memberCookies);
+      const status = await page.request.get('/api/auth/status');
+      expect(status.ok()).toBe(true);
+      return route.fulfill({ json: await status.json() });
+    });
+    await mockRunners(page);
+    await page.route('**/api/runners', (route) =>
+      route.fulfill({
+        json: { runners: [{ ...runners[0], ownerUserId: user.id }] },
+      }),
+    );
+    const record: SourceImport = {
+      id: 'account-import',
+      runnerId: runners[0].id,
+      sourceId: 'source-notes',
+      sourceAlias: 'Team Notes',
+      roomName: 'Submitter snapshot',
+      status: 'capturing',
+      createdAt: '2026-10-28T10:00:00Z',
+      updatedAt: '2026-10-28T10:00:01Z',
+    };
+    await page.route('**/api/source-imports/account-import', (route) =>
+      route.fulfill({ json: { sourceImport: record } }),
+    );
+    const arrived = deferred(),
+      release = deferred();
+    let submits = 0;
+    await page.route('**/api/source-imports', async (route) => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({ json: { sourceImports: [] } });
+      submits++;
+      arrived.release();
+      await release.promise;
+      if (outcome === 'accepted')
+        return route.fulfill({ json: { sourceImport: record } });
+      return route.fulfill({
+        status: 409,
+        json: { code: 'source_unavailable', error: 'Source was unavailable.' },
+      });
+    });
+    await page.reload();
+    await expect(workspace(page)).toBeVisible();
+    await openApp(page, 'Library');
+    let panel = await openImport(page);
+    await panel
+      .getByLabel('Source Runner', { exact: true })
+      .selectOption(runners[0].id);
+    await panel
+      .getByLabel('Registered directory', { exact: true })
+      .selectOption('source-notes');
+    await panel.getByLabel('New Room name').fill(record.roomName);
+    await panel
+      .getByRole('button', { name: 'Import Snapshot', exact: true })
+      .click();
+    await arrived.promise;
+
+    async function switchTo(account: { username: string; password: string }) {
+      await openApp(page, 'Settings');
+      await expect(settings(page).getByRole('main')).toBeVisible();
+      const chooser = settings(page).getByLabel('Control panel', {
+        exact: true,
+      });
+      if (await chooser.isVisible()) await chooser.selectOption('account');
+      else
+        await settings(page)
+          .getByRole('navigation', { name: 'Settings sections' })
+          .getByRole('button', { name: 'Account', exact: true })
+          .click();
+      await settings(page)
+        .getByRole('button', { name: 'Sign Out', exact: true })
+        .click();
+      await page.getByLabel('Username', { exact: true }).fill(account.username);
+      await page.getByLabel(/^Password/).fill(account.password);
+      await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+      await expect(workspace(page)).toBeVisible();
+      await openApp(page, 'Library');
+      return openImport(page);
+    }
+
+    panel = await switchTo(owner);
+    await expect(panel.getByLabel('New Room name')).toHaveValue('');
+    const privateReads: string[] = [];
+    page.on('request', (request) => {
+      if (
+        request.url().endsWith('/sources') ||
+        request.url().endsWith('/source-imports/account-import')
+      )
+        privateReads.push(new URL(request.url()).pathname);
+    });
+    release.release();
+    const receiptKey = `camp:source-import:${user.id}`;
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (key) =>
+            JSON.parse(sessionStorage.getItem(key) || 'null')?.importId ??
+            sessionStorage.getItem(key),
+          receiptKey,
+        ),
+      )
+      .toBe(outcome === 'accepted' ? record.id : null);
+    await panel.getByRole('button', { name: 'Back to Files' }).click();
+    panel = await openImport(page);
+    await expect(panel.getByLabel('New Room name')).toHaveValue('');
+    await expect(
+      panel.getByRole('button', { name: 'Cancel Import' }),
+    ).toHaveCount(0);
+    expect(privateReads).toEqual([]);
+    panel = await switchTo(member);
+    if (outcome === 'accepted') {
+      await expect(
+        panel.getByRole('heading', { name: record.roomName }),
+      ).toBeVisible();
+      await expect(panel.getByRole('status')).toHaveText('Capturing snapshot');
+      await expect(
+        panel.getByRole('button', { name: 'Cancel Import' }),
+      ).toBeEnabled();
+    } else await expect(panel.getByLabel('New Room name')).toHaveValue('');
+    expect(submits).toBe(1);
+  });
+}
 
 test('Runner onboarding reports observed readiness and explicitly sends the first task through a shared Agent', async ({
   page,

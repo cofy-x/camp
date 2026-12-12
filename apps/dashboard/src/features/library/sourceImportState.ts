@@ -1,4 +1,6 @@
-import type { SourceImportInput } from '../runners/api';
+import { useSyncExternalStore } from 'react';
+import { APIError } from '../../shared/api/http';
+import { runnersApi, type SourceImportInput } from '../runners/api';
 
 export type ImportReceipt =
   | { input: SourceImportInput; importId?: string }
@@ -34,15 +36,30 @@ export function parseImportReceipt(value: string | null): ImportReceipt | null {
 
 const memory = new Map<string, ImportReceipt | null>();
 
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useImportReceipt(userId: string) {
+  return useSyncExternalStore(subscribe, () => readImportReceipt(userId));
+}
+
 export function readImportReceipt(userId: string) {
-  if (memory.has(userId)) return memory.get(userId) ?? null;
-  try {
-    return parseImportReceipt(
-      sessionStorage.getItem(`camp:source-import:${userId}`),
-    );
-  } catch {
-    return null;
+  if (!memory.has(userId)) {
+    let saved: ImportReceipt | null = null;
+    try {
+      saved = parseImportReceipt(
+        sessionStorage.getItem(`camp:source-import:${userId}`),
+      );
+    } catch {
+      // The receipt remains available for the lifetime of this tab.
+    }
+    memory.set(userId, saved);
   }
+  return memory.get(userId) ?? null;
 }
 
 export function saveImportReceipt(userId: string, value: ImportReceipt | null) {
@@ -56,5 +73,43 @@ export function saveImportReceipt(userId: string, value: ImportReceipt | null) {
     else sessionStorage.removeItem(`camp:source-import:${userId}`);
   } catch {
     // Preserve receipt identity across window closes when storage is unavailable.
+  }
+  for (const listener of listeners) listener();
+}
+
+// A reopened panel can explicitly replay the same frozen input while an earlier
+// POST is still in flight. A rejection from either alone cannot retire both.
+const submissions = new WeakMap<SourceImportInput, number>();
+
+export async function submitImport(userId: string, input: SourceImportInput) {
+  const selected = readImportReceipt(userId);
+  if (selected && (selected.input !== input || selected.importId)) return;
+  const attempt = { input };
+  submissions.set(input, (submissions.get(input) ?? 0) + 1);
+  saveImportReceipt(userId, attempt);
+  try {
+    const { sourceImport } = await runnersApi.importSource(input);
+    const current = readImportReceipt(userId);
+    if (current?.input !== input || current.importId) return;
+    saveImportReceipt(userId, { input, importId: sourceImport.id });
+    return sourceImport;
+  } catch (error) {
+    if (readImportReceipt(userId) !== attempt) return;
+    if (
+      submissions.get(input) === 1 &&
+      error instanceof APIError &&
+      [
+        'invalid_import',
+        'revision_conflict',
+        'source_unavailable',
+        'runner_unavailable',
+      ].includes(error.code)
+    )
+      saveImportReceipt(userId, null);
+    throw error;
+  } finally {
+    const remaining = submissions.get(input)! - 1;
+    if (remaining) submissions.set(input, remaining);
+    else submissions.delete(input);
   }
 }
