@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -76,6 +77,77 @@ func TestReasoningSettingsRetainFrozenVersionsAndProviderDefault(t *testing.T) {
 	old, err = models.Resolve(frozen)
 	if err != nil || old.ReasoningEffort != "off" {
 		t.Fatal("reopening settings changed frozen reasoning", err)
+	}
+}
+
+func TestRedactCoversOverlappingLoadedValues(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		keys        []string
+		input, want string
+	}{
+		{"starts inside another", []string{"sun hat", "hatstand"}, "the sun hatstand.", "the [REDACTED]."},
+		{"overlap chain", []string{"ab", "bc", "cd"}, "abcd abcd", "[REDACTED] [REDACTED]"},
+		{"self overlap", []string{"anana"}, "bananana.", "b[REDACTED]."},
+		{"adjacent after overlap", []string{"ab", "bc", "de"}, "abcde", "[REDACTED][REDACTED]"},
+		{"same start", []string{"book", "bookcase"}, "bookcase", "[REDACTED]"},
+		{"same initial inside", []string{"puppet", "petal"}, "puppetal", "[REDACTED]"},
+		{"Unicode overlap", []string{"café", "féline"}, "caféline.", "[REDACTED]."},
+		{"replacement stays literal", []string{"pear", "ACT"}, "a pear", "a [REDACTED]"},
+		{"no match", []string{"coat", "hat"}, "ordinary output", "ordinary output"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			models, err := Open(t.TempDir(), Defaults(), Overrides{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range test.keys {
+				if _, err := models.Update(Update{APIKey: &key}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := models.Redact(test.input); got != test.want {
+				t.Fatal("redaction changed the visible text or left part of a match")
+			}
+		})
+	}
+}
+
+func TestRedactWhileLoadingDistinctRevisions(t *testing.T) {
+	models, err := Open(t.TempDir(), Defaults(), Overrides{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, word := range []string{"cloud", "loudly"} {
+		if _, err := models.Update(Update{APIKey: &word}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finished := make(chan struct{})
+	var readers sync.WaitGroup
+	for range 4 {
+		readers.Go(func() {
+			for {
+				if models.Redact("cloudly") != "[REDACTED]" {
+					t.Error("a loaded match was left visible")
+					return
+				}
+				select {
+				case <-finished:
+					return
+				default:
+				}
+			}
+		})
+	}
+	defer func() {
+		close(finished)
+		readers.Wait()
+	}()
+	for _, word := range []string{"clover", "cliff", "stone", "straw", "lake"} {
+		if _, err := models.Update(Update{APIKey: &word}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -293,9 +365,15 @@ func BenchmarkRedactAcrossModelRevisions(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	text := strings.Repeat("ordinary run output ", 200) + key
-	b.ReportAllocs()
-	for b.Loop() {
-		models.Redact(text)
+	text := strings.Repeat("ordinary run output ", 200)
+	for _, sample := range []struct{ name, text string }{
+		{"no-match", text}, {"one-match", text + key},
+	} {
+		b.Run(sample.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				models.Redact(sample.text)
+			}
+		})
 	}
 }

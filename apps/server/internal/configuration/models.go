@@ -73,16 +73,15 @@ type version struct {
 	APIKey   string `json:"apiKey"`
 }
 type Models struct {
-	mu            sync.RWMutex
-	directory     string
-	defaults      Model
-	overrides     Overrides
-	saved         saved
-	current       Model
-	fields        map[string]Field
-	versions      map[string]Model
-	redactionKeys []string
-	redactor      *strings.Replacer
+	mu        sync.RWMutex
+	directory string
+	defaults  Model
+	overrides Overrides
+	saved     saved
+	current   Model
+	fields    map[string]Field
+	versions  map[string]Model
+	redactor  *modelRedactor
 }
 
 func Defaults() Model {
@@ -312,26 +311,76 @@ func (m *Models) readVersion(revision string) (Model, error) {
 func (m *Models) cacheVersion(revision string, model Model) {
 	m.versions[revision] = model
 	key := model.APIKey
-	if key == "" || slices.Contains(m.redactionKeys, key) {
+	if key == "" {
 		return
 	}
-	m.redactionKeys = append(m.redactionKeys, key)
-	slices.SortFunc(m.redactionKeys, func(a, b string) int { return len(b) - len(a) })
-	replacements := make([]string, 0, 2*len(m.redactionKeys))
-	for _, key := range m.redactionKeys {
-		replacements = append(replacements, key, "[REDACTED]")
+	initial := key[0]
+	if m.redactor != nil && slices.Contains(m.redactor.byInitial[initial], key) {
+		return
 	}
-	// A single pass prefers the longest match at each position and never
-	// interprets replacement text as another credential.
-	m.redactor = strings.NewReplacer(replacements...)
+	// Readers keep using their immutable snapshot while another revision loads.
+	var next modelRedactor
+	if m.redactor != nil {
+		next = *m.redactor
+	}
+	if len(next.byInitial[initial]) == 0 {
+		next.initialCount++
+		next.initial = initial
+	}
+	next.byInitial[initial] = append(slices.Clone(next.byInitial[initial]), key)
+	m.redactor = &next
 }
 
 func (m *Models) Redact(text string) string {
 	m.mu.RLock()
 	redactor := m.redactor
 	m.mu.RUnlock()
-	if redactor == nil {
+	return redactor.replace(text)
+}
+
+type modelRedactor struct {
+	byInitial    [256][]string
+	initialCount int
+	initial      byte // used when all keys share their first byte
+}
+
+func (r *modelRedactor) replace(text string) string {
+	if r == nil {
 		return text
 	}
-	return redactor.Replace(text)
+	var output strings.Builder
+	hiddenUntil := 0
+	for start := 0; start < len(text); start++ {
+		if r.initialCount == 1 {
+			delta := strings.IndexByte(text[start:], r.initial)
+			if delta < 0 {
+				break
+			}
+			start += delta
+		}
+		// Inspect starts inside an earlier match too. Its hidden range can be
+		// extended by a second key, including another occurrence of the same key.
+		end := hiddenUntil
+		for _, key := range r.byInitial[text[start]] {
+			if start+len(key) > end && strings.HasPrefix(text[start:], key) {
+				end = start + len(key)
+			}
+		}
+		if end == hiddenUntil {
+			continue
+		}
+		if start >= hiddenUntil {
+			if hiddenUntil == 0 {
+				output.Grow(len(text))
+			}
+			output.WriteString(text[hiddenUntil:start])
+			output.WriteString("[REDACTED]")
+		}
+		hiddenUntil = end
+	}
+	if hiddenUntil == 0 {
+		return text
+	}
+	output.WriteString(text[hiddenUntil:])
+	return output.String()
 }
