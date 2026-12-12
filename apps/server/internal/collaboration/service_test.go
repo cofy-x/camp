@@ -4,11 +4,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/remoteruns"
@@ -55,6 +57,67 @@ func TestDefaultRoomAndFailedCreationDoNotLeaveResources(t *testing.T) {
 	agents, _ := store.ListAgents(ctx)
 	if len(agents) != 1 {
 		t.Fatal("Restart duplicated default agent")
+	}
+}
+
+// Hold publication until both initializers have provisioned their own empty Resource.
+func TestConcurrentDefaultRoomKeepsOnlyTheCommittedResource(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	filename := filepath.Join(dir, "desktop.sqlite")
+	var stores []*storage.Store
+	for range 2 {
+		store, err := storage.Open(filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { store.Close() })
+		stores = append(stores, store)
+	}
+	db, err := sql.Open("sqlite", filename+"?_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	gate, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback()
+	done := make(chan error, len(stores))
+	for _, store := range stores {
+		go func() { _, err := New(ctx, store, nil, dir); done <- err }()
+	}
+	resourcesDir := filepath.Join(dir, "resources")
+	var candidates []os.DirEntry
+	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {
+		candidates, err = os.ReadDir(resourcesDir)
+		if err != nil && !os.IsNotExist(err) {
+			break
+		}
+		if len(candidates) == len(stores) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := gate.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	for range stores {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	if len(candidates) != len(stores) {
+		t.Fatalf("expected both candidates before publication, got %d: %v", len(candidates), err)
+	}
+	rooms, err := stores[0].ListRooms(ctx)
+	if err != nil || len(rooms) != 1 {
+		t.Fatalf("rooms: %+v %v", rooms, err)
+	}
+	entries, err := os.ReadDir(resourcesDir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != rooms[0].ResourceID {
+		t.Fatalf("only the committed Room's files should remain, found %v: %v", entries, err)
 	}
 }
 

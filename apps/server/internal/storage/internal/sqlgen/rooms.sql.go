@@ -398,6 +398,29 @@ func (q *Queries) FirstQueuedAgentRun(ctx context.Context, agentID string) (stri
 	return id, err
 }
 
+const firstRoom = `-- name: FirstRoom :one
+SELECT id, name, description, resource_id, default_agent_id, activity_seq, created_at, updated_at, last_message_seq, runner_id, runner_revision FROM rooms ORDER BY created_at,id LIMIT 1
+`
+
+func (q *Queries) FirstRoom(ctx context.Context) (Room, error) {
+	row := q.db.QueryRowContext(ctx, firstRoom)
+	var i Room
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.ResourceID,
+		&i.DefaultAgentID,
+		&i.ActivitySeq,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastMessageSeq,
+		&i.RunnerID,
+		&i.RunnerRevision,
+	)
+	return i, err
+}
+
 const getAgent = `-- name: GetAgent :one
 SELECT id, name, handle, icon, instructions, access, enabled, revision, created_at, updated_at, owner_user_id, preferred_runner_id, avatar FROM agents WHERE id=?
 `
@@ -642,6 +665,17 @@ func (q *Queries) GetRunSummary(ctx context.Context, id string) (string, error) 
 	var metadata string
 	err := row.Scan(&metadata)
 	return metadata, err
+}
+
+const hasRooms = `-- name: HasRooms :one
+SELECT EXISTS(SELECT 1 FROM rooms)
+`
+
+func (q *Queries) HasRooms(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasRooms)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const joinRoom = `-- name: JoinRoom :exec

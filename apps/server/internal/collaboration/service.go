@@ -37,19 +37,21 @@ type RunManager interface {
 
 func New(ctx context.Context, store *storage.Store, manager RunManager, dataDir string) (*Service, error) {
 	s := &Service{store: store, runs: manager, files: resources.New(filepath.Join(dataDir, "resources"))}
-	rooms, err := store.ListRooms(ctx)
+	hasRooms, err := store.HasRooms(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(rooms) == 0 {
+	if !hasRooms {
 		id := newID()
 		created, err := s.files.Create(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		_, err = store.SeedRoom(ctx, storage.Resource{ID: id, Name: "General files", CurrentCommit: created.Commit})
+		room, err := store.SeedRoom(ctx, storage.Resource{ID: id, Name: "General files", CurrentCommit: created.Commit})
+		if err != nil || room.ResourceID != id {
+			s.discardUnregisteredResource(ctx, id)
+		}
 		if err != nil {
-			_ = s.files.DiscardImported(id)
 			return nil, err
 		}
 	}
@@ -114,16 +116,20 @@ func (s *Service) CreateRoom(ctx context.Context, input storage.RoomCreateInput)
 	}
 	saved, err := s.store.SaveRoomCreation(ctx, input, resource, defaultAgentID)
 	if err != nil || saved.ResourceID != id {
-		// Discard only after confirming no persisted Resource owns this Git
-		// directory. The original request context may have been cancelled.
-		readback, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		defer stop()
-		var missing *storage.Error
-		if _, lookupErr := s.store.GetResource(readback, id); errors.As(lookupErr, &missing) && missing.Code == "not_found" {
-			_ = s.files.DiscardImported(id)
-		}
+		s.discardUnregisteredResource(ctx, id)
 	}
 	return saved, err
+}
+
+// A failed or replayed write can outlive its request. Confirm that storage has
+// no owner before removing the newly provisioned directory.
+func (s *Service) discardUnregisteredResource(ctx context.Context, id string) {
+	readback, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer stop()
+	var missing *storage.Error
+	if _, err := s.store.GetResource(readback, id); errors.As(err, &missing) && missing.Code == "not_found" {
+		_ = s.files.DiscardImported(id)
+	}
 }
 
 func (s *Service) ImportResource(ctx context.Context, name, path string, environment json.RawMessage) (storage.Resource, error) {
@@ -138,7 +144,7 @@ func (s *Service) ImportResource(ctx context.Context, name, path string, environ
 	}
 	resource, err := s.store.CreateResource(ctx, storage.Resource{ID: id, Name: name, SourcePath: result.SourcePath, CurrentCommit: result.Commit, Environment: environment})
 	if err != nil {
-		_ = s.files.DiscardImported(id)
+		s.discardUnregisteredResource(ctx, id)
 	}
 	return resource, err
 }

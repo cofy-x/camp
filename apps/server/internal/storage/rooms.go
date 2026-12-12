@@ -289,6 +289,9 @@ func (s *Store) GetRoom(ctx context.Context, id string) (Room, error) {
 	r, e := s.queries().GetRoom(ctx, id)
 	return roomRow(r), missing(e, "The room")
 }
+func (s *Store) HasRooms(ctx context.Context) (bool, error) {
+	return s.queries().HasRooms(ctx)
+}
 func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 	rows, e := s.queries().ListRooms(ctx)
 	out := make([]Room, 0, len(rows))
@@ -585,13 +588,13 @@ func insertRoom(ctx context.Context, q *sqlgen.Queries, r *Room) error {
 func (s *Store) SeedRoom(ctx context.Context, resource Resource) (out Room, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		rooms, e := q.ListRooms(ctx)
-		if e != nil {
-			return e
-		}
-		if len(rooms) > 0 {
-			out = roomRow(rooms[0])
+		first, e := q.FirstRoom(ctx)
+		if e == nil {
+			out = roomRow(first)
 			return nil
+		}
+		if !errors.Is(e, sql.ErrNoRows) {
+			return e
 		}
 		if resource.ID == "" {
 			resource.ID = newID()
