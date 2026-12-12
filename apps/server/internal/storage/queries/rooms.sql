@@ -27,6 +27,8 @@ SELECT avatar,count(*) AS uses FROM agents WHERE avatar<>'' GROUP BY avatar;
 SELECT id FROM agents WHERE avatar='' ORDER BY created_at,id;
 -- name: ListRooms :many
 SELECT * FROM rooms ORDER BY created_at,id;
+-- name: ListRoomNames :many
+SELECT id,name FROM rooms;
 -- name: GetRoom :one
 SELECT * FROM rooms WHERE id=?;
 -- name: CreateRoom :exec

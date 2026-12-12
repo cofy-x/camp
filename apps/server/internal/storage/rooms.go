@@ -297,6 +297,20 @@ func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 	}
 	return out, e
 }
+
+// SQLite's NOCASE collation covers ASCII, so compare Room names with Unicode simple folding.
+func roomNameInUse(ctx context.Context, q *sqlgen.Queries, name, exceptID string) (bool, error) {
+	rooms, err := q.ListRoomNames(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, room := range rooms {
+		if (exceptID == "" || room.ID != exceptID) && strings.EqualFold(room.Name, name) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 func validateRoom(ctx context.Context, q *sqlgen.Queries, r *Room, creating bool) error {
 	if err := requireActor(ctx, q, false); err != nil {
 		return err
@@ -331,14 +345,12 @@ func validateRoom(ctx context.Context, q *sqlgen.Queries, r *Room, creating bool
 			}
 		}
 	}
-	rooms, e := q.ListRooms(ctx)
-	if e != nil {
-		return e
+	inUse, err := roomNameInUse(ctx, q, r.Name, r.ID)
+	if err != nil {
+		return err
 	}
-	for _, other := range rooms {
-		if other.ID != r.ID && strings.EqualFold(other.Name, r.Name) {
-			return problem("name_conflict", "A room already uses this name.")
-		}
+	if inUse {
+		return problem("name_conflict", "A room already uses this name.")
 	}
 	return nil
 }

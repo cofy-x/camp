@@ -982,6 +982,38 @@ func (q *Queries) ListResources(ctx context.Context) ([]Resource, error) {
 	return items, nil
 }
 
+const listRoomNames = `-- name: ListRoomNames :many
+SELECT id,name FROM rooms
+`
+
+type ListRoomNamesRow struct {
+	ID   string
+	Name string
+}
+
+func (q *Queries) ListRoomNames(ctx context.Context) ([]ListRoomNamesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRoomNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRoomNamesRow{}
+	for rows.Next() {
+		var i ListRoomNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRoomRuns = `-- name: ListRoomRuns :many
 SELECT snapshot FROM run_records WHERE room_id=? ORDER BY created_at,id
 `

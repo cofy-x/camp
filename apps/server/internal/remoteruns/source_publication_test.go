@@ -4,11 +4,10 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
-	"github.com/cofy-x/camp/apps/server/internal/configuration"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/nativeexecutor"
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
@@ -21,7 +20,7 @@ func TestSourcePublicationConflictSealsFailureAndReplaysReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := storage.SourceImportInput{RequestID: "capture-before-collision", RunnerID: config.RunnerID, SourceID: "project", ExpectedSourceRevision: "source-v1", RoomName: "Imported work"}
+	input := storage.SourceImportInput{RequestID: "capture-before-collision", RunnerID: config.RunnerID, SourceID: "project", ExpectedSourceRevision: "source-v1", RoomName: "Imported ſtudio"}
 	item, err := h.store.CreateSourceImport(h.actor, input)
 	if err != nil {
 		t.Fatal(err)
@@ -29,10 +28,13 @@ func TestSourcePublicationConflictSealsFailureAndReplaysReceipt(t *testing.T) {
 	if _, err = h.store.ClaimSourceImport(h.ctx, item.ID, config.RunnerID, 5*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	h.room(t, input.RoomName, config.RunnerID)
+	h.room(t, "Imported Studio", config.RunnerID)
 	input.RequestID = "name-already-taken"
 	if _, err = h.store.CreateSourceImport(h.actor, input); errorCode(err) != "name_conflict" {
 		t.Fatal("An existing Room name was not rejected before capture", err)
+	}
+	if err.Error() != "A room already uses this name. Choose a different name for the imported snapshot." {
+		t.Fatal(err)
 	}
 	var archive bytes.Buffer
 	writer := tar.NewWriter(&archive)
@@ -54,7 +56,7 @@ func TestSourcePublicationConflictSealsFailureAndReplaysReceipt(t *testing.T) {
 	data, _ := json.Marshal(result)
 	for range 2 {
 		receipt := h.request(t, config, "POST", base+"/complete", data, nil)
-		if receipt.Disposition != "committed" || receipt.Status != "failed" || !strings.Contains(receipt.Reason, "name") {
+		if receipt.Disposition != "committed" || receipt.Status != "failed" || receipt.Reason != "Source import could not be published: A room already uses this name." {
 			t.Fatal("Publication conflict did not replay a recorded failed outcome", receipt)
 		}
 	}

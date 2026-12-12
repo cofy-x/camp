@@ -11,8 +11,16 @@ func TestRoomDisplayNamesAndRenameKeepIdentity(t *testing.T) {
 	if err != nil || room.Name != "Launch studio" {
 		t.Fatalf("display name: %+v %v", room, err)
 	}
-	_, err = s.CreateRoom(ctx, Room{Name: "launch STUDIO", ResourceID: initial.ResourceID})
+	_, err = s.CreateRoom(ctx, Room{Name: "LAUNCH ſtudio", ResourceID: initial.ResourceID})
 	requireCode(t, err, "name_conflict")
+	if err.Error() != "A room already uses this name." {
+		t.Fatal(err)
+	}
+	name := "Launch ſtudio"
+	renamedCase, err := s.PatchRoom(ctx, room.ID, RoomPatch{Name: &name})
+	if err != nil || renamedCase.ID != room.ID || renamedCase.Name != name {
+		t.Fatalf("same Room Unicode case change: %+v %v", renamedCase, err)
+	}
 	message, err := sendToAssistant(s, ctx, room.ID, SendMessageInput{RequestID: "discussion", Content: "A product launch discussion.", PostOnly: true}, roomBudget)
 	if err != nil {
 		t.Fatal(err)
