@@ -482,6 +482,14 @@ The exact source at `1f38dca` passed an uncached Linux Go race run across 41 tes
 
 At the candidate revision, all five optional measurements passed, covering immutable runtime archive sizing, extraction, verification, private input preparation and streamed SQLite history. These and the thirteen native and project tests exercised eighteen of the default race suite's conditional skips. Two others are subprocess helpers invoked by parent tests. The remaining three require macOS. Native Mac execution and service installation, paid providers and real external delivery still require their own acceptance environments. The generic release Server installation entry requires a complete multi-platform release catalog. This local qualification exercised the Linux role installers.
 
+### Pre-PR review
+
+A delayed receipt check could disable cancellation after another reply supplied the import ID. Library now tracks the submitted request and the cancellation separately. A definite Room name refusal retains the Runner, directory, editable name and error for the submitting account across window close and reload. Viewing import history preserves the editable draft. A new submission takes the current observed revision and a new request ID. Existing frozen requests and accepted receipts are still readable.
+
+A second cancellation could overwrite the first committed revocation on a historical queued Run before the scheduler settled it. The same storage transaction now preserves that reason on finalization and on subsequent retries. Configuration also covers overlapping matches when masking text before retention. The regression uses synthetic values from multiple revisions.
+
+The native qualification job builds the shared command used by the Runner installer and invokes the production build through Make. Change policy version 4 selects native qualification for edits to that command, the production build script and its asset-compression dependency. The scope test follows local imports from the production command in the package manifest.
+
 ## Remaining work
 
 - Decide whether overlapping administrator edits to one model setting require a conflict response. Current field-level PATCH semantics and the decision boundary are documented under [concurrent model settings edits](../architecture.md#concurrent-model-settings-edits).
