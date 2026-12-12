@@ -279,6 +279,8 @@ Library consumes each navigation intent before dependent Room/list reads finish;
 
 [Remote readiness](../apps/server/internal/remoteruns/manager.go) and [GettingReady](../apps/dashboard/src/features/settings/GettingReady.tsx) report configuration, prior provider responses, connected Runner self-test reports and recorded native task success separately. Refresh is a read-only GET, with its own timestamp; it preserves observation timestamps and makes no model call, dependency probe or admission change. Failed/obsolete refreshes retain the last accepted report without claiming fresh success.
 
+The private [diagnostic journal](../apps/server/internal/configuration/diagnostics.go) keeps the most recent connection observations by instant. Equal timestamps use the connection identity as a stable tiebreaker. Execution observations have a separate lifetime from model revisions.
+
 Execution self-tests belong to explicit Runner setup, which owns the journal lock and confirms isolation/export/cleanup without a model request. A future active probe needs an explicit owner, scope and protocol; a refresh cannot stand in for one. Readiness is an aggregate, not a guarantee of a particular Agent's routing, grants or future task outcome.
 
 ## Storage

@@ -65,23 +65,40 @@ func (d *Diagnostics) Record(id, status, detail string) error {
 		next[key] = value
 	}
 	next[id] = record
-	connections := make([]string, 0)
-	for key := range next {
-		if strings.HasPrefix(key, "connection:") {
-			connections = append(connections, key)
-		}
-	}
-	slices.SortFunc(connections, func(left, right string) int {
-		return strings.Compare(next[right].CheckedAt, next[left].CheckedAt)
-	})
-	if len(connections) > maxConnectionDiagnostics {
-		for _, key := range connections[maxConnectionDiagnostics:] {
-			delete(next, key)
-		}
-	}
+	retainConnectionDiagnostics(next)
 	if err := writePrivateJSON(d.path, next); err != nil {
 		return err
 	}
 	d.records = next
 	return nil
+}
+
+func retainConnectionDiagnostics(records map[string]Diagnostic) {
+	if len(records) <= maxConnectionDiagnostics {
+		return
+	}
+	type observation struct {
+		key string
+		at  time.Time
+	}
+	var connections []observation
+	for key, record := range records {
+		if strings.HasPrefix(key, "connection:") {
+			// Historical diagnostics without a parseable timestamp sort at zero.
+			at, _ := time.Parse(time.RFC3339Nano, record.CheckedAt)
+			connections = append(connections, observation{key, at})
+		}
+	}
+	if len(connections) <= maxConnectionDiagnostics {
+		return
+	}
+	slices.SortFunc(connections, func(a, b observation) int {
+		if order := b.at.Compare(a.at); order != 0 {
+			return order
+		}
+		return strings.Compare(a.key, b.key)
+	})
+	for _, old := range connections[maxConnectionDiagnostics:] {
+		delete(records, old.key)
+	}
 }

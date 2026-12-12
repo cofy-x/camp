@@ -61,6 +61,47 @@ func TestModelRotationsKeepDiagnosticJournalBoundedAndReadable(t *testing.T) {
 	}
 }
 
+func TestDiagnosticEvictionUsesObservationInstantAcrossRestart(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		retainedAt string
+		evictedAt  string
+	}{
+		{"fractional precision", "2024-01-01T00:00:00.123456789Z", "2024-01-01T00:00:00.1234567Z"},
+		{"whole second", "2024-01-01T00:00:00.1Z", "2024-01-01T00:00:00Z"},
+		{"equal instant ordered by identity", "2024-01-01T00:00:00Z", "2024-01-01T01:00:00+01:00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			directory := t.TempDir()
+			records := map[string]Diagnostic{
+				"connection:a": {Status: "ready", CheckedAt: tc.retainedAt},
+				"connection:z": {Status: "error", CheckedAt: tc.evictedAt},
+				"execution":    {Status: "ready", CheckedAt: "2023-01-01T00:00:00Z"},
+			}
+			for i := range maxConnectionDiagnostics - 2 {
+				records["connection:middle-"+strconv.Itoa(i)] = Diagnostic{Status: "ready", CheckedAt: "2025-01-01T00:00:00Z"}
+			}
+			if err := writePrivateJSON(filepath.Join(directory, "readiness.json"), records); err != nil {
+				t.Fatal(err)
+			}
+			journal, err := OpenDiagnostics(directory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := journal.Record("connection:latest", "ready", "Completed."); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := OpenDiagnostics(directory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reopened.Get("connection:a") != records["connection:a"] || reopened.Get("connection:z").Status != "" || reopened.Get("execution") != records["execution"] {
+				t.Fatal("eviction changed the retained connection or a stable component")
+			}
+		})
+	}
+}
+
 func TestDiagnosticsFailClosedAndDoNotInventSavedHistory(t *testing.T) {
 	directory := t.TempDir()
 	diagnostics, err := OpenDiagnostics(directory)
