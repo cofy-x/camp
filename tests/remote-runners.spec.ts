@@ -1357,7 +1357,7 @@ for (const outcome of ['accepted', 'rejected'] as const) {
       await page.getByLabel('Username', { exact: true }).fill(account.username);
       await page.getByLabel(/^Password/).fill(account.password);
       await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-      await expect(workspace(page)).toBeVisible();
+      await expect(page.getByRole('menubar')).toBeVisible();
       await openApp(page, 'Library');
       return openImport(page);
     }
