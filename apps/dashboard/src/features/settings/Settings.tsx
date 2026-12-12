@@ -621,7 +621,7 @@ const credentialWarning =
   'Save or clear the GitHub credential edits before leaving.';
 
 export function Settings(props: AppWindowProps) {
-  const { user, signOut } = useAccount();
+  const { user, signOut, signingOut } = useAccount();
   const team = useTeam();
   const { beforeClose } = props.desktop;
   const windowId = props.window.id;
@@ -903,6 +903,7 @@ export function Settings(props: AppWindowProps) {
               />
               <p>Agent work continues after you sign out.</p>
               <Button
+                disabled={signingOut}
                 onClick={() =>
                   void signOut().catch((error: unknown) =>
                     setError(
@@ -913,7 +914,7 @@ export function Settings(props: AppWindowProps) {
                   )
                 }
               >
-                Sign Out
+                {signingOut ? 'Signing out…' : 'Sign Out'}
               </Button>
             </>
           )}

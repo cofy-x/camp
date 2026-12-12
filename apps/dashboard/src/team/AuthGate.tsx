@@ -34,6 +34,8 @@ export function AuthGate({
   const [error, setError] = useState('');
   const [connectionError, setConnectionError] = useState(false);
   const [pending, setPending] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const logout = useRef<Promise<void> | null>(null);
   const acceptUser = useCallback(
     (next: User | null) => {
       const nextOwner = next?.id ?? 'signed-out';
@@ -81,17 +83,29 @@ export function AuthGate({
     return () => window.removeEventListener('camp:session-expired', expired);
   }, [refresh, acceptUser]);
 
-  async function signOut() {
-    if (!(await flushPrivateDrafts()))
-      throw new Error(
-        'A private draft could not be saved. Resolve its conflict or connection error before signing out.',
-      );
-    await teamApi.logout();
-    acceptUser(null);
-    setPassword('');
+  function signOut() {
+    if (logout.current) return logout.current;
+    setSigningOut(true);
+    logout.current = flushPrivateDrafts()
+      .then(async (saved) => {
+        if (!saved)
+          throw new Error(
+            'A private draft could not be saved. Resolve its conflict or connection error before signing out.',
+          );
+        await teamApi.logout();
+        acceptUser(null);
+        setPassword('');
+      })
+      .finally(() => {
+        logout.current = null;
+        setSigningOut(false);
+      });
+    return logout.current;
   }
 
   async function submit() {
+    // A delayed logout response can still expire the browser's session cookie.
+    if (logout.current) return;
     setPending(true);
     setError('');
     setConnectionError(false);
@@ -124,7 +138,9 @@ export function AuthGate({
 
   if (user)
     return (
-      <AuthContext.Provider value={{ user, signOut, updateMemberRole }}>
+      <AuthContext.Provider
+        value={{ user, signOut, signingOut, updateMemberRole }}
+      >
         <div key={user.id} className="camp-session">
           {children}
         </div>
@@ -142,16 +158,18 @@ export function AuthGate({
         <div className="camp-auth-heading">
           <CampMark size={40} />
           <h1>
-            {loading
-              ? 'Opening Camp…'
-              : setup
-                ? 'Welcome to Camp'
-                : invite
-                  ? 'Join your team'
-                  : 'Welcome back'}
+            {signingOut
+              ? 'Signing out…'
+              : loading
+                ? 'Opening Camp…'
+                : setup
+                  ? 'Welcome to Camp'
+                  : invite
+                    ? 'Join your team'
+                    : 'Welcome back'}
           </h1>
         </div>
-        {!loading && (
+        {!loading && !signingOut && (
           <>
             {(setup || invite) && (
               <p>

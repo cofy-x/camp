@@ -166,10 +166,7 @@ export async function openApp(page: Page, name: string) {
     .click();
 }
 
-export async function switchAccount(
-  page: Page,
-  account: { username: string; password: string },
-) {
+export async function openAccountSettings(page: Page) {
   await openApp(page, 'Settings');
   await expect(settings(page).getByRole('main')).toBeVisible();
   const chooser = settings(page).getByLabel('Control panel', {
@@ -181,6 +178,13 @@ export async function switchAccount(
       .getByRole('navigation', { name: 'Settings sections' })
       .getByRole('button', { name: 'Account', exact: true })
       .click();
+}
+
+export async function switchAccount(
+  page: Page,
+  account: { username: string; password: string },
+) {
+  await openAccountSettings(page);
   await settings(page)
     .getByRole('button', { name: 'Sign Out', exact: true })
     .click();
