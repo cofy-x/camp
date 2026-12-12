@@ -122,8 +122,8 @@ export function RunnerImport({
     } catch (error) {
       // A closed panel cannot refresh its former Runner scope under another session.
       if (!panel.current) return;
+      setRejectedSources(observedSources);
       if (!readImportReceipt(user.id)) {
-        setRejectedSources(observedSources);
         void sourcesRead.refresh();
         refresh();
       }

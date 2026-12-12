@@ -1,6 +1,6 @@
 import { fixtureNotifications } from './fixture-notifications';
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import type { LibraryResource } from '../apps/dashboard/src/features/library/api';
 import type {
   Runner,
@@ -1249,6 +1249,51 @@ for (const late of ['accepted', 'rejected'] as const) {
     expect(requests).toHaveLength(4);
   });
 }
+
+test('overlapping name refusals reopen the draft when the original import replies last', async ({
+  page,
+}) => {
+  await mockRunners(page);
+  await signIn(page);
+  const pending: Route[] = [];
+  await page.route('**/api/source-imports', (route) => {
+    if (route.request().method() === 'POST') pending.push(route);
+    else return route.fulfill({ json: { sourceImports: [] } });
+  });
+  await openApp(page, 'Library');
+  let panel = await openImport(page);
+  await panel
+    .getByLabel('Source Runner', { exact: true })
+    .selectOption(runners[0].id);
+  await panel
+    .getByLabel('Registered directory', { exact: true })
+    .selectOption('source-notes');
+  await panel.getByLabel('New Room name').fill('Existing Room');
+  await panel
+    .getByRole('button', { name: 'Import Snapshot', exact: true })
+    .click();
+  await expect.poll(() => pending.length).toBe(1);
+  await panel.getByRole('button', { name: 'Back to Files' }).click();
+  panel = await openImport(page);
+  await panel.getByRole('button', { name: 'Check Import Receipt' }).click();
+  await expect.poll(() => pending.length).toBe(2);
+  const denied = {
+    status: 409,
+    json: { code: 'name_conflict', error: 'A Room already uses this name.' },
+  };
+  await pending[1].fulfill(denied);
+  await expect(panel.getByRole('alert')).toContainText(denied.json.error);
+  await expect(
+    panel.getByRole('button', { name: 'Check Import Receipt' }),
+  ).toBeEnabled();
+  await pending[0].fulfill(denied);
+  await expect(panel.getByLabel('New Room name')).toHaveValue('Existing Room');
+  await panel.getByLabel('New Room name').fill('Corrected name');
+  await expect(
+    panel.getByRole('button', { name: 'Import Snapshot', exact: true }),
+  ).toBeEnabled();
+  expect(pending).toHaveLength(2);
+});
 
 for (const outcome of ['accepted', 'rejected'] as const) {
   test(`an import ${outcome} after an account switch updates only its submitter`, async ({

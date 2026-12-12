@@ -77,15 +77,26 @@ export function saveImportReceipt(userId: string, value: ImportReceipt | null) {
   for (const listener of listeners) listener();
 }
 
-// A reopened panel can explicitly replay the same frozen input while an earlier
-// POST is still in flight. A rejection from either alone cannot retire both.
-const submissions = new WeakMap<SourceImportInput, number>();
+// A reopened panel can replay the same frozen input while an earlier POST is
+// pending. All overlapping replies must refuse admission before the form can reopen.
+type ImportSubmissions = {
+  input: SourceImportInput;
+  pending: number;
+  uncertain: boolean;
+};
+
+const submissions = new Map<string, ImportSubmissions>();
 
 export async function submitImport(userId: string, input: SourceImportInput) {
   const selected = readImportReceipt(userId);
   if (selected && (selected.input !== input || selected.importId)) return;
+  let group = submissions.get(userId);
+  if (group?.input !== input) {
+    group = { input, pending: 0, uncertain: false };
+    submissions.set(userId, group);
+  }
+  group.pending++;
   const attempt = { input };
-  submissions.set(input, (submissions.get(input) ?? 0) + 1);
   saveImportReceipt(userId, attempt);
   try {
     const { sourceImport } = await runnersApi.importSource(input);
@@ -94,9 +105,9 @@ export async function submitImport(userId: string, input: SourceImportInput) {
     saveImportReceipt(userId, { input, importId: sourceImport.id });
     return sourceImport;
   } catch (error) {
-    if (readImportReceipt(userId) !== attempt) return;
-    if (
-      submissions.get(input) === 1 &&
+    const current = readImportReceipt(userId);
+    if (current?.input !== input || current.importId) return;
+    const refused =
       error instanceof APIError &&
       [
         'invalid_import',
@@ -104,13 +115,14 @@ export async function submitImport(userId: string, input: SourceImportInput) {
         'revision_conflict',
         'source_unavailable',
         'runner_unavailable',
-      ].includes(error.code)
-    )
+      ].includes(error.code);
+    if (!refused) group.uncertain = true;
+    if (group.pending === 1 && !group.uncertain)
       saveImportReceipt(userId, null);
-    throw error;
+    if (current === attempt) throw error;
   } finally {
-    const remaining = submissions.get(input)! - 1;
-    if (remaining) submissions.set(input, remaining);
-    else submissions.delete(input);
+    group.pending--;
+    if (group.pending === 0 && submissions.get(userId) === group)
+      submissions.delete(userId);
   }
 }

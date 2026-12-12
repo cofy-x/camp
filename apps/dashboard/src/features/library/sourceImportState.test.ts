@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { APIError } from '../../shared/api/http';
+import { runnersApi, type SourceImport } from '../runners/api';
 import {
   parseImportReceipt,
   readImportReceipt,
   saveImportReceipt,
+  submitImport,
   type ImportReceipt,
 } from './sourceImportState';
 
@@ -16,7 +19,10 @@ const record: ImportReceipt = {
   },
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('recovering source import receipts', () => {
   it('retains the exact request identity and mapping revision before a receipt is known', () => {
@@ -55,3 +61,74 @@ describe('recovering source import receipts', () => {
     expect(readImportReceipt('owner')).toBeNull();
   });
 });
+
+describe.each(['original first', 'replay first'] as const)(
+  'overlapping source import replies, %s',
+  (order) => {
+    it.each([
+      ['refused', 'refused', 'clear'],
+      ['uncertain', 'refused', 'frozen'],
+      ['refused', 'uncertain', 'frozen'],
+      ['accepted', 'refused', 'admitted'],
+      ['refused', 'accepted', 'admitted'],
+      ['uncertain', 'accepted', 'admitted'],
+    ] as const)(
+      'preserves the correct receipt for original %s and replay %s',
+      async (original, replay, expected) => {
+        const actor = 'ordering';
+        saveImportReceipt(actor, null);
+        const input = { ...record.input! };
+        const accepted: SourceImport = {
+          id: 'admitted-import',
+          runnerId: input.runnerId,
+          sourceId: input.sourceId,
+          roomName: input.roomName,
+          sourceAlias: 'Notes',
+          status: 'queued',
+          createdAt: '2026-12-12T00:00:00Z',
+          updatedAt: '2026-12-12T00:00:00Z',
+        };
+        type Outcome = 'accepted' | 'refused' | 'uncertain';
+        const replies: ((outcome: Outcome) => void)[] = [];
+        const post = vi.spyOn(runnersApi, 'importSource').mockImplementation(
+          () =>
+            new Promise((resolve, reject) => {
+              replies.push((outcome) => {
+                if (outcome === 'accepted') resolve({ sourceImport: accepted });
+                else if (outcome === 'refused')
+                  reject(new APIError('Room exists.', 409, 'name_conflict'));
+                else reject(new APIError('No response.', 0, 'network_error'));
+              });
+            }),
+        );
+        const submit = () => submitImport(actor, input).catch(() => {});
+        const attempts = [submit(), submit()];
+        const outcomes = [original, replay];
+        const first = order === 'original first' ? 0 : 1;
+        const second = 1 - first;
+        replies[first](outcomes[first]);
+        await attempts[first];
+        expect(readImportReceipt(actor)?.input).toBe(input);
+        replies[second](outcomes[second]);
+        await attempts[second];
+        if (expected === 'admitted')
+          expect(readImportReceipt(actor)).toEqual({
+            input,
+            importId: accepted.id,
+          });
+        else if (expected === 'clear')
+          expect(readImportReceipt(actor)).toBeNull();
+        else {
+          expect(readImportReceipt(actor)).toEqual({ input });
+          const check = submit();
+          replies[2]('refused');
+          await check;
+          expect(readImportReceipt(actor)).toBeNull();
+        }
+        expect(post.mock.calls).toEqual(
+          Array(expected === 'frozen' ? 3 : 2).fill([input]),
+        );
+      },
+    );
+  },
+);
