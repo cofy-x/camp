@@ -1,5 +1,6 @@
 import { request } from '../../shared/api/http';
-import type { AgentSnapshot, ReferenceInput, Run } from '../workspace/api';
+import type { RunStatus } from '../../shared/api/runStatus';
+import type { AgentSnapshot, ReferenceInput } from '../workspace/api';
 
 export type TaskListItem = Pick<
   Task,
@@ -93,7 +94,7 @@ export interface TaskRunSummary {
   agentName: string;
   runnerName: string;
   checksDeferred: boolean;
-  status: Run['status'];
+  status: RunStatus;
   createdAt: string;
   updatedAt: string;
 }

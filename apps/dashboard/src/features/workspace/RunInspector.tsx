@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Tabs } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
-import { isActiveRun, runStatusLabel, workspaceApi } from './api';
+import { isActiveRun, runStatusLabel } from '../../shared/api/runStatus';
+import { workspaceApi } from './api';
 import type { Message, Reference, RunTimeline } from './api';
 import { useRunInspector } from './useRunInspector';
 import { summarizeActivity } from './activity';

@@ -74,7 +74,7 @@ test('the runtime owner map preserves lazy views and excludes type-only edges', 
 test('only reviewed runtime dependencies may participate in an owner cycle', () => {
   const reviewed = {
     automation: ['collaboration', 'github', 'workitems'],
-    collaboration: ['automation', 'runners', 'workspace'],
+    collaboration: ['automation', 'runners'],
     github: ['collaboration'],
     runners: ['workspace'],
     workitems: ['automation', 'collaboration', 'workspace'],

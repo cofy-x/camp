@@ -18,7 +18,8 @@ import {
 } from '@cofy-x/camp-platinum';
 import type { AppWindowProps, DesktopAPI } from '@cofy-x/camp-platinum';
 import type { Message, Reference, Room, Run, RunTimeline } from './api';
-import { isActiveRun, runStatusLabel, workspaceApi } from './api';
+import { isActiveRun, runStatusLabel } from '../../shared/api/runStatus';
+import { workspaceApi } from './api';
 import { AgentsPanel } from './AgentsPanel';
 import { RoomTimeline } from './RoomTimeline';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
