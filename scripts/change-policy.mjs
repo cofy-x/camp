@@ -1,6 +1,6 @@
 // Canonical change policy. The standalone workspace pins a byte-identical copy.
 // No dependencies or machine configuration: callers supply verified Git inputs.
-export const policyVersion = 2;
+export const policyVersion = 4;
 
 export function parseNameStatus(value) {
   if (!value) return [];
@@ -34,9 +34,21 @@ export function documentationPath(name) {
 }
 
 const nativePath =
-  /^(?:apps\/server\/(?:internal\/(?:processowner|seatbelt|nativejob|nativeexecutor|cli|daemon|execution|projectenv|dsh|runnertools|sandboxexec|workspace|releaseinfo|runnerprotocol|remoteruns|storage|resources)|cmd\/camp-sandbox)|tools\/(?:project-runtime|dsh-runtime|seatbelt-runtime|layerfs-worker)|internal\/launcher|tools\/release-archive)\//;
+  /^(?:apps\/server\/(?:internal\/(?:cli|daemon|dsh|execution|fsdurability|hoststorage|layerfs|nativeexecutor|nativejob|processowner|projectenv|releaseinfo|remoteruns|resources|runfiles|runnerprotocol|runnertools|sandboxexec|seatbelt|serviceowner|storage|workspace)|cmd\/(?:camp-sandbox|server))|tools\/(?:project-runtime|dsh-runtime|seatbelt-runtime|layerfs-worker)|internal\/launcher|tools\/release-archive)\//;
 const nativeScript =
   /^scripts\/(?:package-|release\.|smoke-bundle\.|qualify-native-mac\.|check-native-packages\.|mac-build-cache\.)/;
+// Used to build the embedded Server or package and qualify the native Runner.
+const nativePackageInputs = new Set([
+  'scripts/build.mjs',
+  'scripts/journal-evidence.mjs',
+  'scripts/lib.mjs',
+  'scripts/licenses.mjs',
+  'scripts/setup-progress.mjs',
+  'scripts/upgrade.mjs',
+  'scripts/upgrade-proxy.mjs',
+  'scripts/webui-assets.mjs',
+  'scripts/worker-release.mjs',
+]);
 const checkpointPath =
   /^(?:tools\/(?:layerfs-runtime|project-runtime)\/|scripts\/(?:install-linux-deps|release-docker-socket)\.mjs$)/;
 const sharedBuildFiles = new Set([
@@ -67,7 +79,12 @@ export function classifyChanges(
     browser: !docs,
     fixture: !docs,
     server: !docs,
-    native: codePaths.some((p) => nativePath.test(p) || nativeScript.test(p)),
+    native: codePaths.some(
+      (p) =>
+        nativePath.test(p) ||
+        nativeScript.test(p) ||
+        nativePackageInputs.has(p),
+    ),
     checkpoint: codePaths.some((p) => checkpointPath.test(p)),
     workspace: repository === 'workspace' && !docs,
     workflows: paths.some((p) => p.startsWith('.github/')),

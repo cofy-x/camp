@@ -10,7 +10,7 @@ import (
 
 func nullableParent(id string) sql.NullString { return sql.NullString{String: id, Valid: id != ""} }
 
-func id() string {
+func newID() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		panic(err)

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cofy-x/camp/apps/server/internal/configuration"
 )
 
 func privateEnv(t *testing.T, filename, content string) {
@@ -21,11 +23,25 @@ func privateEnv(t *testing.T, filename, content string) {
 	}
 }
 
+func readConfiguredModel(t *testing.T, options serveOptions, getenv func(string) string, cwd string) (configuration.Model, configuration.View) {
+	t.Helper()
+	overrides, err := readModelOverrides(options, getenv, cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	models, err := configuration.Open(filepath.Join(t.TempDir(), "settings"), configuration.Defaults(), overrides)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, model := models.Snapshot()
+	return model, models.View()
+}
+
 func TestReasoningEffortPrivateConfigurationPrecedence(t *testing.T) {
 	cwd := t.TempDir()
 	privateEnv(t, filepath.Join(cwd, ".env"), "CAMP_DSH_REASONING_EFFORT=low\n")
 	for _, effort := range []string{"off", "low", "high", "max", ""} {
-		settings, err := readServiceSettings(serveOptions{}, func(key string) string {
+		settings, view := readConfiguredModel(t, serveOptions{}, func(key string) string {
 			if key == "CAMP_DSH_REASONING_EFFORT" {
 				return effort
 			}
@@ -35,11 +51,15 @@ func TestReasoningEffortPrivateConfigurationPrecedence(t *testing.T) {
 		if want == "" {
 			want = "low"
 		}
-		if err != nil || settings.ReasoningEffort != want || settings.ModelOverrides.EnvFile["reasoningEffort"] != "low" {
-			t.Fatalf("reasoning effort %q lost precedence: %v", effort, err)
+		source := "environment"
+		if effort == "" {
+			source = "env-file"
+		}
+		if settings.ReasoningEffort != want || view.Fields["reasoningEffort"] != (configuration.Field{Source: source, Overridden: true}) {
+			t.Fatalf("reasoning effort %q lost precedence or source", effort)
 		}
 	}
-	if _, err := readServiceSettings(serveOptions{}, func(key string) string {
+	if _, err := readModelOverrides(serveOptions{}, func(key string) string {
 		if key == "CAMP_DSH_REASONING_EFFORT" {
 			return "unsupported"
 		}
@@ -52,25 +72,20 @@ func TestReasoningEffortPrivateConfigurationPrecedence(t *testing.T) {
 func TestDSHConfigDefaultsAndEnvironmentAllowlist(t *testing.T) {
 	cwd := t.TempDir()
 	accessed := make(map[string]bool)
-	config, err := readServiceSettings(serveOptions{}, func(key string) string {
+	config, _ := readConfiguredModel(t, serveOptions{}, func(key string) string {
 		accessed[key] = true
 		return ""
 	}, cwd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.APIKey != "" || config.Model != "deepseek-v4-pro" || config.BaseURL != "https://api.deepseek.com/anthropic" || config.MaxTokens != 8192 || config.MaxSteps != 32 || config.Timeout != 600*time.Second {
+	if config.APIKey != "" || config.Model != "deepseek-v4-pro" || config.BaseURL != "https://api.deepseek.com/anthropic" || config.MaxTokens != 8192 || config.MaxSteps != 32 || config.TimeoutSeconds != 600 {
 		t.Fatal("DSH defaults do not match the documented configuration")
 	}
-	delete(accessed, "CAMP_ENV_FILE")
-	delete(accessed, "CAMP_DOCKER_SOCKET")
-	if len(accessed) != len(serviceKeys) {
-		t.Fatalf("read %d process variables, expected %d", len(accessed), len(serviceKeys))
+	want := map[string]bool{
+		"CAMP_ENV_FILE": true, "DEEPSEEK_API_KEY": true, "DEEPSEEK_BASE_URL": true,
+		"CAMP_DSH_MODEL": true, "CAMP_DSH_REASONING_EFFORT": true, "CAMP_DSH_MAX_TOKENS": true,
+		"CAMP_DSH_MAX_STEPS": true, "CAMP_DSH_TIMEOUT_SECONDS": true,
 	}
-	for _, key := range serviceKeys {
-		if !accessed[key] {
-			t.Errorf("did not resolve supported key %s", key)
-		}
+	if !reflect.DeepEqual(accessed, want) {
+		t.Errorf("unexpected environment variable lookups: %v", accessed)
 	}
 }
 
@@ -95,15 +110,29 @@ func TestDSHConfigPrecedence(t *testing.T) {
 		{name: "empty process uses file", options: serveOptions{envFile: "explicit.env"}, env: map[string]string{"DEEPSEEK_API_KEY": "", "CAMP_DSH_MAX_STEPS": ""}, wantKey: "explicit-file-value", steps: 4},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			config, err := readServiceSettings(test.options, func(key string) string { return test.env[key] }, cwd)
-			if err != nil || config.APIKey != test.wantKey || config.MaxSteps != test.steps {
-				t.Fatalf("configuration precedence failed: %v", err)
+			config, _ := readConfiguredModel(t, test.options, func(key string) string { return test.env[key] }, cwd)
+			if config.APIKey != test.wantKey || config.MaxSteps != test.steps {
+				t.Fatal("configuration precedence failed")
 			}
-			if test.options.envFile != "" && (config.Model != "test-model" || config.BaseURL != "https://model.invalid/v1" || config.MaxTokens != 1024 || config.Timeout != 30*time.Second) {
+			if test.options.envFile != "" && (config.Model != "test-model" || config.BaseURL != "https://model.invalid/v1" || config.MaxTokens != 1024 || config.TimeoutSeconds != 30) {
 				t.Fatal("selected file fields were not resolved")
 			}
 
 		})
+	}
+}
+
+func TestShadowedFileBudgetUsesEffectiveOverride(t *testing.T) {
+	cwd := t.TempDir()
+	privateEnv(t, filepath.Join(cwd, ".env"), "CAMP_DSH_MAX_STEPS=invalid\n")
+	model, view := readConfiguredModel(t, serveOptions{}, func(key string) string {
+		if key == "CAMP_DSH_MAX_STEPS" {
+			return "+02"
+		}
+		return ""
+	}, cwd)
+	if model.MaxSteps != 2 || view.Fields["maxSteps"] != (configuration.Field{Source: "environment", Overridden: true}) {
+		t.Fatal("the effective process budget was not retained")
 	}
 }
 
@@ -148,14 +177,14 @@ func TestDSHEnvErrorsNeverIncludeValues(t *testing.T) {
 
 func TestDSHConfigAcceptsExplicitProjectTimeout(t *testing.T) {
 	for _, seconds := range []int{600, 900} {
-		config, err := readServiceSettings(serveOptions{}, func(key string) string {
+		config, _ := readConfiguredModel(t, serveOptions{}, func(key string) string {
 			if key == "CAMP_DSH_TIMEOUT_SECONDS" {
 				return fmt.Sprint(seconds)
 			}
 			return ""
 		}, t.TempDir())
-		if err != nil || config.Timeout != time.Duration(seconds)*time.Second {
-			t.Fatalf("explicit project deadline was not retained: %v", err)
+		if config.TimeoutSeconds != seconds {
+			t.Fatal("explicit project deadline was not retained")
 		}
 	}
 }
@@ -164,7 +193,7 @@ func TestDSHConfigRejectsUnsafeBudgetsWithoutEchoingValues(t *testing.T) {
 	cwd := t.TempDir()
 	for key, maximum := range map[string]string{"CAMP_DSH_MAX_TOKENS": "8193", "CAMP_DSH_MAX_STEPS": "33", "CAMP_DSH_TIMEOUT_SECONDS": "901"} {
 		for _, value := range []string{"0", "-1", maximum, "secret-sentinel", "99999999999999999999999999999999"} {
-			_, err := readServiceSettings(serveOptions{}, func(name string) string {
+			_, err := readModelOverrides(serveOptions{}, func(name string) string {
 				if name == key {
 					return value
 				}
@@ -176,7 +205,7 @@ func TestDSHConfigRejectsUnsafeBudgetsWithoutEchoingValues(t *testing.T) {
 		}
 	}
 	for _, value := range []string{"https://user:secret-sentinel@example.invalid", "https://example.invalid?secret-sentinel", "secret-sentinel", "https://example.invalid\nsecret-sentinel"} {
-		_, err := readServiceSettings(serveOptions{}, func(key string) string {
+		_, err := readModelOverrides(serveOptions{}, func(key string) string {
 			if key == "DEEPSEEK_BASE_URL" {
 				return value
 			}
@@ -190,10 +219,10 @@ func TestDSHConfigRejectsUnsafeBudgetsWithoutEchoingValues(t *testing.T) {
 
 func TestDSHEnvSelectionAndPrivacy(t *testing.T) {
 	cwd := t.TempDir()
-	if _, err := readServiceSettings(serveOptions{envFile: "missing"}, func(string) string { return "" }, cwd); !errors.Is(err, os.ErrNotExist) {
+	if _, err := readModelOverrides(serveOptions{envFile: "missing"}, func(string) string { return "" }, cwd); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing explicit file: %v", err)
 	}
-	if _, err := readServiceSettings(serveOptions{}, func(key string) string {
+	if _, err := readModelOverrides(serveOptions{}, func(key string) string {
 		if key == "CAMP_ENV_FILE" {
 			return "missing"
 		}
@@ -236,11 +265,38 @@ func TestDSHConfigFailureDoesNotStartService(t *testing.T) {
 	}
 }
 
+func TestInvalidModelOverridesFailBeforeServerCreatesData(t *testing.T) {
+	for _, test := range []struct{ key, value, message string }{
+		{"CAMP_DSH_MODEL", strings.Repeat("m", 129), "Provide a model name of at most 128 bytes."},
+		{"CAMP_DSH_MODEL", "   ", "Provide a model name of at most 128 bytes."},
+		{"DEEPSEEK_API_KEY", strings.Repeat("x", 8193), "Model settings must be bounded, single-line UTF-8 values."},
+	} {
+		dataDir := filepath.Join(t.TempDir(), "service-data")
+		filename := filepath.Join(t.TempDir(), "empty.env")
+		privateEnv(t, filename, "")
+		var output bytes.Buffer
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		err := runServe(ctx, serveOptions{envFile: filename, dataDir: dataDir}, &output, func(key string) string {
+			if key == test.key {
+				return test.value
+			}
+			return ""
+		}, nil)
+		cancel()
+		if err == nil || !strings.HasSuffix(err.Error(), test.message) || output.Len() != 0 {
+			t.Fatalf("unexpected error for %s: %v", test.key, err)
+		}
+		if _, err := os.Stat(dataDir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("invalid %s created the Server data directory", test.key)
+		}
+	}
+}
+
 func TestServerSettingsIgnoreNativeExecutorPaths(t *testing.T) {
 	cwd := t.TempDir()
 	privateEnv(t, filepath.Join(cwd, ".env"), "CAMP_LAYERFS_RUNTIME=private-runtime\nCAMP_SANDBOX_HELPER=private-helper\nCAMP_DOCKER_SOCKET=/untrusted/file.sock\n")
 	accessed := map[string]bool{}
-	_, err := readServiceSettings(serveOptions{}, func(key string) string { accessed[key] = true; return "" }, cwd)
+	_, err := readModelOverrides(serveOptions{}, func(key string) string { accessed[key] = true; return "" }, cwd)
 	if err != nil {
 		t.Fatal(err)
 	}

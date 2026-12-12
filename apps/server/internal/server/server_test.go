@@ -255,7 +255,7 @@ func TestStoppingStreamsPreservesInFlightWriteGrace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := httpapi.New(store, nil)
+	api := httpapi.New(store, nil, nil, nil)
 	defer api.StopStreams()
 	requests, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()

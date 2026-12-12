@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { accountTabKey, readStored, writeStored } from '../tabState';
 import './reading.css';
 
 export function ReadingDisclosure({
@@ -7,7 +8,7 @@ export function ReadingDisclosure({
   className = '',
   preview,
   hidden = false,
-  defaultOpen = false,
+  stateKey,
   onOpenChange,
 }: {
   label: string;
@@ -15,11 +16,14 @@ export function ReadingDisclosure({
   className?: string;
   preview?: ReactNode;
   hidden?: boolean;
-  defaultOpen?: boolean;
+  stateKey?: string;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const [visited, setVisited] = useState(defaultOpen);
+  const scopedKey = stateKey && accountTabKey(stateKey);
+  const [open, setOpen] = useState(() =>
+    Boolean(scopedKey && readStored(scopedKey) === 'true'),
+  );
+  const [visited, setVisited] = useState(open);
 
   return (
     <>
@@ -33,6 +37,7 @@ export function ReadingDisclosure({
           if (next === open) return;
           setOpen(next);
           if (next) setVisited(true);
+          if (scopedKey) writeStored(scopedKey, next ? 'true' : '');
           onOpenChange?.(next);
         }}
       >

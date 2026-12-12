@@ -1,5 +1,6 @@
 import { Button, PixelIcon } from '@cofy-x/camp-platinum';
-import { taskStatus, type TaskListItem } from './api';
+import { taskStatusLabel } from '../../shared/api/taskStatus';
+import type { TaskListItem } from './api';
 
 export function TaskList({
   tasks,
@@ -61,7 +62,7 @@ export function TaskList({
               onClick={() => onOpen(task.id)}
             >
               <strong>{task.goal}</strong>
-              <span>{taskStatus[task.status]}</span>
+              <span>{taskStatusLabel(task.status)}</span>
               <small>
                 {task.participants.map(({ agent }) => agent.name).join(' · ')}
               </small>

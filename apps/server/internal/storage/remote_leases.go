@@ -43,7 +43,7 @@ func acquireResourceLease(ctx context.Context, q *sqlgen.Queries, resource, owne
 
 // AcquirePublicationLease fences one human file save against Run, task and other human writers.
 func (s *Store) AcquirePublicationLease(ctx context.Context, resource string) (out ResourceLease, err error) {
-	owner, expires := "human:"+id(), time.Now().Add(time.Minute)
+	owner, expires := "human:"+newID(), time.Now().Add(time.Minute)
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		var err error
 		out, err = acquireResourceLease(ctx, sqlgen.New(tx), resource, owner, expires)

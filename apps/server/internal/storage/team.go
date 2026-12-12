@@ -372,13 +372,6 @@ func (s *Store) UpdateUserAccess(ctx context.Context, id string, role *string, e
 	})
 	return user, err
 }
-func (s *Store) ListUserActiveRuns(ctx context.Context, userID string) ([]Run, error) {
-	rows, e := s.queries().ListUserActiveRuns(ctx, userID)
-	if e != nil {
-		return nil, e
-	}
-	return runsFromSnapshots(rows)
-}
 
 type Team struct {
 	ID        string `json:"id"`
@@ -409,21 +402,34 @@ func (s *Store) RenameTeam(ctx context.Context, name string) (Team, error) {
 	return result, e
 }
 
-// RecordManagementEvent accepts administrative metadata only. Callers must never
-// pass credentials, request bodies, environment values or model output in detail.
-func (s *Store) RecordManagementEvent(ctx context.Context, action, objectID, detail string) error {
-	if !validText(action, 80, false) || !validText(objectID, 128, false) || !validText(detail, 2048, true) {
-		return problem("invalid_event", "The management event is invalid.")
+// SaveModelSettings checks the current administrator under the same writer lock
+// as role changes. Only the private revision ID crosses into the team database.
+func (s *Store) SaveModelSettings(ctx context.Context, savePrivate func() (string, error)) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
+	// A disconnect can cancel admission while waiting. Once the filesystem write
+	// starts, retain the authority lock until we have attempted its audit.
+	settle, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	stopCancellation := context.AfterFunc(ctx, cancel)
+	defer stopCancellation()
+	return s.transaction(settle, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		u, e := requireCurrentAdmin(ctx, q)
-		if e != nil {
-			return e
+		u, err := requireCurrentAdmin(ctx, q)
+		if err != nil {
+			return err
 		}
-		if e = q.CreateManagementEvent(ctx, sqlgen.CreateManagementEventParams{UserID: u.ID, Action: action, ObjectID: objectID, Detail: detail, CreatedAt: now()}); e != nil {
-			return e
+		if !stopCancellation() || ctx.Err() != nil {
+			return ctx.Err()
 		}
-		return event(ctx, q, "management.updated", "", objectID)
+		revision, err := savePrivate()
+		if err != nil {
+			return err
+		}
+		if err := q.CreateManagementEvent(settle, sqlgen.CreateManagementEventParams{UserID: u.ID, Action: "model.updated", ObjectID: revision, Detail: "Private model configuration version saved.", CreatedAt: now()}); err != nil {
+			return err
+		}
+		return event(settle, q, "management.updated", "", revision)
 	})
 }

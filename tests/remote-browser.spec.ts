@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page, type Route } from '@playwright/test';
 import type {
   Runner,
   SourceImport,
@@ -13,6 +13,7 @@ import {
   openLibraryAction,
   mutate,
   openApp,
+  switchAccount,
   workspace,
 } from './team-helpers';
 
@@ -346,9 +347,28 @@ test('an offline source import can be recovered and cancelled, then its snapshot
   await panel
     .getByLabel('Registered directory', { exact: true })
     .selectOption('notes');
+  const roomName = panel.getByLabel('New Room name', { exact: true });
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      request.url().endsWith('/api/source-imports')
+    )
+      requests.push(request.postDataJSON().requestId);
+  });
+  await roomName.fill('general');
   await panel
-    .getByLabel('New Room name', { exact: true })
-    .fill('Cancelled notes');
+    .getByRole('button', { name: 'Import Snapshot', exact: true })
+    .click();
+  await expect(panel.getByRole('alert')).toContainText(
+    'A room already uses this name.',
+  );
+  await expect(roomName).toHaveValue('general');
+  await expect(panel.getByLabel('Registered directory')).toHaveValue('notes');
+  await library(page).screenshot({
+    path: info.outputPath('import-name-conflict.png'),
+  });
+  await roomName.fill('Cancelled notes');
   await expect(library(page).locator('.camp-library-toolbar')).toHaveCount(0);
   await expect(
     library(page).getByRole('complementary', { name: 'Library resources' }),
@@ -358,6 +378,8 @@ test('an offline source import can be recovered and cancelled, then its snapshot
     .getByRole('button', { name: 'Import Snapshot', exact: true })
     .click();
   await expect(panel).toContainText('Waiting for Runner');
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).not.toBe(requests[0]);
   await panel
     .getByRole('button', { name: 'Back to Files', exact: true })
     .click();
@@ -548,4 +570,98 @@ test('an offline source import can be recovered and cancelled, then its snapshot
     await readFile(join(remote.directory, 'source', 'notes.md'), 'utf8'),
   ).toBe('# Source notes\n\nKeep this original unchanged.\n');
   await page.screenshot({ path: info.outputPath('remote-import.png') });
+});
+
+test('only a denial from the current login expires the desktop session', async ({
+  browser,
+  page,
+  remote,
+}, info) => {
+  test.setTimeout(100_000);
+  const owner = await remote.setup(page);
+  const { runner } = await register(page, remote, 'expiry-runner');
+  const invitation = await mutate(page, '/team/invites', {});
+  expect(invitation.ok()).toBe(true);
+  const { token } = await invitation.json();
+  const member = {
+    username: 'session-member',
+    password: 'A private session test password',
+    name: 'Session member',
+  };
+  const invited = await browser.newContext({ baseURL: remote.origin });
+  try {
+    const joined = await invited.request.post('/api/auth/accept-invite', {
+      data: { token, ...member },
+      headers: { Origin: remote.origin },
+    });
+    expect(joined.ok()).toBe(true);
+  } finally {
+    await invited.close();
+  }
+  const pending: Route[] = [];
+  await page.route('**/api/source-imports', (route) => {
+    if (route.request().method() === 'POST') pending.push(route);
+    else return route.continue();
+  });
+
+  async function deny(index: number) {
+    const response = page.waitForResponse(
+      (r) =>
+        r.url().endsWith('/api/source-imports') &&
+        r.request().method() === 'POST' &&
+        r.status() === 401,
+    );
+    await pending[index].fulfill({
+      status: 401,
+      json: { code: 'unauthenticated', error: 'Sign in to import a source.' },
+    });
+    await (await response).finished();
+  }
+
+  await openApp(page, 'Library');
+  let panel = await importPanel(page);
+  await panel
+    .getByLabel('Source Runner', { exact: true })
+    .selectOption(runner.id);
+  await panel
+    .getByLabel('Registered directory', { exact: true })
+    .selectOption('notes');
+  await panel.getByLabel('New Room name').fill('Frozen receipt');
+  await panel
+    .getByRole('button', { name: 'Import Snapshot', exact: true })
+    .click();
+  await expect.poll(() => pending.length).toBe(1);
+
+  await switchAccount(page, member);
+  await deny(0);
+  await openApp(page, 'Library');
+  panel = await importPanel(page);
+  await expect(panel.getByLabel('New Room name')).toHaveValue('');
+  await switchAccount(page, owner);
+  await openApp(page, 'Library');
+  panel = await importPanel(page);
+  await panel.getByRole('button', { name: 'Check Import Receipt' }).click();
+  await expect.poll(() => pending.length).toBe(2);
+  await switchAccount(page, owner);
+  await deny(1);
+  await openApp(page, 'Library');
+  panel = await importPanel(page);
+  await expect(
+    panel.getByRole('heading', { name: 'Frozen receipt' }),
+  ).toBeVisible();
+  await library(page).screenshot({
+    path: info.outputPath('renewed-session-receipt.png'),
+  });
+  await panel.getByRole('button', { name: 'Check Import Receipt' }).click();
+  await expect.poll(() => pending.length).toBe(3);
+  expect(pending.map((route) => route.request().postDataJSON())).toEqual(
+    Array(3).fill(pending[0].request().postDataJSON()),
+  );
+  await deny(2);
+  await expect(
+    page.getByText('Your session ended. Sign in to continue.', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Sign In', exact: true }),
+  ).toBeEnabled();
 });

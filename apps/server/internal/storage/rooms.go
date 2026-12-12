@@ -289,6 +289,9 @@ func (s *Store) GetRoom(ctx context.Context, id string) (Room, error) {
 	r, e := s.queries().GetRoom(ctx, id)
 	return roomRow(r), missing(e, "The room")
 }
+func (s *Store) HasRooms(ctx context.Context) (bool, error) {
+	return s.queries().HasRooms(ctx)
+}
 func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 	rows, e := s.queries().ListRooms(ctx)
 	out := make([]Room, 0, len(rows))
@@ -296,6 +299,20 @@ func (s *Store) ListRooms(ctx context.Context) ([]Room, error) {
 		out = append(out, roomRow(r))
 	}
 	return out, e
+}
+
+// SQLite's NOCASE collation covers ASCII, so compare Room names with Unicode simple folding.
+func roomNameInUse(ctx context.Context, q *sqlgen.Queries, name, exceptID string) (bool, error) {
+	rooms, err := q.ListRoomNames(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, room := range rooms {
+		if (exceptID == "" || room.ID != exceptID) && strings.EqualFold(room.Name, name) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 func validateRoom(ctx context.Context, q *sqlgen.Queries, r *Room, creating bool) error {
 	if err := requireActor(ctx, q, false); err != nil {
@@ -331,14 +348,12 @@ func validateRoom(ctx context.Context, q *sqlgen.Queries, r *Room, creating bool
 			}
 		}
 	}
-	rooms, e := q.ListRooms(ctx)
-	if e != nil {
-		return e
+	inUse, err := roomNameInUse(ctx, q, r.Name, r.ID)
+	if err != nil {
+		return err
 	}
-	for _, other := range rooms {
-		if other.ID != r.ID && strings.EqualFold(other.Name, r.Name) {
-			return problem("name_conflict", "A room already uses this name.")
-		}
+	if inUse {
+		return problem("name_conflict", "A room already uses this name.")
 	}
 	return nil
 }
@@ -496,12 +511,15 @@ func (s *Store) CreateRoomWithResource(ctx context.Context, room Room, resource 
 	return s.createRoomWithResource(ctx, room, resource, "", "")
 }
 
-func (s *Store) CreateRoomWithResourceRequest(ctx context.Context, room Room, resource Resource, input RoomCreateInput) (Room, error) {
-	if input.RequestID == "" {
-		return Room{}, problem("invalid_room", "Provide a stable Room request ID.")
+// SaveRoomCreation publishes the submitted Room and its prepared resource,
+// recording a receipt bound to the submitted input when it carries a request ID.
+func (s *Store) SaveRoomCreation(ctx context.Context, input RoomCreateInput, resource Resource, defaultAgentID string) (Room, error) {
+	room := Room{Name: input.Name, Description: input.Description, DefaultAgentID: defaultAgentID}
+	hash := ""
+	if input.RequestID != "" {
+		hash = roomRequestHash("create", "", input)
 	}
-	room.Name, room.Description = input.Name, input.Description
-	return s.createRoomWithResource(ctx, room, resource, input.RequestID, roomRequestHash("create", "", input))
+	return s.createRoomWithResource(ctx, room, resource, input.RequestID, hash)
 }
 
 func (s *Store) createRoomWithResource(ctx context.Context, room Room, resource Resource, requestID, hash string) (Room, error) {
@@ -570,13 +588,13 @@ func insertRoom(ctx context.Context, q *sqlgen.Queries, r *Room) error {
 func (s *Store) SeedRoom(ctx context.Context, resource Resource) (out Room, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		rooms, e := q.ListRooms(ctx)
-		if e != nil {
-			return e
-		}
-		if len(rooms) > 0 {
-			out = roomRow(rooms[0])
+		first, e := q.FirstRoom(ctx)
+		if e == nil {
+			out = roomRow(first)
 			return nil
+		}
+		if !errors.Is(e, sql.ErrNoRows) {
+			return e
 		}
 		if resource.ID == "" {
 			resource.ID = newID()

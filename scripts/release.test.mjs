@@ -26,6 +26,7 @@ import {
   publicReleaseArchives,
   serverPlatforms,
   runnerPlatforms,
+  sourceRunnerProtocol,
   validVersion,
   verifyRelease,
   verifyRunnerDSHRuntime,
@@ -246,16 +247,12 @@ test('release CI resolves only an actual local Docker Unix socket', async () => 
   }
 });
 
-test('release transfer rejects changed archives, checksums, identities and unsafe names', async () => {
+test('release transfer rejects changed archives, checksums, identities and unsafe names', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'camp-release-test-'));
   try {
     const version = 'v0.1.0-alpha.1';
     const sourceCommit = 'a'.repeat(40);
-    const protocol = await readFile(
-      join(root, 'apps/server/internal/runnerprotocol/protocol.go'),
-      'utf8',
-    );
-    const protocolVersion = Number(protocol.match(/const Version = (\d+)/)[1]);
+    const protocolVersion = await sourceRunnerProtocol();
     const make = async (name) => {
       const payload = Buffer.from(`archive:${name}`);
       let filename = `${name}.tar.gz`;
@@ -314,37 +311,75 @@ test('release transfer rejects changed archives, checksums, identities and unsaf
       ),
     );
     const catalog = structuredClone({
+      schema: 2,
+      version,
+      sourceCommit,
+      protocolVersion,
+      server: server.server,
       runners: runner.runners,
       servers: server.servers,
     });
     // Other published metadata is outside the nine archive lookups.
     catalog.runners.legacy = { note: 'additional publication metadata' };
     catalog.runners['linux-amd64'].extra = 'additional platform metadata';
-    const archives = publicReleaseArchives(catalog, runner, server);
+    const archives = await publicReleaseArchives(catalog, runner, server);
     assert.deepEqual(archives, [
       ...Object.values(runner.runners['linux-amd64']),
       ...Object.values(runner.runners['darwin-arm64']),
       ...Object.values(server.servers),
     ]);
+    for (const [field, value] of Object.entries({
+      schema: 1,
+      version: 'v1.0.0',
+      sourceCommit: 'b'.repeat(40),
+      protocolVersion: protocolVersion + 1,
+      server: server.servers['darwin-arm64'],
+    })) {
+      await t.test(
+        `public catalog must match the role descriptors on ${field}`,
+        async () => {
+          await assert.rejects(
+            publicReleaseArchives(
+              { ...catalog, [field]: value },
+              runner,
+              server,
+            ),
+          );
+        },
+      );
+    }
     const reversed = Object.fromEntries(
       Object.entries(runner.runners).reverse(),
     );
     assert.deepEqual(
-      publicReleaseArchives(catalog, { ...runner, runners: reversed }, server),
+      await publicReleaseArchives(
+        catalog,
+        { ...runner, runners: reversed },
+        server,
+      ),
       archives,
     );
     const changed = structuredClone(catalog);
     changed.runners['linux-amd64'].runtime.manifestSHA256 = 'b'.repeat(64);
-    assert.throws(() => publicReleaseArchives(changed, runner, server));
+    await assert.rejects(publicReleaseArchives(changed, runner, server));
     const badArchive = structuredClone(runner);
     badArchive.runners['darwin-arm64'].offline.bytes = 2 ** 31;
-    assert.throws(
-      () =>
-        publicReleaseArchives(
-          { ...catalog, runners: badArchive.runners },
-          badArchive,
-          server,
-        ),
+    await assert.rejects(
+      publicReleaseArchives(
+        { ...catalog, runners: badArchive.runners },
+        badArchive,
+        server,
+      ),
+      /Invalid release artifact/,
+    );
+    const badUnpacked = structuredClone(server);
+    badUnpacked.servers['darwin-arm64'].unpackedBytes = 8 * 2 ** 30 + 1;
+    await assert.rejects(
+      publicReleaseArchives(
+        { ...catalog, servers: badUnpacked.servers },
+        runner,
+        badUnpacked,
+      ),
       /Invalid release artifact/,
     );
     const descriptors = async () => {

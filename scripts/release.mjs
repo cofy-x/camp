@@ -125,13 +125,13 @@ export async function serverBuildFlags(identity) {
       throw new Error(
         'Build matching Runner packages before the release Server.',
       );
-    runnerCatalogPlatforms(runner);
+    validateRunnerPlatforms(runner);
     flags += ` -X github.com/cofy-x/camp/apps/server/internal/releaseinfo.manifestBase64=${data.toString('base64')}`;
   }
   return flags;
 }
 
-function runnerCatalogPlatforms(descriptor, { partial = false } = {}) {
+function validateRunnerPlatforms(descriptor, { partial = false } = {}) {
   const platforms = Object.keys(descriptor.runners ?? {});
   if (
     descriptor.schema !== 2 ||
@@ -150,7 +150,6 @@ function runnerCatalogPlatforms(descriptor, { partial = false } = {}) {
     )
       throw new Error('Invalid runtime manifest identity.');
   }
-  return platforms;
 }
 
 // Native builders contribute one platform each. The Server embeds the combined
@@ -170,7 +169,7 @@ export async function mergeRunnerReleases(directory, identity, options = {}) {
       if (options.partial && error.code === 'ENOENT') continue;
       throw error;
     }
-    runnerCatalogPlatforms(descriptor, { partial: true });
+    validateRunnerPlatforms(descriptor, { partial: true });
     if (
       Object.keys(descriptor.runners).join(',') !== platform ||
       descriptor.version !==
@@ -186,7 +185,7 @@ export async function mergeRunnerReleases(directory, identity, options = {}) {
       throw new Error('Runner contributions use different protocols.');
     combined.runners[platform] = descriptor.runners[platform];
   }
-  runnerCatalogPlatforms(combined ?? {}, options);
+  validateRunnerPlatforms(combined ?? {}, options);
   const destination = join(directory, 'runner-release.json');
   await writeFile(
     `${destination}.pending`,
@@ -249,8 +248,8 @@ export async function archiveTree(
   return artifact;
 }
 
-function releaseArchives(runners, servers, orderedRunnerPlatforms) {
-  const entries = orderedRunnerPlatforms.flatMap((platform) => {
+function releaseArchives(runners, servers) {
+  const entries = runnerPlatforms.flatMap((platform) => {
     const runner = runners?.[platform];
     return [
       [runner?.installer, `camp-runner-${platform}.tar.gz`],
@@ -271,37 +270,30 @@ function releaseArchives(runners, servers, orderedRunnerPlatforms) {
       !/^[a-f0-9]{64}$/.test(artifact.sha256) ||
       !Number.isSafeInteger(artifact.bytes) ||
       artifact.bytes <= 0 ||
-      artifact.bytes >= 2 ** 31
+      artifact.bytes >= 2 ** 31 ||
+      !Number.isSafeInteger(artifact.unpackedBytes) ||
+      artifact.unpackedBytes <= 0 ||
+      artifact.unpackedBytes > 8 * 2 ** 30
     )
       throw new Error('Invalid release artifact.');
     return artifact;
   });
 }
 
-// Compare every supported artifact before the first download. Published catalogs
-// may carry other metadata alongside these entries.
-export function publicReleaseArchives(catalog, runner, server) {
-  const archives = releaseArchives(
-    runner.runners,
-    server.servers,
-    runnerPlatforms,
+export async function sourceRunnerProtocol() {
+  const source = await readFile(
+    join(root, 'apps/server/internal/runnerprotocol/protocol.go'),
+    'utf8',
   );
-  assert.deepEqual(
-    archives,
-    releaseArchives(catalog.runners, catalog.servers, runnerPlatforms),
-  );
-  return archives;
+  const version = Number(source.match(/^const Version = (\d+)$/m)?.[1]);
+  if (!Number.isSafeInteger(version) || version <= 0)
+    throw new Error('Cannot determine Runner protocol version.');
+  return version;
 }
 
-// Validate the closed set of distributable files again after CI transfer.
-// Never glob a builder's directory into a public release.
-export async function verifyRelease(directory, version, sourceCommit) {
+async function verifiedReleaseArchives(runner, server, version, sourceCommit) {
   if (!validVersion(version) || !/^[a-f0-9]{40}$/.test(sourceCommit))
     throw new Error('Invalid release identity.');
-  const read = async (name) =>
-    JSON.parse(await readFile(join(directory, name), 'utf8'));
-  const runner = await read('runner-release.json');
-  const server = await read('server-release.json');
   for (const [descriptor, schema] of [
     [runner, 2],
     [server, 1],
@@ -312,14 +304,7 @@ export async function verifyRelease(directory, version, sourceCommit) {
       descriptor.sourceCommit !== sourceCommit
     )
       throw new Error('Release descriptor identity does not match its source.');
-  const protocol = await readFile(
-    join(root, 'apps/server/internal/runnerprotocol/protocol.go'),
-    'utf8',
-  );
-  if (
-    runner.protocolVersion !==
-    Number(protocol.match(/const Version = (\d+)/)?.[1])
-  )
+  if (runner.protocolVersion !== (await sourceRunnerProtocol()))
     throw new Error('Release Runner protocol does not match its source.');
   if (
     !server.servers ||
@@ -333,18 +318,39 @@ export async function verifyRelease(directory, version, sourceCommit) {
     throw new Error(
       'The container Server must match the Linux Server package.',
     );
-  const artifacts = releaseArchives(
-    runner.runners,
-    server.servers,
-    runnerCatalogPlatforms(runner),
+  validateRunnerPlatforms(runner);
+  return releaseArchives(runner.runners, server.servers);
+}
+
+// Compare the published identities and supported artifacts before any archive
+// transfer. Extra catalog metadata can coexist with those entries.
+export async function publicReleaseArchives(catalog, runner, server) {
+  const archives = await verifiedReleaseArchives(
+    runner,
+    server,
+    catalog.version,
+    catalog.sourceCommit,
+  );
+  assert.equal(catalog.schema, 2);
+  assert.equal(catalog.protocolVersion, runner.protocolVersion);
+  assert.deepEqual(catalog.server, server.server);
+  assert.deepEqual(archives, releaseArchives(catalog.runners, catalog.servers));
+  return archives;
+}
+
+// Recheck the transferred descriptors and verify the bytes and checksum sidecars.
+export async function verifyRelease(directory, version, sourceCommit) {
+  const read = async (name) =>
+    JSON.parse(await readFile(join(directory, name), 'utf8'));
+  const runner = await read('runner-release.json');
+  const server = await read('server-release.json');
+  const artifacts = await verifiedReleaseArchives(
+    runner,
+    server,
+    version,
+    sourceCommit,
   );
   for (const artifact of artifacts) {
-    if (
-      !Number.isSafeInteger(artifact.unpackedBytes) ||
-      artifact.unpackedBytes <= 0 ||
-      artifact.unpackedBytes > 8 * 2 ** 30
-    )
-      throw new Error('Invalid release artifact.');
     const filename = join(directory, artifact.filename);
     const info = await lstat(filename);
     if (

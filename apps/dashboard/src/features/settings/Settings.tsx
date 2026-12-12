@@ -112,18 +112,20 @@ function ModelForm({
     setError('');
     setNotice('');
     try {
-      const result = await settingsApi.saveModel(
+      const { saved: result, auditWarning } = await settingsApi.saveModel(
         clearAPIKey
           ? { clearApiKey: true }
           : { ...edits, apiKey: key || undefined },
       );
-      if (!form.current) return onSaved();
       store.acceptWrite(modelSettingsPath, saved, result);
+      if (!form.current) return onSaved();
       if (!clearAPIKey) {
         setDraft({});
         setAPIKey('');
       }
-      setNotice(clearAPIKey ? 'Saved key cleared.' : 'Model settings saved.');
+      if (auditWarning) setError(auditWarning);
+      else
+        setNotice(clearAPIKey ? 'Saved key cleared.' : 'Model settings saved.');
       onSaved();
     } catch (error) {
       if (!form.current || store.rejectWrite(modelSettingsPath, error)) return;
@@ -619,7 +621,7 @@ const credentialWarning =
   'Save or clear the GitHub credential edits before leaving.';
 
 export function Settings(props: AppWindowProps) {
-  const { user, signOut } = useAccount();
+  const { user, signOut, signingOut } = useAccount();
   const team = useTeam();
   const { beforeClose } = props.desktop;
   const windowId = props.window.id;
@@ -901,6 +903,7 @@ export function Settings(props: AppWindowProps) {
               />
               <p>Agent work continues after you sign out.</p>
               <Button
+                disabled={signingOut}
                 onClick={() =>
                   void signOut().catch((error: unknown) =>
                     setError(
@@ -911,7 +914,7 @@ export function Settings(props: AppWindowProps) {
                   )
                 }
               >
-                Sign Out
+                {signingOut ? 'Signing out…' : 'Sign Out'}
               </Button>
             </>
           )}

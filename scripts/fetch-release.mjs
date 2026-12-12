@@ -34,7 +34,6 @@ const metadata = async (name) => {
   return JSON.parse(data);
 };
 const catalog = await metadata('release.json');
-assert.equal(catalog.schema, 2);
 assert.equal(catalog.version, version);
 assert.equal(
   catalog.sourceCommit,
@@ -44,7 +43,7 @@ assert.equal(
 assert.match(catalog.image, /^ghcr\.io\/cofy-x\/camp@sha256:[a-f0-9]{64}$/);
 const runner = await metadata('runner-release.json');
 const server = await metadata('server-release.json');
-for (const artifact of publicReleaseArchives(catalog, runner, server)) {
+for (const artifact of await publicReleaseArchives(catalog, runner, server)) {
   const response = await fetch(url(artifact.filename), {
     signal: AbortSignal.timeout(30 * 60000),
   });

@@ -343,6 +343,22 @@ func TestInterruptedSessionStartsNewGenerationAndConfigurationChangesReset(t *te
 	}
 }
 
+func TestSeedRoomReturnsExistingRoomInCreationOrder(t *testing.T) {
+	s, original, _ := roomFixture(t)
+	for _, id := range []string{"z", "a"} {
+		if _, err := s.CreateRoom(ctx, Room{ID: id, Name: "Room " + id, ResourceID: original.ResourceID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.Exec(`UPDATE rooms SET created_at='2000-01-01T00:00:00Z' WHERE id IN ('a','z')`); err != nil {
+		t.Fatal(err)
+	}
+	room, err := s.SeedRoom(ctx, Resource{})
+	if err != nil || room.ID != "a" || room.Name != "Room a" || room.ResourceID != original.ResourceID {
+		t.Fatalf("existing seed Room: %+v %v", room, err)
+	}
+}
+
 func TestRoomCreationAndSeedAreAtomic(t *testing.T) {
 	s := testStore(t)
 	if _, err := s.db.Exec(`CREATE TRIGGER reject_room BEFORE INSERT ON rooms BEGIN SELECT RAISE(ABORT,'room write failed'); END`); err != nil {

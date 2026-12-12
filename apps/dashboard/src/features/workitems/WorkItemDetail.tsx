@@ -8,7 +8,7 @@ import { useAccount } from '../../team/AuthContext';
 import { useRead } from '../../shared/reads/useRead';
 import type { Agent, WorkspaceStatus } from '../workspace/api';
 import type { AutomationPolicy } from '../automation/api';
-import { Report } from '../workspace/Report';
+import { Report } from '../../shared/content/Report';
 import { WorkItemActivity } from './WorkItemActivity';
 import { WorkItemRecords } from './WorkItemRecords';
 import { WorkItemResult } from './WorkItemResult';
@@ -145,7 +145,6 @@ export function WorkItemDetail({
   const title = item ? goalTitle(item.goal) : '';
   const recovery = item && workItemRecovery(item);
   const executionError = item && workItemExecutionError(item);
-  const summary = item?.execution?.summary;
   const displayStatus = item ? workItemStatus(item, false) : '';
   const inspectDelivery =
     selectedView === 'overview' &&
@@ -546,12 +545,14 @@ export function WorkItemDetail({
                       ` · ${item.policyId ? 'Follow-up' : 'Reminder'} ${stamp(waitingTimer.dueAt)}`}
                   </p>
                 )}
-              {!question && summary && summary !== item.result?.summary && (
-                <Report
-                  content={summary}
-                  stateKey={`work-update:${item.id}:${item.activeTaskId}`}
-                />
-              )}
+              {!question &&
+                execution?.summary &&
+                execution.summary !== item.result?.summary && (
+                  <Report
+                    content={execution.summary}
+                    stateKey={`work-update:${item.id}:${execution.taskId}`}
+                  />
+                )}
               {item.githubDelivery &&
                 (item.githubDelivery.stage !== 'result' ||
                   item.githubDelivery.status === 'blocked') && (

@@ -398,6 +398,29 @@ func (q *Queries) FirstQueuedAgentRun(ctx context.Context, agentID string) (stri
 	return id, err
 }
 
+const firstRoom = `-- name: FirstRoom :one
+SELECT id, name, description, resource_id, default_agent_id, activity_seq, created_at, updated_at, last_message_seq, runner_id, runner_revision FROM rooms ORDER BY created_at,id LIMIT 1
+`
+
+func (q *Queries) FirstRoom(ctx context.Context) (Room, error) {
+	row := q.db.QueryRowContext(ctx, firstRoom)
+	var i Room
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.ResourceID,
+		&i.DefaultAgentID,
+		&i.ActivitySeq,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastMessageSeq,
+		&i.RunnerID,
+		&i.RunnerRevision,
+	)
+	return i, err
+}
+
 const getAgent = `-- name: GetAgent :one
 SELECT id, name, handle, icon, instructions, access, enabled, revision, created_at, updated_at, owner_user_id, preferred_runner_id, avatar FROM agents WHERE id=?
 `
@@ -642,6 +665,17 @@ func (q *Queries) GetRunSummary(ctx context.Context, id string) (string, error) 
 	var metadata string
 	err := row.Scan(&metadata)
 	return metadata, err
+}
+
+const hasRooms = `-- name: HasRooms :one
+SELECT EXISTS(SELECT 1 FROM rooms)
+`
+
+func (q *Queries) HasRooms(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasRooms)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const joinRoom = `-- name: JoinRoom :exec
@@ -969,6 +1003,38 @@ func (q *Queries) ListResources(ctx context.Context) ([]Resource, error) {
 			&i.UpdatedAt,
 			&i.Revision,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoomNames = `-- name: ListRoomNames :many
+SELECT id,name FROM rooms
+`
+
+type ListRoomNamesRow struct {
+	ID   string
+	Name string
+}
+
+func (q *Queries) ListRoomNames(ctx context.Context) ([]ListRoomNamesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRoomNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRoomNamesRow{}
+	for rows.Next() {
+		var i ListRoomNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

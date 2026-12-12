@@ -168,7 +168,7 @@ func (m *Manager) Send(ctx context.Context, room string, input storage.SendMessa
 	return result, err
 }
 
-func (m *Manager) Get(ctx context.Context, id string) (storage.Run, error) {
+func (m *Manager) GetRun(ctx context.Context, id string) (storage.Run, error) {
 	run, err := m.store.GetRun(ctx, id)
 	if err == nil && run.Status == "queued" {
 		run.WaitingReason, err = m.queueReason(ctx, run.RunnerID, run.TaskID)
@@ -192,10 +192,18 @@ func (m *Manager) ModelSettings() configuration.View { return m.models.View() }
 // Server services. Callers use its immutable Snapshot/Resolve read interface.
 func (m *Manager) ModelConfiguration() *configuration.Models { return m.models }
 func (m *Manager) UpdateModelSettings(ctx context.Context, input configuration.Update) (configuration.View, error) {
-	value, err := m.models.Update(input)
-	if err == nil {
+	var value configuration.View
+	err := m.store.SaveModelSettings(ctx, func() (string, error) {
+		var err error
+		value, err = m.models.Update(input)
+		return value.Revision, err
+	})
+	if value.Revision != "" {
 		m.Wake()
-		err = m.store.RecordManagementEvent(ctx, "model.updated", value.Revision, "Private model configuration version saved.")
+		if err != nil {
+			m.logger.Error("model settings audit unconfirmed", "revision", value.Revision)
+			return value, &configuration.Error{Code: "settings_audit_failed", Message: "Model settings were saved, but the audit record could not be confirmed."}
+		}
 	}
 	return value, err
 }

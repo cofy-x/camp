@@ -25,8 +25,14 @@ UPDATE agents SET avatar=? WHERE id=? AND avatar='';
 SELECT avatar,count(*) AS uses FROM agents WHERE avatar<>'' GROUP BY avatar;
 -- name: ListMissingAgentAvatars :many
 SELECT id FROM agents WHERE avatar='' ORDER BY created_at,id;
+-- name: HasRooms :one
+SELECT EXISTS(SELECT 1 FROM rooms);
+-- name: FirstRoom :one
+SELECT * FROM rooms ORDER BY created_at,id LIMIT 1;
 -- name: ListRooms :many
 SELECT * FROM rooms ORDER BY created_at,id;
+-- name: ListRoomNames :many
+SELECT id,name FROM rooms;
 -- name: GetRoom :one
 SELECT * FROM rooms WHERE id=?;
 -- name: CreateRoom :exec

@@ -9,6 +9,9 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
+const roomTaskPageLimit = 20
+const roomTaskPageBytes = 320 << 10
+
 type RoomTaskPage struct {
 	Tasks      []json.RawMessage `json:"tasks"`
 	NextCursor string            `json:"nextCursor"`
@@ -35,41 +38,30 @@ func (s *Store) RoomTasksPage(ctx context.Context, room, cursor string, attentio
 			return page, problem("invalid_page", "The collaboration cursor is invalid.")
 		}
 	}
-	type row struct{ value, at, id string }
-	rows := []row{}
-	if attention {
-		values, err := s.queries().RoomTaskAttentionPage(ctx, sqlgen.RoomTaskAttentionPageParams{RoomID: room, BeforeAt: position.At, BeforeID: position.ID, PageLimit: 21})
-		if err != nil {
-			return page, err
-		}
-		for _, v := range values {
-			rows = append(rows, row{v.Value, v.CreatedAt, v.ID})
-		}
-	} else {
-		values, err := s.queries().RoomTaskListPage(ctx, sqlgen.RoomTaskListPageParams{RoomID: room, BeforeAt: position.At, BeforeID: position.ID, PageLimit: 21})
-		if err != nil {
-			return page, err
-		}
-		for _, v := range values {
-			rows = append(rows, row{v.Value, v.CreatedAt, v.ID})
-		}
+	rows, err := s.queries().RoomTaskListPage(ctx, sqlgen.RoomTaskListPageParams{
+		RoomID: room, Attention: attention, BeforeAt: position.At, BeforeID: position.ID, PageLimit: roomTaskPageLimit + 1,
+	})
+	if err != nil {
+		return page, err
 	}
-	size := 0
-	for i, v := range rows {
-		if i == 20 || size+len(v.value) > RoomRunTimelineBytes-2048 {
-			if len(page.Tasks) == 0 {
-				return page, problem("invalid_page", "This collaboration cannot fit a bounded page. Open its details directly.")
-			}
+	// Leave space for the Room-bound continuation after the last accepted task.
+	budget, err := newCursorPageRows(page, &page.Tasks, roomTaskPageBytes, 2048, "This collaboration cannot fit a bounded page. Open its details directly.")
+	if err != nil {
+		return page, err
+	}
+	for _, row := range rows[:min(len(rows), roomTaskPageLimit)] {
+		fits, err := budget.append(json.RawMessage(row.Value))
+		if err != nil {
+			return page, err
+		}
+		if !fits {
 			break
 		}
-		page.Tasks = append(page.Tasks, json.RawMessage(v.value))
-		size += len(v.value) + 1
-		if i < len(rows)-1 {
-			position.At, position.ID = v.at, v.id
-			page.NextCursor = encodePageCursor(position)
-		} else {
-			page.NextCursor = ""
-		}
+	}
+	if len(page.Tasks) < len(rows) {
+		last := rows[len(page.Tasks)-1]
+		position.At, position.ID = last.CreatedAt, last.ID
+		page.NextCursor = encodePageCursor(position)
 	}
 	return page, nil
 }

@@ -1,14 +1,6 @@
-import type { RunnerResultStatus } from '../../shared/api/runnerResult';
+import type { RunStatus } from '../../shared/api/runStatus';
 import { request } from '../../shared/api/http';
 import type { Environment, EnvironmentCheck } from '../library/resource';
-
-export type RunStatus =
-  | 'queued'
-  | 'preparing'
-  | 'running'
-  | 'checking'
-  | 'cancelling'
-  | RunnerResultStatus;
 
 export interface Agent {
   ownerUserId?: string;
@@ -216,30 +208,6 @@ export interface SendInput {
   recipientAgentIds?: string[];
   postOnly?: boolean;
   references?: ReferenceInput[];
-}
-
-const statusLabels: Record<RunStatus, string> = {
-  queued: 'Queued',
-  preparing: 'Preparing',
-  running: 'Working',
-  checking: 'Checking',
-  cancelling: 'Stopping',
-  succeeded: 'Completed',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-  interrupted: 'Interrupted',
-};
-
-export function runStatusLabel(status: string, fallback = status): string {
-  return Object.hasOwn(statusLabels, status)
-    ? statusLabels[status as RunStatus]
-    : fallback;
-}
-
-export function isActiveRun(run: Pick<Run, 'status'>) {
-  return ['queued', 'preparing', 'running', 'checking', 'cancelling'].includes(
-    run.status,
-  );
 }
 
 const id = encodeURIComponent;

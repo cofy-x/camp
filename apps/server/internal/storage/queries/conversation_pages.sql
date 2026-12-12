@@ -42,23 +42,19 @@ SELECT CAST(coalesce((SELECT json_object('id',t.id,'roomId',t.room_id,'status',t
  FROM collaboration_tasks t WHERE t.id=linked.id),'') AS TEXT) AS metadata
 FROM linked ORDER BY linked.id;
 -- name: RoomTaskListPage :many
-SELECT CAST(json_object('id',id,'roomId',room_id,'status',status,
- 'workItemId',coalesce(json_extract(snapshot,'$.workItemId'),''),
- 'goal',json_extract(snapshot,'$.goal'),'error',json_extract(snapshot,'$.error'),
- 'question',json_extract(snapshot,'$.question'),
- 'participants',json(coalesce((SELECT json_group_array(json_object('agent',json_object('name',json_extract(p.value,'$.agent.name'))))
- FROM json_each(snapshot,'$.participants') p),'[]'))) AS TEXT) AS value,created_at,id
-FROM collaboration_tasks WHERE room_id=sqlc.arg(room_id)
- AND (created_at,id)<(sqlc.arg(before_at),sqlc.arg(before_id))
-ORDER BY created_at DESC,id DESC LIMIT sqlc.arg(page_limit);
--- name: RoomTaskAttentionPage :many
-SELECT CAST(json_object('id',id,'roomId',room_id,'status',status,
- 'workItemId',coalesce(json_extract(snapshot,'$.workItemId'),''),
- 'goal',json_extract(snapshot,'$.goal'),'error',json_extract(snapshot,'$.error'),
- 'question',json_extract(snapshot,'$.question'),
- 'participants',json(coalesce((SELECT json_group_array(json_object('agent',json_object('name',json_extract(p.value,'$.agent.name'))))
- FROM json_each(snapshot,'$.participants') p),'[]'))) AS TEXT) AS value,created_at,id
-FROM collaboration_tasks WHERE room_id=sqlc.arg(room_id)
+-- Keep each scope's indexed seek while projecting the same summary fields.
+WITH selected AS (
+ SELECT id,room_id,status,snapshot,created_at FROM collaboration_tasks WHERE NOT CAST(sqlc.arg(attention) AS BOOLEAN)
+ UNION ALL
+ SELECT id,room_id,status,snapshot,created_at FROM collaboration_tasks WHERE CAST(sqlc.arg(attention) AS BOOLEAN)
  AND status IN ('waiting_for_person','needs_attention','interrupted')
- AND (created_at,id)<(sqlc.arg(before_at),sqlc.arg(before_id))
-ORDER BY created_at DESC,id DESC LIMIT sqlc.arg(page_limit);
+)
+SELECT CAST(json_object('id',t.id,'roomId',t.room_id,'status',t.status,
+ 'workItemId',coalesce(json_extract(t.snapshot,'$.workItemId'),''),
+ 'goal',json_extract(t.snapshot,'$.goal'),'error',json_extract(t.snapshot,'$.error'),
+ 'question',json_extract(t.snapshot,'$.question'),
+ 'participants',json(coalesce((SELECT json_group_array(json_object('agent',json_object('name',json_extract(p.value,'$.agent.name'))))
+ FROM json_each(t.snapshot,'$.participants') p),'[]'))) AS TEXT) AS value,t.created_at,t.id
+FROM selected t WHERE t.room_id=CAST(sqlc.arg(room_id) AS TEXT)
+ AND (t.created_at,t.id)<(CAST(sqlc.arg(before_at) AS TEXT),CAST(sqlc.arg(before_id) AS TEXT))
+ORDER BY t.created_at DESC,t.id DESC LIMIT sqlc.arg(page_limit);

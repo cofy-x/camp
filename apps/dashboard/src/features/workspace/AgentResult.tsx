@@ -1,7 +1,7 @@
 import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { Button } from '@cofy-x/camp-platinum';
 import type { Message, Reference, RunTimeline } from './api';
-import { Report } from './Report';
+import { Report } from '../../shared/content/Report';
 import { ResultFiles } from './ResultFiles';
 import { runChecksLabel, runFilesLabel } from './runPresentation';
 

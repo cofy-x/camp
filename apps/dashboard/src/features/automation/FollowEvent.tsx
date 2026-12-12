@@ -8,6 +8,7 @@ import {
   receiptKey,
   writeSessionReceipt,
 } from '../../shared/sessionReceipt';
+import { taskAcceptsFollowedContext } from '../../shared/api/taskStatus';
 import type { Task } from '../collaboration/api';
 import type { SourceEvent } from '../source-events/api';
 import { automationApi, type Subscription } from './api';
@@ -43,9 +44,7 @@ export function FollowEvent({ event }: { event: SourceEvent }) {
   const tasks = tasksRead.data
     ? tasksRead.data.tasks.filter(
         (task) =>
-          !['completed', 'cancelled', 'interrupted', 'cancelling'].includes(
-            task.status,
-          ) &&
+          taskAcceptsFollowedContext(task.status) &&
           (user.role === 'admin' || task.requestedByUserId === user.id),
       )
     : null;

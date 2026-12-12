@@ -43,7 +43,7 @@ func testPlatformRunnerPackage(t *testing.T, platform string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
-	f.api.EnableRemote(manager)
+	f.api.remote = manager
 	requireHTTP(t, teamRequest(t, f, nil, "GET", "/api/runner-package", nil), http.StatusUnauthorized)
 	for _, route := range []string{"/api/runner-package?platform=" + platform + "&variant=offline", "/api/runner-package/checksum?platform=" + platform + "&variant=offline", "/api/runner-installation?platform=" + platform} {
 		requireHTTP(t, teamRequest(t, f, nil, "GET", route, nil), http.StatusUnauthorized)

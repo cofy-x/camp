@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Button, PixelIcon } from '@cofy-x/camp-platinum';
 import type { Resource } from '../library/resource';
 import type { Reference } from './api';
-import { runStatusLabel } from './api';
+import { runStatusLabel } from '../../shared/api/runStatus';
 import { FilePreview } from '../../shared/content/FilePreview';
 import { attachmentSize } from './uploadState';
 import { referenceKey } from './conversationState';

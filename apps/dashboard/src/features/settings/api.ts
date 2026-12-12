@@ -1,4 +1,4 @@
-import { request } from '../../shared/api/http';
+import { APIError, request } from '../../shared/api/http';
 
 export interface ModelSettings {
   model: string;
@@ -57,7 +57,7 @@ export interface StorageSettings {
 export const modelSettingsPath = '/settings/models';
 
 export const settingsApi = {
-  saveModel: (
+  saveModel: async (
     value: Partial<
       Pick<
         ModelSettings,
@@ -69,9 +69,25 @@ export const settingsApi = {
         | 'timeoutSeconds'
       >
     > & { apiKey?: string; clearApiKey?: boolean },
-  ) =>
-    request<ModelSettings>(modelSettingsPath, {
-      method: 'PATCH',
-      json: value,
-    }),
+  ) => {
+    try {
+      const saved = await request<ModelSettings>(modelSettingsPath, {
+        method: 'PATCH',
+        json: value,
+      });
+      return { saved, auditWarning: '' };
+    } catch (error) {
+      if (
+        error instanceof APIError &&
+        error.code === 'settings_audit_failed' &&
+        error.saved
+      ) {
+        return {
+          saved: error.saved as ModelSettings,
+          auditWarning: error.message,
+        };
+      }
+      throw error;
+    }
+  },
 };

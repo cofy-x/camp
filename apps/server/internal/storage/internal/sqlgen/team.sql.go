@@ -566,33 +566,6 @@ func (q *Queries) ListRoomReads(ctx context.Context, userID string) ([]RoomRead,
 	return items, nil
 }
 
-const listUserActiveRuns = `-- name: ListUserActiveRuns :many
-SELECT snapshot FROM run_records WHERE requested_by_user_id=? AND status IN ('queued','preparing','running','checking','cancelling') ORDER BY created_at,id
-`
-
-func (q *Queries) ListUserActiveRuns(ctx context.Context, requestedByUserID string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listUserActiveRuns, requestedByUserID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var snapshot string
-		if err := rows.Scan(&snapshot); err != nil {
-			return nil, err
-		}
-		items = append(items, snapshot)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listUserAvatarCounts = `-- name: ListUserAvatarCounts :many
 SELECT avatar,count(*) AS uses FROM users WHERE avatar<>'' GROUP BY avatar
 `

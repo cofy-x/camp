@@ -6,7 +6,7 @@ import {
   workResultReviewsPath,
   type WorkResultReviews,
 } from '../reviews/api';
-import { Report } from '../workspace/Report';
+import { Report } from '../../shared/content/Report';
 import type { WorkItem } from './api';
 
 const deleted = (status: string) => status === 'D' || status === 'deleted';
@@ -56,7 +56,6 @@ export function WorkItemResult({
 
   const report = result.summary ? (
     <Report
-      key={`${result.taskId}:${result.commit}`}
       content={result.summary}
       stateKey={`work-report:${item.id}:${result.taskId}:${result.commit}`}
       compact={Boolean(result.commit && hasFiles && !item.githubDelivery)}

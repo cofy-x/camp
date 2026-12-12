@@ -113,6 +113,7 @@ func (m *Manager) tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	canPrepare := count < m.config.Concurrency && m.currentPreparation() == nil
 	for _, run := range queued {
 		if run.RunnerID == "" {
 			// Historical local requests retain their origin. Close a revoked
@@ -124,10 +125,7 @@ func (m *Manager) tick(ctx context.Context) error {
 			}
 			continue
 		}
-		if count >= m.config.Concurrency || m.currentPreparation() != nil {
-			break
-		}
-		if !m.IsOnline(run.RunnerID) {
+		if !canPrepare || !m.IsOnline(run.RunnerID) {
 			continue
 		}
 		runner, err := m.store.GetRunner(ctx, run.RunnerID)
@@ -157,7 +155,7 @@ func (m *Manager) tick(ctx context.Context) error {
 			}
 			continue
 		}
-		count++
+		canPrepare = false
 	}
 	if err = m.scheduleSources(ctx); err != nil {
 		return err

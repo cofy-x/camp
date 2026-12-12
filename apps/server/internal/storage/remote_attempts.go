@@ -625,10 +625,13 @@ func cancelRemoteRun(ctx context.Context, q *sqlgen.Queries, r Run, reason strin
 	}
 	err = func() error {
 		var e error
-		if r.Status == "cancelling" && r.CancellationReason != "" {
+		// A historical queued Run can already carry the revocation that must
+		// survive its first terminal write.
+		if r.CancellationReason == "" {
+			r.CancellationReason = reason
+		} else if r.Status == "cancelling" {
 			return nil
 		}
-		r.CancellationReason = reason
 		r.UpdatedAt = now()
 		if r.Status == "queued" {
 			if e = saveRun(ctx, q, r); e != nil {

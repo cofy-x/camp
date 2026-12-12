@@ -18,7 +18,8 @@ import { useTeam } from '../../team/TeamContext';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
 import type { Resource } from '../library/resource';
 import type { Agent, Message, Reference, Room, RunTimeline } from './api';
-import { isActiveRun, runStatusLabel, workspaceApi } from './api';
+import { isActiveRun, runStatusLabel } from '../../shared/api/runStatus';
+import { workspaceApi } from './api';
 import { AgentResult } from './AgentResult';
 import { Composer } from './Composer';
 import { References } from './References';
@@ -26,11 +27,11 @@ import { WorkActivity } from './WorkActivity';
 import { SystemMessage } from './SystemMessage';
 import type { ConversationTask, useWorkspace } from './useWorkspace';
 import {
-  conversationKey,
   readStored,
   subscribeStored,
   writeStored,
-} from './conversationState';
+} from '../../shared/tabState';
+import { conversationKey } from './conversationState';
 
 const starters = [
   {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -82,11 +83,37 @@ func TestRoomWriteReceiptsRecoverExactlyAndProtectRenameBase(t *testing.T) {
 	}
 }
 
+func TestRoomCreateWithoutRequestIDPreservesOnlyTheAcceptedResource(t *testing.T) {
+	f := newTeamFixture(t)
+	dir := t.TempDir()
+	service, err := collaboration.New(t.Context(), f.store, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.api.rooms = service
+	input := map[string]any{"name": "Legacy planning", "description": "Member-owned request"}
+	first := teamRequest(t, f, f.memberCookie, "POST", "/api/rooms", input)
+	requireHTTP(t, first, http.StatusOK)
+	var created struct{ Room storage.Room }
+	if err := json.Unmarshal(first.Body.Bytes(), &created); err != nil || created.Room.ResourceID == "" || created.Room.ResourceID == f.room.ResourceID || created.Room.Description != input["description"] {
+		t.Fatalf("legacy Room did not receive its working resource and description: %s", first.Body)
+	}
+	duplicate := teamRequest(t, f, f.memberCookie, "POST", "/api/rooms", input)
+	requireHTTP(t, duplicate, http.StatusConflict)
+	if !strings.Contains(duplicate.Body.String(), `"code":"name_conflict"`) {
+		t.Fatal(duplicate.Body.String())
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "resources"))
+	if err != nil || len(entries) != 1 || entries[0].Name() != created.Room.ResourceID {
+		t.Fatalf("unexpected Git directories after duplicate create: %v %v", entries, err)
+	}
+}
+
 type fixtureRoomService struct{ store *storage.Store }
 
-func (f fixtureRoomService) CreateRoom(ctx context.Context, name, description string) (storage.Room, error) {
-	rooms, _ := f.store.ListRooms(ctx)
-	return f.store.CreateRoom(ctx, storage.Room{Name: name, Description: description, ResourceID: rooms[0].ResourceID})
+func (f fixtureRoomService) CreateRoom(ctx context.Context, input storage.RoomCreateInput) (storage.Room, error) {
+	resource := storage.Resource{Name: "Files", CurrentCommit: strings.Repeat("a", 40)}
+	return f.store.SaveRoomCreation(ctx, input, resource, "")
 }
 func (f fixtureRoomService) ImportResource(ctx context.Context, name, path string, env json.RawMessage) (storage.Resource, error) {
 	return f.store.CreateResource(ctx, storage.Resource{Name: name, SourcePath: path, CurrentCommit: strings.Repeat("b", 40), Environment: env})
@@ -136,7 +163,7 @@ func roomAPI(t *testing.T) (http.Handler, *storage.Store, storage.Room) {
 		t.Fatal(e)
 	}
 	storagetest.SetTeamRunner(t, s)
-	return New(s, nil, fixtureRoomService{s}), s, r
+	return New(s, nil, fixtureRoomService{s}, nil), s, r
 }
 func roomRequest(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()

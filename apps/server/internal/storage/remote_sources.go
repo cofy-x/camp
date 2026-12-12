@@ -121,14 +121,12 @@ func (s *Store) CreateSourceImport(ctx context.Context, in SourceImportInput) (o
 		if !found {
 			return problem("source_unavailable", "This source is not approved on the selected runner.")
 		}
-		rooms, e := q.ListRooms(ctx)
+		inUse, e := roomNameInUse(ctx, q, in.RoomName, "")
 		if e != nil {
 			return e
 		}
-		for _, room := range rooms {
-			if strings.EqualFold(room.Name, in.RoomName) {
-				return problem("name_conflict", "A room already uses this name. Choose a different name for the imported snapshot.")
-			}
+		if inUse {
+			return problem("name_conflict", "A room already uses this name. Choose a different name for the imported snapshot.")
 		}
 		id, stamp := newID(), now()
 		if e = q.CreateSourceImport(ctx, sqlgen.CreateSourceImportParams{ID: id, RunnerID: in.RunnerID, RequestedByUserID: actor.ID, RequestID: in.RequestID, RequestHash: hash, Source: in.SourceID, SourceRevision: in.ExpectedSourceRevision, SourceAlias: sourceAlias, RoomName: in.RoomName, ResourceKey: newID(), CommandID: newID(), ExpiresAt: "", CreatedAt: stamp, UpdatedAt: stamp}); e != nil {

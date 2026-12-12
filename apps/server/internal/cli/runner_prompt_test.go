@@ -143,7 +143,7 @@ func TestGuidedRunnerSetupAndSavedIdentity(t *testing.T) {
 		t.Fatal("Saved registration was not reused")
 	}
 	for _, change := range []runnerSetupLocation{{directory: directory, server: "https://other.example"}, {directory: directory, name: "Different identity"}} {
-		if _, err := promptRunnerSetup(unexpectedInput{t}, io.Discard, change); err == nil {
+		if _, err := resolveRunnerSetup(unexpectedInput{t}, io.Discard, change, true); err == nil {
 			t.Fatal("Guided setup accepted replacement identity")
 		}
 	}

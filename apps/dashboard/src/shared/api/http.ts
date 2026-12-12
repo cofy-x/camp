@@ -3,9 +3,17 @@ export class APIError extends Error {
     message: string,
     public status: number,
     public code: string,
+    public saved?: unknown,
   ) {
     super(message);
   }
+}
+
+// Only a denial from the current login may expire the desktop session.
+let sessionRevision = 0;
+
+export function changeRequestSession() {
+  sessionRevision++;
 }
 
 type RequestOptions = Omit<RequestInit, 'body'> &
@@ -15,6 +23,7 @@ export async function request<T>(
   path: string,
   { json, ...init }: RequestOptions = {},
 ): Promise<T> {
+  const startedIn = sessionRevision;
   const options: RequestInit = init;
   if (json !== undefined) {
     const body = JSON.stringify(json);
@@ -43,7 +52,11 @@ export async function request<T>(
     );
   }
   if (!response.ok) {
-    if (response.status === 401 && !path.startsWith('/auth/'))
+    if (
+      response.status === 401 &&
+      startedIn === sessionRevision &&
+      !path.startsWith('/auth/')
+    )
       window.dispatchEvent(new Event('camp:session-expired'));
     const body = await response
       .json()
@@ -52,6 +65,7 @@ export async function request<T>(
       body.error || 'The server could not complete this operation.',
       response.status,
       body.code,
+      body.saved,
     );
   }
   return response.json() as Promise<T>;

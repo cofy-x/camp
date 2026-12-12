@@ -1,16 +1,11 @@
 package httpapi
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
-
-type conversationActivityReader interface {
-	ConversationRuns(context.Context, string, []string) (storage.ConversationActivity, error)
-}
 
 func (a *API) conversationActivity(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
@@ -34,15 +29,6 @@ func (a *API) conversationActivity(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var page storage.ConversationActivity
-	var err error
-	if reader, ok := a.rooms.(conversationActivityReader); ok {
-		page, err = reader.ConversationRuns(r.Context(), r.PathValue("id"), ids)
-	} else if _, managed := a.rooms.(runReader); managed {
-		writeError(w, 503, "execution_unavailable", "Execution summaries are unavailable.")
-		return
-	} else {
-		page, err = a.store.ConversationRuns(r.Context(), r.PathValue("id"), ids)
-	}
+	page, err := a.runReader().ConversationRuns(r.Context(), r.PathValue("id"), ids)
 	a.respond(w, r, page, err)
 }

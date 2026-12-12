@@ -6,8 +6,8 @@ import {
   Tabs,
   type DesktopAPI,
 } from '@cofy-x/camp-platinum';
-import { taskStatus } from './api';
-import { Report } from '../workspace/Report';
+import { taskFinished, taskStatusLabel } from '../../shared/api/taskStatus';
+import { Report } from '../../shared/content/Report';
 import { TaskHistory } from './TaskHistory';
 import { useTaskController } from './useTaskController';
 import { TaskAutomation } from '../automation/TaskAutomation';
@@ -83,8 +83,7 @@ export function TaskDetail({
   const manage = Boolean(
     task && (user.role === 'admin' || task.requestedByUserId === user.id),
   );
-  const stopped =
-    task && ['completed', 'cancelled', 'interrupted'].includes(task.status);
+  const stopped = task && taskFinished(task.status);
   const canContinue =
     manage &&
     task &&
@@ -191,7 +190,7 @@ export function TaskDetail({
           <header className="collaboration-status">
             <GoalHeading goal={task.goal} level={2} />
             <p className="collaboration-state">
-              <span>{taskStatus[task.status]}</span>
+              <span>{taskStatusLabel(task.status)}</span>
               {currentAgent && ['queued', 'running'].includes(task.status) && (
                 <span>
                   {currentAgent.name}

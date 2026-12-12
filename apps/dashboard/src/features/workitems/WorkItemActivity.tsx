@@ -1,7 +1,6 @@
 import { Button } from '@cofy-x/camp-platinum';
 import { MarkdownContent } from '../../shared/content/MarkdownContent';
 import { ReadingDisclosure } from '../../shared/content/ReadingDisclosure';
-import { readStored, writeStored } from '../workspace/conversationState';
 import { WorkItemHistory } from './WorkItemHistory';
 import type { WorkActivity } from './api';
 import { workActivityLabel } from './presentation';
@@ -54,8 +53,7 @@ function ActivityEntry({
         (disclosure ? (
           <ReadingDisclosure
             label={documentLabels[entry.kind] ?? 'Full note'}
-            defaultOpen={readStored(stateKey) === 'true'}
-            onOpenChange={(open) => writeStored(stateKey, open ? 'true' : '')}
+            stateKey={stateKey}
           >
             <div className={entry.kind === 'create' ? 'goal-prose' : undefined}>
               <MarkdownContent content={entry.content} />

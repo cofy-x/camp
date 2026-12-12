@@ -30,27 +30,28 @@ type RunManager interface {
 	Availability() (bool, string, configuration.Budget)
 	AgentStates(context.Context) (map[string]string, error)
 	Send(context.Context, string, storage.SendMessageInput) (storage.SendResult, error)
-	Get(context.Context, string) (storage.Run, error)
-	ListRoomRuns(context.Context, string) ([]storage.Run, error)
+	GetRun(context.Context, string) (storage.Run, error)
 	Cancel(context.Context, string) (storage.Run, error)
 	Wake()
 }
 
 func New(ctx context.Context, store *storage.Store, manager RunManager, dataDir string) (*Service, error) {
 	s := &Service{store: store, runs: manager, files: resources.New(filepath.Join(dataDir, "resources"))}
-	rooms, err := store.ListRooms(ctx)
+	hasRooms, err := store.HasRooms(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(rooms) == 0 {
+	if !hasRooms {
 		id := newID()
 		created, err := s.files.Create(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		_, err = store.SeedRoom(ctx, storage.Resource{ID: id, Name: "General files", CurrentCommit: created.Commit})
+		room, err := store.SeedRoom(ctx, storage.Resource{ID: id, Name: "General files", CurrentCommit: created.Commit})
+		if err != nil || room.ResourceID != id {
+			s.discardUnregisteredResource(ctx, id)
+		}
 		if err != nil {
-			_ = s.files.DiscardImported(id)
 			return nil, err
 		}
 	}
@@ -87,11 +88,7 @@ func (s *Service) maxConcurrent() int {
 	return 2
 }
 
-func (s *Service) CreateRoom(ctx context.Context, name, description string) (storage.Room, error) {
-	return s.CreateRoomWithRequest(ctx, storage.RoomCreateInput{Name: name, Description: description})
-}
-
-func (s *Service) CreateRoomWithRequest(ctx context.Context, input storage.RoomCreateInput) (storage.Room, error) {
+func (s *Service) CreateRoom(ctx context.Context, input storage.RoomCreateInput) (storage.Room, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if input.RequestID != "" {
@@ -110,30 +107,29 @@ func (s *Service) CreateRoomWithRequest(ctx context.Context, input storage.RoomC
 		_ = s.files.DiscardImported(id)
 		return storage.Room{}, err
 	}
-	room := storage.Room{Name: input.Name, Description: input.Description, ResourceID: resource.ID}
+	defaultAgentID := ""
 	for _, agent := range agents {
 		if agent.Handle == "assistant" && agent.Enabled && agent.OwnerUserID == "" {
-			room.DefaultAgentID = agent.ID
+			defaultAgentID = agent.ID
 			break
 		}
 	}
-	var saved storage.Room
-	if input.RequestID == "" {
-		saved, err = s.store.CreateRoomWithResource(ctx, room, resource)
-	} else {
-		saved, err = s.store.CreateRoomWithResourceRequest(ctx, room, resource, input)
-	}
+	saved, err := s.store.SaveRoomCreation(ctx, input, resource, defaultAgentID)
 	if err != nil || saved.ResourceID != id {
-		// Discard only after confirming no persisted Resource owns this Git
-		// directory. The original request context may have been cancelled.
-		readback, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		defer stop()
-		var missing *storage.Error
-		if _, lookupErr := s.store.GetResource(readback, id); errors.As(lookupErr, &missing) && missing.Code == "not_found" {
-			_ = s.files.DiscardImported(id)
-		}
+		s.discardUnregisteredResource(ctx, id)
 	}
 	return saved, err
+}
+
+// A failed or replayed write can outlive its request. Confirm that storage has
+// no owner before removing the newly provisioned directory.
+func (s *Service) discardUnregisteredResource(ctx context.Context, id string) {
+	readback, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer stop()
+	var missing *storage.Error
+	if _, err := s.store.GetResource(readback, id); errors.As(err, &missing) && missing.Code == "not_found" {
+		_ = s.files.DiscardImported(id)
+	}
 }
 
 func (s *Service) ImportResource(ctx context.Context, name, path string, environment json.RawMessage) (storage.Resource, error) {
@@ -148,7 +144,7 @@ func (s *Service) ImportResource(ctx context.Context, name, path string, environ
 	}
 	resource, err := s.store.CreateResource(ctx, storage.Resource{ID: id, Name: name, SourcePath: result.SourcePath, CurrentCommit: result.Commit, Environment: environment})
 	if err != nil {
-		_ = s.files.DiscardImported(id)
+		s.discardUnregisteredResource(ctx, id)
 	}
 	return resource, err
 }
@@ -164,15 +160,6 @@ func (s *Service) UpdateResource(ctx context.Context, resource storage.Resource)
 
 func (s *Service) Send(ctx context.Context, room string, input storage.SendMessageInput) (storage.SendResult, error) {
 	return s.runs.Send(ctx, room, input)
-}
-func (s *Service) Get(ctx context.Context, id string) (storage.Run, error) {
-	return s.runs.Get(ctx, id)
-}
-func (s *Service) ListRoomRuns(ctx context.Context, room string) ([]storage.Run, error) {
-	if s.runs == nil {
-		return s.store.ListRoomRuns(ctx, room)
-	}
-	return s.runs.ListRoomRuns(ctx, room)
 }
 func (s *Service) Cancel(ctx context.Context, id string) (storage.Run, error) {
 	return s.runs.Cancel(ctx, id)
@@ -229,7 +216,7 @@ func (s *Service) ResourceFile(ctx context.Context, id, path, commit string) ([]
 	return data, nil
 }
 func (s *Service) RunPatch(ctx context.Context, id string) ([]byte, error) {
-	run, err := s.runs.Get(ctx, id)
+	run, err := s.runs.GetRun(ctx, id)
 	if err != nil {
 		return nil, err
 	}

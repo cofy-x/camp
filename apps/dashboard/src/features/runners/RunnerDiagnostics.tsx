@@ -3,10 +3,10 @@ import { Button } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
 import { workspaceApi } from '../workspace/api';
-import type { Runner, RunnerSource } from './api';
+import { canManageRunner, type Runner } from './api';
 import { runnerAdapters, runnerRuntime } from './presentation';
 import { RunnerStorage } from './RunnerStorage';
-import { useRead } from '../../shared/reads/useRead';
+import { useRunnerSources } from './useRunners';
 
 function observedAt(value?: string) {
   return value ? new Date(value).toLocaleString() : 'Not reported';
@@ -21,12 +21,9 @@ export function RunnerDiagnostics({
 }) {
   const team = useTeam();
   const { user } = useAccount();
-  const manage = user.role === 'admin' || runner.ownerUserId === user.id;
+  const manage = canManageRunner(user, runner);
   const [error, setError] = useState('');
-  const sourcesRead = useRead<{ sources: RunnerSource[] }>(
-    `/runners/${encodeURIComponent(runner.id)}/sources`,
-    { enabled: manage },
-  );
+  const sourcesRead = useRunnerSources(manage ? runner.id : undefined);
   const sources = sourcesRead.data?.sources ?? null;
   const failure = error || sourcesRead.error;
   const readiness = runner.capabilities.readiness;

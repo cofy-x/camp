@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
@@ -88,6 +87,10 @@ func (s *Store) ReviewEvents(ctx context.Context, id string, options ReviewEvent
 		if e != nil {
 			return e
 		}
+		budget, err := newCursorPageRows(out, &out.Events, reviewEventPageBytes, reviewEventCursorBytes, "This retained event exceeds the bounded history response.")
+		if err != nil {
+			return err
+		}
 		for index, row := range rows {
 			next := page
 			next.Before = row.Revision
@@ -95,17 +98,11 @@ func (s *Store) ReviewEvents(ctx context.Context, id string, options ReviewEvent
 				out.NextCursor = encodePageCursor(next)
 				break
 			}
-			out.Events = append(out.Events, ReviewEvent{ID: row.ID, Seq: row.Seq, ReviewID: row.ReviewID, ActorUserID: row.ActorUserID, ActorName: row.ActorName, Action: row.Action, Comment: row.Comment, Commit: row.CommitID, ReviewerUserID: row.ReviewerUserID, Revision: row.Revision, MessageID: row.MessageID, CreatedAt: row.CreatedAt})
-			encoded, e := json.Marshal(out)
-			if e != nil {
-				return e
+			fits, err := budget.append(ReviewEvent{ID: row.ID, Seq: row.Seq, ReviewID: row.ReviewID, ActorUserID: row.ActorUserID, ActorName: row.ActorName, Action: row.Action, Comment: row.Comment, Commit: row.CommitID, ReviewerUserID: row.ReviewerUserID, Revision: row.Revision, MessageID: row.MessageID, CreatedAt: row.CreatedAt})
+			if err != nil {
+				return err
 			}
-			// Reserve a complete next cursor and the response newline.
-			if len(encoded)+reviewEventCursorBytes+1 > reviewEventPageBytes {
-				out.Events = out.Events[:len(out.Events)-1]
-				if len(out.Events) == 0 {
-					return problem("invalid_page", "This retained event exceeds the bounded history response.")
-				}
+			if !fits {
 				out.NextCursor = encodePageCursor(next)
 				break
 			}

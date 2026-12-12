@@ -1,4 +1,5 @@
-import { runStatusLabel, type RunActivityItem } from './api';
+import { runStatusLabel } from '../../shared/api/runStatus';
+import type { RunActivityItem } from './api';
 
 export interface ActivitySummary {
   seq: number;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
-import { runStatusLabel } from '../workspace/api';
+import { runStatusLabel } from '../../shared/api/runStatus';
 import type { Task, TaskInputPage, TaskRunPage } from './api';
 
 // Keep one bounded page and its navigation anchors. Live updates refresh the

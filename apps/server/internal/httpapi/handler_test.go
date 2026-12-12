@@ -18,7 +18,7 @@ func testAPI(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	return New(s, nil)
+	return New(s, nil, nil, nil)
 }
 
 func request(t *testing.T, h http.Handler, method, path string, body any) *httptest.ResponseRecorder {
@@ -45,7 +45,7 @@ func TestHTTPInternalErrorsArePrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(s, nil)
+	h := New(s, nil, nil, nil)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}

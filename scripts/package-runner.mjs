@@ -23,6 +23,7 @@ import {
   releaseIdentity,
   installationNotes,
   mergeRunnerReleases,
+  sourceRunnerProtocol,
   verifyRunnerDSHRuntime,
 } from './release.mjs';
 
@@ -327,13 +328,7 @@ try {
   });
   const runtimeArchive = path.join(root, 'dist', runtime.filename);
 
-  const protocol = await readFile(
-    path.join(root, 'apps/server/internal/runnerprotocol/protocol.go'),
-    'utf8',
-  );
-  const protocolVersion = Number(protocol.match(/const Version = (\d+)/)?.[1]);
-  if (!protocolVersion)
-    throw new Error('Cannot determine Runner protocol version.');
+  const protocolVersion = await sourceRunnerProtocol();
   const pin = {
     schema: 1,
     platform: runtimePlatform,

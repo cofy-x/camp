@@ -5,14 +5,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/cofy-x/camp/apps/server/internal/remoteruns"
 	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
-
-// EnableRemote connects browser management to the same durable scheduler used by
-// daemon traffic. Authentication and Origin validation stay in the browser API.
-func (a *API) EnableRemote(manager *remoteruns.Manager) { a.remote = manager }
 
 type runnerCapabilitiesView struct {
 	Installation           *runnerprotocol.Installation    `json:"installation,omitempty"`

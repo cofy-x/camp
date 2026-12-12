@@ -202,6 +202,53 @@ func TestRoomTaskPagesKeepAttentionDiscoverableAndAvoidFrozenInputs(t *testing.T
 	requireCode(t, err, "invalid_page")
 }
 
+func TestRoomTaskPagesBoundEscapedGoalsWithoutLosingTasks(t *testing.T) {
+	s, room, _ := roomFixture(t)
+	admin, _ := teamUsers(t, s)
+	goal := strings.Repeat("<", MaxRunPromptSize)
+	stamp := now()
+	const count = 20
+	for i := range count {
+		id := fmt.Sprintf("task-%02d", i)
+		task := CollaborationTask{ID: id, Goal: goal, Participants: []TaskParticipant{}}
+		raw, err := json.Marshal(task)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = s.queries().CreateTask(ctx, sqlgen.CreateTaskParams{ID: id, RoomID: room.ID, RequestedByUserID: actorID(admin), Status: "waiting_for_person", Revision: 1, Snapshot: string(raw), CreatedAt: stamp, UpdatedAt: stamp})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, attention := range []bool{false, true} {
+		cursor, seen := "", 0
+		for {
+			page, err := s.RoomTasksPage(ctx, room.ID, cursor, attention)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wire, err := json.Marshal(page)
+			if err != nil || len(wire)+1 > 320<<10 || len(page.Tasks) == 0 {
+				t.Fatalf("attention=%t: page with %d tasks used %d bytes: %v", attention, len(page.Tasks), len(wire)+1, err)
+			}
+			for _, raw := range page.Tasks {
+				var task CollaborationTask
+				if err := json.Unmarshal(raw, &task); err != nil || task.Goal != goal || task.ID != fmt.Sprintf("task-%02d", count-1-seen) {
+					t.Fatalf("attention=%t: incomplete or misplaced summary at %d: %v", attention, seen, err)
+				}
+				seen++
+			}
+			cursor = page.NextCursor
+			if cursor == "" {
+				break
+			}
+		}
+		if seen != count {
+			t.Fatalf("attention=%t: read %d of %d tasks", attention, seen, count)
+		}
+	}
+}
+
 func TestConversationActivityBatchesExactRunAndTaskLinks(t *testing.T) {
 	var queries []string
 	s := observedReadStore(t, func(query string) { queries = append(queries, query) })

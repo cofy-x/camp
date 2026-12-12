@@ -3,10 +3,10 @@ import type { Reference } from './api';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import {
   readStored,
-  referenceKey,
   subscribeStored,
   writeStored,
-} from './conversationState';
+} from '../../shared/tabState';
+import { referenceKey } from './conversationState';
 
 const fields = [
   'draft',

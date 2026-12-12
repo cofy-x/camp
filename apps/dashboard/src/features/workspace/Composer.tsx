@@ -11,17 +11,19 @@ import type { Resource } from '../library/resource';
 import type { Agent, Room } from './api';
 import { workspaceApi } from './api';
 import {
+  subscribeStored,
+  readStored,
+  writeStored,
+} from '../../shared/tabState';
+import {
   acknowledgeDraft,
   draftReferences,
   referenceInputs,
   retryForIntent,
   unresolvedMentions,
-  subscribeStored,
   conversationKey,
   mentionedAgents,
-  readStored,
   requestForDraft,
-  writeStored,
 } from './conversationState';
 import { References } from './References';
 import { UploadAttachments, useDraftUploads } from './UploadAttachments';

@@ -37,15 +37,29 @@ type API struct {
 	stopStreams        context.CancelFunc
 }
 
-func New(store *storage.Store, logger *slog.Logger, managers ...RoomService) *API {
+// A configured scheduler supplies current queue observations for every Run view.
+// A store-only API can serve the same projections from durable state.
+type runReader interface {
+	GetRun(context.Context, string) (storage.Run, error)
+	ListRoomRuns(context.Context, string) ([]storage.Run, error)
+	GetRunSummary(context.Context, string) (storage.RunTimeline, error)
+	RoomRunTimeline(context.Context, string, string, int) (storage.RoomRunTimelinePage, error)
+	ConversationRuns(context.Context, string, []string) (storage.ConversationActivity, error)
+}
+
+func (a *API) runReader() runReader {
+	if a.remote != nil {
+		return a.remote
+	}
+	return a.store
+}
+
+func New(store *storage.Store, logger *slog.Logger, rooms RoomService, remote *remoteruns.Manager) *API {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	a := &API{store: store, logger: logger}
+	a := &API{store: store, logger: logger, rooms: rooms, remote: remote}
 	a.streams, a.stopStreams = context.WithCancel(context.Background())
-	if len(managers) > 0 {
-		a.rooms = managers[0]
-	}
 	mux := http.NewServeMux()
 	a.roomRoutes(mux)
 	a.orchestrationRoutes(mux)

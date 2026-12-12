@@ -1,5 +1,5 @@
 import { isRunnerResultStatus } from '../../shared/api/runnerResult';
-import { isActiveRun } from './api';
+import { isActiveRun } from '../../shared/api/runStatus';
 import { useRead } from '../../shared/reads/useRead';
 import type { Run, RunActivityWindow } from './api';
 import { summarizeActivity } from './activity';

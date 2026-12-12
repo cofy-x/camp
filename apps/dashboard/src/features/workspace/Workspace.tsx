@@ -18,17 +18,15 @@ import {
 } from '@cofy-x/camp-platinum';
 import type { AppWindowProps, DesktopAPI } from '@cofy-x/camp-platinum';
 import type { Message, Reference, Room, Run, RunTimeline } from './api';
-import { isActiveRun, runStatusLabel, workspaceApi } from './api';
+import { isActiveRun, runStatusLabel } from '../../shared/api/runStatus';
+import { workspaceApi } from './api';
 import { AgentsPanel } from './AgentsPanel';
 import { RoomTimeline } from './RoomTimeline';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
 import { RunInspector } from './RunInspector';
 import { findRunReply } from './runMessages';
-import {
-  addDraftReferences,
-  conversationKey,
-  writeStored,
-} from './conversationState';
+import { writeStored } from '../../shared/tabState';
+import { addDraftReferences, conversationKey } from './conversationState';
 import { useWorkspace } from './useWorkspace';
 import { prepareHandoff } from './prepareHandoff';
 import { useTeam } from '../../team/TeamContext';

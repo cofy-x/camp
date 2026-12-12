@@ -1,51 +1,5 @@
+import { accountTabKey, readStored, writeStored } from '../../shared/tabState';
 import type { Agent, Reference, ReferenceInput, SendInput } from './api';
-
-let prefix = 'camp:rooms:anonymous:';
-const memory = new Map<string, string>();
-const listeners = new Map<string, Set<() => void>>();
-
-export function setConversationOwner(userId: string) {
-  const next = `camp:rooms:${userId}:`;
-  if (next === prefix) return;
-  prefix = next;
-  memory.clear();
-  listeners.clear();
-}
-
-export function subscribeStored(key: string, listener: () => void) {
-  const group = listeners.get(key) ?? new Set<() => void>();
-  group.add(listener);
-  listeners.set(key, group);
-  return () => {
-    group.delete(listener);
-    if (!group.size) listeners.delete(key);
-  };
-}
-
-function storageKey(key: string) {
-  const marker = key.indexOf('camp:rooms:');
-  return marker < 0 ? prefix + key : key;
-}
-
-export function readStored(key: string) {
-  if (memory.has(key)) return memory.get(key)!;
-  try {
-    return sessionStorage.getItem(storageKey(key)) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-export function writeStored(key: string, value: string) {
-  memory.set(key, value);
-  listeners.get(key)?.forEach((listener) => listener());
-  try {
-    if (value) sessionStorage.setItem(storageKey(key), value);
-    else sessionStorage.removeItem(storageKey(key));
-  } catch {
-    // Keep mounted drafts when browser storage is unavailable or full.
-  }
-}
 
 export function requestForDraft(
   saved: string,
@@ -83,7 +37,7 @@ export function mentionedAgents(content: string, members: Agent[]) {
 }
 
 export function conversationKey(roomId: string, threadRootId = '') {
-  return `${prefix}@${roomId}:${threadRootId || 'room'}`;
+  return accountTabKey(`@${roomId}:${threadRootId || 'room'}`);
 }
 
 export function acknowledgeDraft(key: string, request: SendInput) {

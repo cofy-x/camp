@@ -8,7 +8,8 @@ import {
   readSessionReceipt,
   writeSessionReceipt,
 } from '../../shared/sessionReceipt';
-import { isActiveRun, workspaceApi, type SendInput } from '../workspace/api';
+import { isActiveRun } from '../../shared/api/runStatus';
+import { workspaceApi, type SendInput } from '../workspace/api';
 import type { Runner } from './api';
 
 interface FirstTaskReceipt {

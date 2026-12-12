@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useRead } from '../../shared/reads/useRead';
-import type { Runner } from './api';
+import type { Runner, RunnerSource } from './api';
 
 export function useRunners() {
   const {
@@ -16,4 +16,11 @@ export function useRunners() {
     error,
     refresh,
   };
+}
+
+export function useRunnerSources(runnerId: string | undefined, enabled = true) {
+  return useRead<{ sources: RunnerSource[] }>(
+    runnerId ? `/runners/${encodeURIComponent(runnerId)}/sources` : null,
+    { enabled },
+  );
 }
