@@ -3,7 +3,7 @@ import { Button } from '@cofy-x/camp-platinum';
 import '../../shared/content/record-layout.css';
 import { useRead } from '../../shared/reads/useRead';
 import type { Evaluation } from './api';
-import { taskStatus, type Task } from '../collaboration/api';
+import { taskStatusLabel } from '../../shared/api/taskStatus';
 import { decisionLabel, workStatus } from '../workitems/api';
 import { EvaluationContext } from './EvaluationContext';
 import { memorySourceLabel } from '../memory/api';
@@ -144,8 +144,7 @@ export function EvaluationDecision({
                       {work.recentTasks?.map((task) => (
                         <div key={task.id} className="work-item-record">
                           <strong>
-                            {taskStatus[task.status as Task['status']] ??
-                              task.status}
+                            {taskStatusLabel(task.status) ?? task.status}
                           </strong>
                           <p>{task.summary}</p>
                           <Button onClick={() => onOpenTask(task.id)}>
@@ -256,7 +255,7 @@ export function EvaluationDecision({
                     <Button onClick={() => onOpenTask(task.id)}>
                       {task.goal}
                     </Button>{' '}
-                    · {taskStatus[task.status as Task['status']] ?? task.status}
+                    · {taskStatusLabel(task.status) ?? task.status}
                   </li>
                 ))}
               </ul>

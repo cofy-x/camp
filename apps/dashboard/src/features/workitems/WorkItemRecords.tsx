@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button, Tabs } from '@cofy-x/camp-platinum';
 import { ReadingDisclosure } from '../../shared/content/ReadingDisclosure';
-import { taskStatus } from '../collaboration/api';
+import { taskStatusLabel } from '../../shared/api/taskStatus';
 import { WorkItemHistory } from './WorkItemHistory';
 import { WorkItemResult } from './WorkItemResult';
 import { EvidenceRecord } from '../source-events/EvidenceRecord';
@@ -137,7 +137,7 @@ export function WorkItemRecords({
           refreshKey={refreshKey}
           render={(task) => (
             <WorkRecord
-              title={recordLabel(task.status, taskStatus)}
+              title={taskStatusLabel(task.status) ?? recordLabel(task.status)}
               date={task.createdAt}
             >
               <RecordNote

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button, Checkbox } from '@cofy-x/camp-platinum';
 import type { DesktopAPI } from '@cofy-x/camp-platinum';
 import { useRead } from '../../shared/reads/useRead';
+import { taskAcceptsFollowedContext } from '../../shared/api/taskStatus';
 import type { Task } from '../collaboration/api';
 import { automationApi, type Delivery, type Subscription } from './api';
 import { useAutomationOperation } from './useAutomationOperation';
@@ -274,12 +275,7 @@ export function TaskAutomation({
     : null;
   const deliveries = deliveryPage?.deliveries ?? null;
   const deliveryError = deliveryRead.error;
-  const active = ![
-    'completed',
-    'cancelled',
-    'interrupted',
-    'cancelling',
-  ].includes(task.status);
+  const active = taskAcceptsFollowedContext(task.status);
   if (
     !task.automationPolicyId &&
     !subscriptions?.length &&

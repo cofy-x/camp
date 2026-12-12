@@ -1,4 +1,5 @@
 import { request } from '../../shared/api/http';
+import type { TaskStatus } from '../../shared/api/taskStatus';
 import type { RunStatus } from '../../shared/api/runStatus';
 import type { AgentSnapshot, ReferenceInput } from '../workspace/api';
 
@@ -22,16 +23,7 @@ export interface Task {
   resourceId: string;
   requestedByUserId: string;
   goal: string;
-  status:
-    | 'queued'
-    | 'running'
-    | 'waiting_for_person'
-    | 'needs_attention'
-    | 'publishing'
-    | 'completed'
-    | 'cancelling'
-    | 'cancelled'
-    | 'interrupted';
+  status: TaskStatus;
   revision: number;
   participants: {
     agent: AgentSnapshot;
@@ -187,15 +179,4 @@ export const tasksApi = {
       method: 'POST',
       json: body,
     }),
-};
-export const taskStatus: Record<Task['status'], string> = {
-  queued: 'Waiting for Runner',
-  running: 'Working',
-  waiting_for_person: 'Needs your answer',
-  needs_attention: 'Needs attention',
-  publishing: 'Saving to Room files',
-  completed: 'Work completed',
-  cancelling: 'Stopping',
-  cancelled: 'Cancelled',
-  interrupted: 'Interrupted',
 };
