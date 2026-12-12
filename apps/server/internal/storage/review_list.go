@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -106,6 +105,10 @@ func (s *Store) ListReviews(ctx context.Context, options ReviewListOptions) (out
 		if err != nil {
 			return err
 		}
+		budget, err := newCursorPageRows(out, &out.Reviews, reviewListPageBytes, reviewListCursorBytes, "This retained review exceeds the bounded display response.")
+		if err != nil {
+			return err
+		}
 		for index, row := range rows {
 			next := page
 			next.CreatedAt, next.ID = row.CreatedAt, row.ID
@@ -113,17 +116,11 @@ func (s *Store) ListReviews(ctx context.Context, options ReviewListOptions) (out
 				out.NextCursor = encodePageCursor(next)
 				break
 			}
-			out.Reviews = append(out.Reviews, row)
-			encoded, err := json.Marshal(out)
+			fits, err := budget.append(row)
 			if err != nil {
 				return err
 			}
-			// Reserve a complete bounded cursor and the HTTP response newline.
-			if len(encoded)+reviewListCursorBytes+1 > reviewListPageBytes {
-				out.Reviews = out.Reviews[:len(out.Reviews)-1]
-				if len(out.Reviews) == 0 {
-					return problem("invalid_page", "This retained review exceeds the bounded display response.")
-				}
+			if !fits {
 				out.NextCursor = encodePageCursor(next)
 				break
 			}

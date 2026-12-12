@@ -9,6 +9,8 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
+const roomTaskPageBytes = 320 << 10
+
 type RoomTaskPage struct {
 	Tasks      []json.RawMessage `json:"tasks"`
 	NextCursor string            `json:"nextCursor"`
@@ -54,16 +56,22 @@ func (s *Store) RoomTasksPage(ctx context.Context, room, cursor string, attentio
 			rows = append(rows, row{v.Value, v.CreatedAt, v.ID})
 		}
 	}
-	size := 0
+	// Leave space for the Room-bound continuation after the last accepted task.
+	budget, err := newCursorPageRows(page, &page.Tasks, roomTaskPageBytes, 2048, "This collaboration cannot fit a bounded page. Open its details directly.")
+	if err != nil {
+		return page, err
+	}
 	for i, v := range rows {
-		if i == 20 || size+len(v.value) > RoomRunTimelineBytes-2048 {
-			if len(page.Tasks) == 0 {
-				return page, problem("invalid_page", "This collaboration cannot fit a bounded page. Open its details directly.")
-			}
+		if i == 20 {
 			break
 		}
-		page.Tasks = append(page.Tasks, json.RawMessage(v.value))
-		size += len(v.value) + 1
+		fits, err := budget.append(json.RawMessage(v.value))
+		if err != nil {
+			return page, err
+		}
+		if !fits {
+			break
+		}
 		if i < len(rows)-1 {
 			position.At, position.ID = v.at, v.id
 			page.NextCursor = encodePageCursor(position)

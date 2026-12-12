@@ -133,6 +133,10 @@ func (s *Store) Attention(ctx context.Context, options AttentionOptions) (out At
 		if err != nil {
 			return err
 		}
+		budget, err := newCursorPageRows(out, &out.Items, attentionPageBytes, attentionCursorBytes, "This attention item exceeds the bounded response.")
+		if err != nil {
+			return err
+		}
 		for index, row := range rows {
 			if index == options.Limit {
 				out.HasMore = true
@@ -154,16 +158,11 @@ func (s *Store) Attention(ctx context.Context, options AttentionOptions) (out At
 			}
 			title, summary := truncateUTF8(row.Title, 512), truncateUTF8(summaryText, 2048)
 			item := AttentionItem{ID: row.ID, Kind: row.Kind, Source: row.Source, RoomID: row.RoomID, RoomName: row.RoomName, Title: title, Summary: summary, Status: row.Status, Reason: row.Reason, Priority: row.Priority, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, TextLimited: title != row.Title || summary != summaryText, Target: AttentionTarget{App: row.TargetApp, RoomID: row.RoomID, WorkItemID: row.WorkItemID, ReviewID: row.ReviewID, TaskID: row.TaskID}, WorkRecovery: recovery, CurrentDecision: decision}
-			out.Items = append(out.Items, item)
-			raw, err := json.Marshal(out)
+			fits, err := budget.append(item)
 			if err != nil {
 				return err
 			}
-			if len(raw)+attentionCursorBytes+1 > attentionPageBytes {
-				out.Items = out.Items[:len(out.Items)-1]
-				if len(out.Items) == 0 {
-					return problem("invalid_page", "This attention item exceeds the bounded response.")
-				}
+			if !fits {
 				out.HasMore = true
 				break
 			}

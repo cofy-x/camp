@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
@@ -125,6 +124,10 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 		if err != nil {
 			return err
 		}
+		budget, err := newCursorPageRows(out, &out.Items, workListPageBytes, workListCursorBytes, "This Work summary exceeds the bounded response.")
+		if err != nil {
+			return err
+		}
 		for index, row := range rows {
 			if index == options.Limit {
 				out.HasMore = true
@@ -137,17 +140,11 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 			if err = populateWorkView(ctx, q, &item); err != nil {
 				return err
 			}
-			out.Items = append(out.Items, WorkListItem{CompletionWait: item.CompletionWait, CurrentDecision: item.CurrentDecision, GitHubDelivery: item.GitHubDelivery, Seq: item.Seq, ID: item.ID, RoomID: item.RoomID, RoomName: row.RoomName, OwnerUserID: item.OwnerUserID, Goal: item.Goal, Status: item.Status, Revision: item.Revision, DueAt: item.DueAt, Question: item.Question, QuestionKind: item.QuestionKind, WorkRecovery: item.WorkRecovery, ActiveTaskID: item.ActiveTaskID, Execution: item.Execution, Result: item.Result, NeedsYou: row.NeedsYou == 1, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt})
-			encoded, err := json.Marshal(out)
+			fits, err := budget.append(WorkListItem{CompletionWait: item.CompletionWait, CurrentDecision: item.CurrentDecision, GitHubDelivery: item.GitHubDelivery, Seq: item.Seq, ID: item.ID, RoomID: item.RoomID, RoomName: row.RoomName, OwnerUserID: item.OwnerUserID, Goal: item.Goal, Status: item.Status, Revision: item.Revision, DueAt: item.DueAt, Question: item.Question, QuestionKind: item.QuestionKind, WorkRecovery: item.WorkRecovery, ActiveTaskID: item.ActiveTaskID, Execution: item.Execution, Result: item.Result, NeedsYou: row.NeedsYou == 1, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt})
 			if err != nil {
 				return err
 			}
-			// Reserve the bounded cursor's encoded size as well as the newline.
-			if len(encoded)+workListCursorBytes+1 > workListPageBytes {
-				out.Items = out.Items[:len(out.Items)-1]
-				if len(out.Items) == 0 {
-					return problem("invalid_page", "This Work summary exceeds the bounded response.")
-				}
+			if !fits {
 				out.HasMore = true
 				break
 			}
