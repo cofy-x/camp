@@ -16,7 +16,6 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
-func newID() string { return id() }
 func messageRow(m sqlgen.Message) (Message, error) {
 	out := Message{TaskID: m.TaskID, ReviewID: m.ReviewID, AuthorUserID: m.AuthorUserID, AuthorName: m.AuthorName, ID: m.ID, RoomID: m.RoomID, ThreadRootID: m.ThreadRootID.String, Seq: m.Seq, AuthorKind: m.AuthorKind, AgentID: m.AgentID.String, RunID: m.RunID, Content: m.Content, RequestID: m.RequestID, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, References: []Reference{}}
 	err := json.Unmarshal([]byte(m.ReferencesJson), &out.References)
