@@ -3,9 +3,10 @@ import { APIError } from '../../shared/api/http';
 import { runnersApi, type SourceImport } from '../runners/api';
 import {
   currentImportSources,
-  parseImportReceipt,
+  parseImportState,
   readImportReceipt,
-  saveImportReceipt,
+  readImportState,
+  saveImportState,
   submitImport,
   type ImportReceipt,
 } from './sourceImportState';
@@ -27,23 +28,41 @@ afterEach(() => {
 
 describe('recovering source import receipts', () => {
   it('retains the exact request identity and mapping revision before a receipt is known', () => {
-    expect(parseImportReceipt(JSON.stringify(record))).toEqual(record);
+    expect(parseImportState(JSON.stringify(record))).toEqual(record);
     expect(
-      parseImportReceipt(JSON.stringify({ ...record, importId: 'receipt' })),
+      parseImportState(JSON.stringify({ ...record, importId: 'receipt' })),
     ).toEqual({ ...record, importId: 'receipt' });
     expect(
-      parseImportReceipt(JSON.stringify({ importId: 'known-import' })),
+      parseImportState(JSON.stringify({ importId: 'known-import' })),
     ).toEqual({ importId: 'known-import' });
   });
+  it('restores an editable refusal without carrying a submission identity', () => {
+    const draft = {
+      runnerId: 'r',
+      sourceId: 's',
+      roomName: 'Edited',
+      error: 'Name is already taken.',
+    };
+    expect(parseImportState(JSON.stringify({ draft }))).toEqual({ draft });
+    expect(
+      parseImportState(JSON.stringify({ draft, input: record.input })),
+    ).toEqual(record);
+    expect(
+      parseImportState(JSON.stringify({ draft, importId: 'admitted' })),
+    ).toEqual({ importId: 'admitted' });
+    expect(
+      parseImportState(JSON.stringify({ draft: { ...draft, error: 9 } })),
+    ).toBeNull();
+  });
   it('rejects malformed persisted input without sending an unconstrained source path', () => {
-    expect(parseImportReceipt('{')).toBeNull();
+    expect(parseImportState('{')).toBeNull();
     for (const input of [
       undefined,
       { ...record.input, requestId: '' },
       { ...record.input, expectedSourceRevision: 3 },
       { ...record.input, sourceId: undefined, sourcePath: '/home/private' },
     ])
-      expect(parseImportReceipt(JSON.stringify({ input }))).toBeNull();
+      expect(parseImportState(JSON.stringify({ input }))).toBeNull();
   });
   it('keeps ambiguous requests through window remounts even when browser storage fails, isolated per person', () => {
     vi.stubGlobal('sessionStorage', {
@@ -55,10 +74,10 @@ describe('recovering source import receipts', () => {
       },
       removeItem: () => {},
     });
-    saveImportReceipt('owner', record);
+    saveImportState('owner', record);
     expect(readImportReceipt('owner')).toEqual(record);
     expect(readImportReceipt('other-member')).toBeNull();
-    saveImportReceipt('owner', null);
+    saveImportState('owner', null);
     expect(readImportReceipt('owner')).toBeNull();
   });
 });
@@ -80,7 +99,7 @@ describe.each(['original first', 'replay first'] as const)(
       'preserves the correct receipt for original %s and replay %s',
       async (original, replay, expected) => {
         const actor = 'ordering';
-        saveImportReceipt(actor, null);
+        saveImportState(actor, null);
         const input = { ...record.input! };
         const accepted: SourceImport = {
           id: 'admitted-import',
@@ -148,9 +167,17 @@ describe.each(['original first', 'replay first'] as const)(
             input,
             importId: accepted.id,
           });
-        else if (expected === 'clear')
+        else if (expected === 'clear') {
           expect(readImportReceipt(actor)).toBeNull();
-        else {
+          expect(readImportState(actor)).toEqual({
+            draft: {
+              runnerId: input.runnerId,
+              sourceId: input.sourceId,
+              roomName: input.roomName,
+              error: 'Room exists.',
+            },
+          });
+        } else {
           expect(readImportReceipt(actor)).toEqual({ input });
           const check = submit();
           replies[2]('refused');
@@ -181,7 +208,7 @@ it('a retired import cannot reject the source catalog or replace the newer selec
   );
   const pending = submitImport(actor, input, catalog);
   const selected = { importId: 'selected-import' };
-  saveImportReceipt(actor, selected);
+  saveImportState(actor, selected);
   await pending;
   expect(readImportReceipt(actor)).toBe(selected);
   expect(currentImportSources(catalog)).toBe(catalog);

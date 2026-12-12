@@ -15,9 +15,10 @@ import { useRunnerSources, useRunners } from '../runners/useRunners';
 import {
   currentImportSources,
   readImportReceipt,
-  saveImportReceipt,
+  saveImportState,
   submitImport,
-  useImportReceipt,
+  useImportState,
+  type ImportFields,
 } from './sourceImportState';
 
 export function RunnerImport({
@@ -28,10 +29,16 @@ export function RunnerImport({
   const { user } = useAccount();
   const team = useTeam();
   const { runners, loading, error: runnerError, refresh } = useRunners();
-  const receipt = useImportReceipt(user.id);
-  const [runnerId, setRunnerId] = useState(receipt?.input?.runnerId ?? '');
-  const [sourceId, setSourceId] = useState(receipt?.input?.sourceId ?? '');
-  const [roomName, setRoomName] = useState(receipt?.input?.roomName ?? '');
+  const state = useImportState(user.id);
+  const receipt = state && 'draft' in state ? null : state;
+  const draft = state && 'draft' in state ? state.draft : undefined;
+  const initial = draft ?? receipt?.input;
+  const [fields, setFields] = useState<ImportFields>(() => ({
+    runnerId: initial?.runnerId ?? '',
+    sourceId: initial?.sourceId ?? '',
+    roomName: initial?.roomName ?? '',
+  }));
+  const { runnerId, sourceId, roomName } = draft ?? fields;
   const [accepted, setValue] = useState<SourceImport | null>(null);
   const [operationError, setError] = useState('');
   const [submittingId, setSubmittingId] = useState('');
@@ -76,7 +83,7 @@ export function RunnerImport({
   const sourceError = sourcesRead.error;
   const error = importRead.accessDenied
     ? importRead.error
-    : operationError || importRead.error;
+    : draft?.error || operationError || importRead.error;
   const recentImports = (historyRead.data?.sourceImports ?? []).filter(
     (item) => item.id !== value?.id,
   );
@@ -103,6 +110,13 @@ export function RunnerImport({
       refresh();
     }
   }, [value, refresh]);
+
+  function editFields(change: Partial<ImportFields>) {
+    const next = { runnerId, sourceId, roomName, ...change };
+    setFields(next);
+    if (draft)
+      saveImportState(user.id, { draft: { ...next, error: draft.error } });
+  }
 
   async function start() {
     if (receipt?.importId) return;
@@ -195,8 +209,7 @@ export function RunnerImport({
                     onChange={(event) => {
                       const next = event.target.value;
                       if (next === runnerId) return;
-                      setRunnerId(next);
-                      setSourceId('');
+                      editFields({ runnerId: next, sourceId: '' });
                     }}
                   >
                     <option value="" disabled>
@@ -213,7 +226,9 @@ export function RunnerImport({
                       label="Registered directory"
                       value={sourceId}
                       disabled={!sources}
-                      onChange={(event) => setSourceId(event.target.value)}
+                      onChange={(event) =>
+                        editFields({ sourceId: event.target.value })
+                      }
                     >
                       <option value="" disabled>
                         Choose Source
@@ -269,7 +284,9 @@ export function RunnerImport({
                     required
                     maxLength={120}
                     value={roomName}
-                    onChange={(event) => setRoomName(event.target.value)}
+                    onChange={(event) =>
+                      editFields({ roomName: event.target.value })
+                    }
                   />
                 </label>
                 <p className="camp-import-consequence">
@@ -403,7 +420,7 @@ export function RunnerImport({
                 <div className="camp-import-another">
                   <Button
                     onClick={() => {
-                      saveImportReceipt(user.id, null);
+                      saveImportState(user.id, null);
                       setValue(null);
                       setError('');
                       setNavigation((current) => current + 1);
@@ -456,11 +473,13 @@ export function RunnerImport({
                         </div>
                         <Button
                           onClick={() => {
-                            saveImportReceipt(user.id, { importId: item.id });
+                            saveImportState(user.id, { importId: item.id });
                             setValue(item);
-                            setRunnerId(item.runnerId);
-                            setSourceId(item.sourceId);
-                            setRoomName(item.roomName);
+                            setFields({
+                              runnerId: item.runnerId,
+                              sourceId: item.sourceId,
+                              roomName: item.roomName,
+                            });
                             setError('');
                             setNavigation((current) => current + 1);
                           }}

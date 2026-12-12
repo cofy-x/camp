@@ -1328,6 +1328,97 @@ test('an admitted import can be cancelled while its receipt check is still pendi
   expect(cancels).toHaveLength(1);
 });
 
+for (const reopened of ['before', 'after'] as const) {
+  test(`a Room name refusal restores an editable draft when reopened ${reopened} the reply`, async ({
+    page,
+  }, info) => {
+    await mockRunners(page);
+    await signIn(page);
+    if (info.project.name === 'firefox')
+      await page.setViewportSize({ width: 1024, height: 480 });
+    const requests: Route[] = [];
+    await page.route('**/api/source-imports', (route) => {
+      if (route.request().method() === 'POST') requests.push(route);
+      else return route.fulfill({ json: { sourceImports: [] } });
+    });
+    await openApp(page, 'Library');
+    let panel = await openImport(page);
+    await panel.getByLabel('Source Runner').selectOption(runners[0].id);
+    await panel.getByLabel('Registered directory').selectOption('source-notes');
+    await panel.getByLabel('New Room name').fill('Existing Room');
+    await panel
+      .getByRole('button', { name: 'Import Snapshot', exact: true })
+      .click();
+    await expect.poll(() => requests.length).toBe(1);
+    await panel.getByRole('button', { name: 'Back to Files' }).click();
+    if (reopened === 'before') panel = await openImport(page);
+    const response = page.waitForResponse(
+      (r) => r.url().endsWith('/api/source-imports') && r.status() === 409,
+    );
+    const refusal = 'A Room already uses this name.';
+    await requests[0].fulfill({
+      status: 409,
+      json: { code: 'name_conflict', error: refusal },
+    });
+    await (await response).finished();
+    if (reopened === 'after') panel = await openImport(page);
+    await expect(panel.getByLabel('New Room name')).toHaveValue(
+      'Existing Room',
+    );
+    await expect(panel.getByLabel('Source Runner')).toHaveValue(runners[0].id);
+    await expect(panel.getByLabel('Registered directory')).toHaveValue(
+      'source-notes',
+    );
+    await expect(panel.getByRole('alert')).toHaveText(refusal);
+    await library(page).screenshot({
+      path: info.outputPath('editable-name-refusal.png'),
+    });
+    await panel.getByLabel('New Room name').fill('Corrected name');
+    await page.route('**/api/runners/*/sources', (route) =>
+      route.fulfill({
+        json: {
+          sources: [
+            {
+              id: 'source-notes',
+              alias: 'Team Notes',
+              revision: 'refreshed-after-refusal',
+              available: true,
+            },
+          ],
+        },
+      }),
+    );
+    await page.reload();
+    await openApp(page, 'Library');
+    panel = await openImport(page);
+    await expect(panel.getByLabel('New Room name')).toHaveValue(
+      'Corrected name',
+    );
+    await expect(panel.getByRole('alert')).toHaveText(refusal);
+    await panel
+      .getByRole('button', { name: 'Import Snapshot', exact: true })
+      .click();
+    await expect.poll(() => requests.length).toBe(2);
+    const original = requests[0].request().postDataJSON(),
+      corrected = requests[1].request().postDataJSON();
+    expect(corrected).toEqual({
+      ...original,
+      requestId: expect.any(String),
+      roomName: 'Corrected name',
+      expectedSourceRevision: 'refreshed-after-refusal',
+    });
+    expect(corrected.requestId).not.toBe(original.requestId);
+    await requests[1].fulfill({
+      status: 503,
+      json: { code: 'unavailable', error: 'Receipt not confirmed.' },
+    });
+    await expect(
+      panel.getByRole('button', { name: 'Check Import Receipt' }),
+    ).toBeEnabled();
+    await expect(panel.getByRole('alert')).not.toContainText(refusal);
+  });
+}
+
 test('overlapping name refusals reopen the draft when the original import replies last', async ({
   page,
 }) => {
@@ -1455,7 +1546,7 @@ for (const remount of [false, true]) {
   });
 }
 
-for (const outcome of ['accepted', 'rejected'] as const) {
+for (const outcome of ['accepted', 'rejected', 'name-refused'] as const) {
   test(`an import ${outcome} after an account switch updates only its submitter`, async ({
     page,
   }) => {
@@ -1525,7 +1616,10 @@ for (const outcome of ['accepted', 'rejected'] as const) {
         return route.fulfill({ json: { sourceImport: record } });
       return route.fulfill({
         status: 409,
-        json: { code: 'source_unavailable', error: 'Source was unavailable.' },
+        json:
+          outcome === 'name-refused'
+            ? { code: 'name_conflict', error: 'A Room already uses this name.' }
+            : { code: 'source_unavailable', error: 'Source was unavailable.' },
       });
     });
     await page.reload();
@@ -1564,19 +1658,26 @@ for (const outcome of ['accepted', 'rejected'] as const) {
     const receiptKey = `camp:source-import:${user.id}`;
     await expect
       .poll(() =>
-        page.evaluate(
-          (key) =>
-            JSON.parse(sessionStorage.getItem(key) || 'null')?.importId ??
-            sessionStorage.getItem(key),
-          receiptKey,
-        ),
+        page.evaluate((key) => {
+          const record = JSON.parse(sessionStorage.getItem(key) || 'null');
+          return record?.draft?.roomName ?? record?.importId ?? record;
+        }, receiptKey),
       )
-      .toBe(outcome === 'accepted' ? record.id : null);
+      .toBe(
+        outcome === 'accepted'
+          ? record.id
+          : outcome === 'name-refused'
+            ? record.roomName
+            : null,
+      );
     await panel.getByRole('button', { name: 'Back to Files' }).click();
     panel = await openImport(page);
     await expect(panel.getByLabel('New Room name')).toHaveValue('');
     await expect(
       panel.getByRole('button', { name: 'Cancel Import' }),
+    ).toHaveCount(0);
+    await expect(
+      panel.getByText('A Room already uses this name.', { exact: true }),
     ).toHaveCount(0);
     expect(privateReads).toEqual([]);
     panel = await switchTo(member);
@@ -1588,6 +1689,16 @@ for (const outcome of ['accepted', 'rejected'] as const) {
       await expect(
         panel.getByRole('button', { name: 'Cancel Import' }),
       ).toBeEnabled();
+    } else if (outcome === 'name-refused') {
+      await expect(panel.getByLabel('New Room name')).toHaveValue(
+        record.roomName,
+      );
+      await expect(panel.getByLabel('Registered directory')).toHaveValue(
+        record.sourceId,
+      );
+      await expect(panel.getByRole('alert')).toHaveText(
+        'A Room already uses this name.',
+      );
     } else await expect(panel.getByLabel('New Room name')).toHaveValue('');
     expect(submits).toBe(1);
   });

@@ -10,10 +10,36 @@ export type ImportReceipt =
   | { input: SourceImportInput; importId?: string }
   | { input?: undefined; importId: string };
 
-export function parseImportReceipt(value: string | null): ImportReceipt | null {
+export type ImportFields = Pick<
+  SourceImportInput,
+  'runnerId' | 'sourceId' | 'roomName'
+>;
+
+type ImportDraft = ImportFields & { error: string };
+type ImportState = ImportReceipt | { draft: ImportDraft };
+
+export function parseImportState(value: string | null): ImportState | null {
   if (!value) return null;
   try {
-    const record = JSON.parse(value) as Partial<ImportReceipt>;
+    const record = JSON.parse(value) as Partial<ImportReceipt> & {
+      draft?: Partial<ImportDraft>;
+    };
+    if (
+      record.draft &&
+      record.input === undefined &&
+      record.importId === undefined
+    ) {
+      const { runnerId, sourceId, roomName, error } = record.draft;
+      if (
+        typeof runnerId !== 'string' ||
+        typeof sourceId !== 'string' ||
+        typeof roomName !== 'string' ||
+        typeof error !== 'string' ||
+        !error
+      )
+        return null;
+      return { draft: { runnerId, sourceId, roomName, error } };
+    }
     const input = record.input;
     if (!input && typeof record.importId === 'string' && record.importId)
       return { importId: record.importId };
@@ -38,7 +64,7 @@ export function parseImportReceipt(value: string | null): ImportReceipt | null {
   }
 }
 
-const memory = new Map<string, ImportReceipt | null>();
+const memory = new Map<string, ImportState | null>();
 
 const listeners = new Set<() => void>();
 
@@ -47,15 +73,15 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-export function useImportReceipt(userId: string) {
-  return useSyncExternalStore(subscribe, () => readImportReceipt(userId));
+export function useImportState(userId: string) {
+  return useSyncExternalStore(subscribe, () => readImportState(userId));
 }
 
-export function readImportReceipt(userId: string) {
+export function readImportState(userId: string) {
   if (!memory.has(userId)) {
-    let saved: ImportReceipt | null = null;
+    let saved: ImportState | null = null;
     try {
-      saved = parseImportReceipt(
+      saved = parseImportState(
         sessionStorage.getItem(`camp:source-import:${userId}`),
       );
     } catch {
@@ -66,7 +92,12 @@ export function readImportReceipt(userId: string) {
   return memory.get(userId) ?? null;
 }
 
-export function saveImportReceipt(userId: string, value: ImportReceipt | null) {
+export function readImportReceipt(userId: string) {
+  const state = readImportState(userId);
+  return state && 'draft' in state ? null : state;
+}
+
+export function saveImportState(userId: string, value: ImportState | null) {
   memory.set(userId, value);
   try {
     if (value)
@@ -88,6 +119,7 @@ type ImportSubmissions = {
   pending: number;
   uncertain: boolean;
   sourceRefused: boolean;
+  nameRefusal?: string;
   catalogs: Set<RunnerSource[]>;
 };
 
@@ -128,12 +160,12 @@ export async function submitImport(
     group.catalogs.add(catalog);
   group.pending++;
   const attempt = { input };
-  saveImportReceipt(userId, attempt);
+  saveImportState(userId, attempt);
   try {
     const { sourceImport } = await runnersApi.importSource(input);
     const current = readImportReceipt(userId);
     if (current?.input !== input || current.importId) return;
-    saveImportReceipt(userId, { input, importId: sourceImport.id });
+    saveImportState(userId, { input, importId: sourceImport.id });
     return sourceImport;
   } catch (error) {
     const current = readImportReceipt(userId);
@@ -147,13 +179,22 @@ export async function submitImport(
       ].includes(code)
     )
       group.sourceRefused = true;
-    else if (code !== 'invalid_import' && code !== 'name_conflict')
-      group.uncertain = true;
+    else if (error instanceof APIError && code === 'name_conflict')
+      group.nameRefusal = error.message;
+    else if (code !== 'invalid_import') group.uncertain = true;
     if (group.pending === 1 && !group.uncertain) {
       if (group.sourceRefused)
         for (const observation of group.catalogs)
           rejectedCatalogs.add(observation);
-      saveImportReceipt(userId, null);
+      const { runnerId, sourceId, roomName } = input;
+      saveImportState(
+        userId,
+        group.nameRefusal
+          ? {
+              draft: { runnerId, sourceId, roomName, error: group.nameRefusal },
+            }
+          : null,
+      );
     }
     if (current === attempt) throw error;
   } finally {
