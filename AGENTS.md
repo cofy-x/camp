@@ -9,7 +9,7 @@ Use [CONTRIBUTING](CONTRIBUTING.md) for setup and checks. Use the [documentation
 - Preserve explicit execution authorization, frozen inputs, current permissions and exact file versions. Private drafts, collaboration drafts, shared publication, human approval and delivery have distinct owners and transitions.
 - Give each [lifecycle](docs/lifecycles.md) one owner. Preserve unsaved work and request IDs after failed/uncertain writes; verify asynchronous ordering, cancellation and recovery.
 - Update affected callers, tests and the owning contract together. Run applicable checks and report their scope, outcomes and skips.
-- For UI changes, follow the [product principles](docs/design.md#product-principles) and reuse the shared [controls](docs/design.md#settings-and-view-controls) and [typography](docs/design.md#typography). Keep required inputs, errors, recovery and decision-changing consequences visible.
+- For UI changes, follow the [product principles](docs/design.md#product-principles). Keep required inputs, errors, recovery and decision-changing consequences visible.
 - Verify affected UI interactions at normal, narrow and short window sizes. Use the [UI review checklist](docs/design.md#review-checklist) for accessibility and before/after evidence.
 - Follow the [performance contract](docs/performance.md) when adding UI reads, live events, histories or streamed writes. Reuse scoped reads and bounded projections; preserve responsive primary content, durable originals and current authority. Extend the owning invalidation rules and regression checks with the feature.
 - Use the [Work follow-through check](CONTRIBUTING.md#work-follow-through) for changes to GitHub intake, Activity navigation and execution recovery.
