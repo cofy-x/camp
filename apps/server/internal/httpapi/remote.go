@@ -10,50 +10,41 @@ import (
 )
 
 type runnerCapabilitiesView struct {
-	Installation           *runnerprotocol.Installation    `json:"installation,omitempty"`
-	TaskInputsVersion      int                             `json:"taskInputsVersion,omitempty"`
-	ReasoningEffortVersion int                             `json:"reasoningEffortVersion,omitempty"`
-	Platform               string                          `json:"platform,omitempty"`
-	Workspace              string                          `json:"workspace,omitempty"`
-	Sandbox                string                          `json:"sandbox,omitempty"`
-	Checkpoint             string                          `json:"checkpoint,omitempty"`
-	Readiness              *runnerprotocol.ReadinessReport `json:"readiness,omitempty"`
-	Storage                *runnerprotocol.StorageHealth   `json:"storage,omitempty"`
-	Executor               string                          `json:"executor"`
-	Ready                  bool                            `json:"ready"`
-	Reason                 string                          `json:"reason,omitempty"`
-	Slots                  int                             `json:"slots"`
-	DSHVersion             string                          `json:"dshVersion,omitempty"`
-	LayerFSVersion         string                          `json:"layerfsVersion,omitempty"`
+	Platform       string                          `json:"platform,omitempty"`
+	Workspace      string                          `json:"workspace,omitempty"`
+	Sandbox        string                          `json:"sandbox,omitempty"`
+	Checkpoint     string                          `json:"checkpoint,omitempty"`
+	Readiness      *runnerprotocol.ReadinessReport `json:"readiness,omitempty"`
+	Storage        *runnerprotocol.StorageHealth   `json:"storage,omitempty"`
+	Executor       string                          `json:"executor"`
+	Ready          bool                            `json:"ready"`
+	Reason         string                          `json:"reason,omitempty"`
+	Slots          int                             `json:"slots"`
+	DSHVersion     string                          `json:"dshVersion,omitempty"`
+	LayerFSVersion string                          `json:"layerfsVersion,omitempty"`
 }
 
 type browserRunner struct {
-	EarlierTaskRunID       string                 `json:"earlierTaskRunId,omitempty"`
-	EarlierTaskSucceededAt string                 `json:"earlierTaskSucceededAt,omitempty"`
-	FirstTaskRunID         string                 `json:"firstTaskRunId"`
-	FirstTaskSucceededAt   string                 `json:"firstTaskSucceededAt"`
-	ModelConfigured        bool                   `json:"modelConfigured"`
-	ModelCheckedAt         string                 `json:"modelCheckedAt"`
-	ModelUpgradeRequired   bool                   `json:"modelUpgradeRequired,omitempty"`
-	OwnerUserID            string                 `json:"ownerUserId"`
-	TeamShared             bool                   `json:"teamShared"`
-	ID                     string                 `json:"id"`
-	Name                   string                 `json:"name"`
-	Enabled                bool                   `json:"enabled"`
-	Revoked                bool                   `json:"revoked"`
-	Online                 bool                   `json:"online"`
-	LastSeenAt             string                 `json:"lastSeenAt"`
-	Runtime                string                 `json:"runtime"`
-	Slots                  int                    `json:"slots"`
-	Capabilities           runnerCapabilitiesView `json:"capabilities"`
+	FirstTaskRunID       string                 `json:"firstTaskRunId"`
+	FirstTaskSucceededAt string                 `json:"firstTaskSucceededAt"`
+	ModelConfigured      bool                   `json:"modelConfigured"`
+	ModelCheckedAt       string                 `json:"modelCheckedAt"`
+	OwnerUserID          string                 `json:"ownerUserId"`
+	TeamShared           bool                   `json:"teamShared"`
+	ID                   string                 `json:"id"`
+	Name                 string                 `json:"name"`
+	Enabled              bool                   `json:"enabled"`
+	Revoked              bool                   `json:"revoked"`
+	Online               bool                   `json:"online"`
+	LastSeenAt           string                 `json:"lastSeenAt"`
+	Runtime              string                 `json:"runtime"`
+	Slots                int                    `json:"slots"`
+	Capabilities         runnerCapabilitiesView `json:"capabilities"`
 }
 
 func runnerForBrowser(runner storage.Runner, online bool) browserRunner {
 	var capabilities runnerCapabilitiesView
 	_ = json.Unmarshal(runner.Capabilities, &capabilities)
-	if runnerprotocol.ValidateInstallation(capabilities.Installation) != nil {
-		capabilities.Installation = nil
-	}
 	return browserRunner{OwnerUserID: runner.OwnerUserID, TeamShared: runner.TeamShared, ID: runner.ID, Name: runner.Name, Enabled: runner.Enabled,
 		Revoked: runner.Revoked, Online: online, LastSeenAt: runner.LastSeenAt,
 		Runtime: runner.Runtime, Slots: runner.Slots, Capabilities: capabilities}
@@ -113,13 +104,10 @@ func (a *API) remoteRoutes(mux *http.ServeMux) {
 		out := make([]browserRunner, 0, len(runners))
 		for _, runner := range runners {
 			view := runnerForBrowser(runner.Runner, runner.Online)
-			view.EarlierTaskRunID = runner.EarlierTaskRunID
-			view.EarlierTaskSucceededAt = runner.EarlierTaskSucceededAt
 			view.FirstTaskRunID = runner.FirstTaskRunID
 			view.FirstTaskSucceededAt = runner.FirstTaskSucceededAt
 			view.ModelConfigured = runner.ModelConfigured
 			view.ModelCheckedAt = runner.ModelCheckedAt
-			view.ModelUpgradeRequired = runner.ModelUpgradeRequired
 			out = append(out, view)
 		}
 		a.respond(w, r, map[string]any{"runners": out}, err)

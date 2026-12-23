@@ -314,16 +314,14 @@ export function RunnersPanel({
                     <dd>
                       {selected.revoked || !selected.enabled
                         ? 'Unavailable'
-                        : selected.modelUpgradeRequired
-                          ? 'Update required'
-                          : selected.runtime === 'fixture' ||
-                              selected.capabilities.executor === 'fixture'
-                            ? 'Test executor'
-                            : selected.capabilities.ready
-                              ? selected.online
-                                ? 'Ready'
-                                : 'Last check passed'
-                              : 'Needs attention'}
+                        : selected.runtime === 'fixture' ||
+                            selected.capabilities.executor === 'fixture'
+                          ? 'Test executor'
+                          : selected.capabilities.ready
+                            ? selected.online
+                              ? 'Ready'
+                              : 'Last check passed'
+                            : 'Needs attention'}
                     </dd>
                     <dt>Model</dt>
                     <dd>

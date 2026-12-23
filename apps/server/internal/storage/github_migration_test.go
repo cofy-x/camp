@@ -22,7 +22,7 @@ func legacyGitHubTask(t *testing.T, s *Store, actor context.Context, room Room, 
 	user, _ := UserFromContext(actor)
 	eventID := newID()
 	task := seedLegacyTask(t, s, actor, room, writer)
-	in := CreateTaskInput{InputProtocol: 1, PagedResponse: true, RequestID: newID(), SourceEventID: eventID, Goal: task.Goal, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
+	in := CreateTaskInput{RequestID: newID(), SourceEventID: eventID, Goal: task.Goal, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
 	if err = s.transaction(actor, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		raw, _ := json.Marshal(observation)
@@ -48,7 +48,7 @@ func legacyGitHubTask(t *testing.T, s *Store, actor context.Context, room Room, 
 		if _, err = tx.ExecContext(actor, `INSERT INTO task_inputs(id,task_id,seq,content_bytes,value) VALUES(?,?,?,?,?)`, input.ID, task.ID, input.Seq, len(input.Content), string(value)); err != nil {
 			return err
 		}
-		task.SourceEventID, task.InputProtocol, task.InputRevision, task.InputBytes = eventID, 1, 1, int64(len(input.Content))
+		task.SourceEventID, task.InputRevision, task.InputBytes = eventID, 1, int64(len(input.Content))
 		if err = saveTask(actor, q, &task); err != nil {
 			return err
 		}
@@ -80,7 +80,7 @@ func TestGitHubActiveSourceMigrationPreservesIdentitiesOriginalsAndReceipts(t *t
 	event, input, task := legacyGitHubTask(t, s, actor, room, writer, source, payload)
 	beforeSource, _ := s.GitHubSourceCredential(ctx, source.ID)
 	beforeTask, _ := s.queries().GetTask(ctx, task.ID)
-	beforeInputs, _ := s.TaskInputs(ctx, task.ID, 0, task.InputRevision)
+	beforeInputs, _ := s.TaskBatchInputs(ctx, task.ID, 0, task.InputRevision)
 	var sourceReceipt string
 	if err := s.db.QueryRow("SELECT result FROM github_requests WHERE json_extract(result,'$.source.id')=?", source.ID).Scan(&sourceReceipt); err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestGitHubActiveSourceMigrationPreservesIdentitiesOriginalsAndReceipts(t *t
 	if afterTask != beforeTask {
 		t.Fatal("task snapshot changed")
 	}
-	afterInputs, _ := s.TaskInputs(ctx, task.ID, 0, task.InputRevision)
+	afterInputs, _ := s.TaskBatchInputs(ctx, task.ID, 0, task.InputRevision)
 	originalInputs, _ := json.Marshal(beforeInputs)
 	currentInputs, _ := json.Marshal(afterInputs)
 	if string(originalInputs) != string(currentInputs) {

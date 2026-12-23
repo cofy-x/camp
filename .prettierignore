@@ -19,4 +19,5 @@
 **/.sqlgen-stage-*
 **/*.tsbuildinfo
 **/*.log
-pnpm-lock.yaml
+**/pnpm-lock.yaml
+runtime/layerfs/installed.json

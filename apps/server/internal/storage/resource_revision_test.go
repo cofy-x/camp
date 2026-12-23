@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 )
 
 func TestResourceConfigurationSavesCompareTheEditingRevision(t *testing.T) {
@@ -44,7 +46,7 @@ func TestResourceConfigurationSavesCompareTheEditingRevision(t *testing.T) {
 			}
 			winner = r.resource
 		} else {
-			var conflict *Error
+			var conflict *rejection.Error
 			if !errors.As(r.err, &conflict) || conflict.Code != "resource_conflict" {
 				t.Fatal(r.err)
 			}

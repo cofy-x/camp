@@ -53,7 +53,7 @@ func TestAutomationRelatedTaskProjectionKeepsTerminalFrontierWithoutRoomHistoryQ
 	related := startTask(t, s, actor, room, writer)
 	unrelated := startTask(t, s, actor, room, writer)
 	for index := range 8 {
-		_, err := s.CreateTask(actor, room.ID, CreateTaskInput{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Goal: fmt.Sprintf("Unrelated goal %d", index), ThreadRootID: unrelated.ThreadRootID, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
+		_, err := s.CreateTask(actor, room.ID, CreateTaskInput{RequestID: newID(), Goal: fmt.Sprintf("Unrelated goal %d", index), ThreadRootID: unrelated.ThreadRootID, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -42,9 +42,6 @@ func TestGitHubVerificationUsesSavedRuleAndDeliveryWithoutAdmission(t *testing.T
 	if sample := check().Sample; sample == nil || sample.Outcome != "eligible" || sample.Kind != "issues.opened" || sample.ActorID != "7" {
 		t.Fatal(sample)
 	}
-	if _, err := s.db.Exec("UPDATE runners SET capabilities=json_set(capabilities,'$.workItemCompletionVersion',1,'$.taskInputsVersion',1)"); err != nil {
-		t.Fatal(err)
-	}
 	repo, err := s.SaveGitHubRepository(admin,
 		orchestration.GitHubRepositoryInput{RequestID: newID(), Repository: "acme/output", Enabled: true},
 		orchestration.GitHubRepository{Repository: "acme/output", RepositoryID: 12, ActorID: 7, CIWorkflowID: 23, CIWorkflow: "ci.yml", Enabled: true},
@@ -58,7 +55,7 @@ func TestGitHubVerificationUsesSavedRuleAndDeliveryWithoutAdmission(t *testing.T
 		ProjectSettings: orchestration.ProjectSettings{
 			RoomID: room.ID, Enabled: true, RuleID: policy.ID, RuleRevision: policy.Revision,
 			ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID,
-			Budget: defaultWorkBudget(orchestration.WorkBudget{}), CompletionMode: "automatic",
+			Budget: orchestration.WorkBudget{}.WithDefaults(), CompletionMode: "automatic",
 			GitHubDelivery: &orchestration.GitHubDeliverySpec{
 				ConnectionID: repo.ID, ConnectionRevision: repo.Revision, BaseBranch: "main", Mode: "merge",
 			},

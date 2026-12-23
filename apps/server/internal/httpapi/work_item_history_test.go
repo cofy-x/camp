@@ -11,7 +11,7 @@ import (
 
 func TestWorkItemHistoryHTTPBoundsAndMemberVisibility(t *testing.T) {
 	f := newTeamFixture(t)
-	item, err := f.store.CreateWorkItem(storage.WithUser(context.Background(), f.admin), f.room.ID, orchestration.WorkItemInput{RequestID: "history", Goal: "Follow the request", CompletionCriteria: "A confirmed response"})
+	item, err := f.store.CreateWorkItem(storage.WithUser(context.Background(), f.admin), f.room.ID, orchestration.WorkItemInput{RequestID: "history", Goal: "Follow the request", CompletionCriteria: "A confirmed response"}, orchestration.ExecutionBudget{})
 	if err != nil {
 		t.Fatal(err)
 	}

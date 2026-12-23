@@ -3,11 +3,9 @@
 .env.*
 .data
 **/node_modules
+runtime/layerfs/installed.json
+**/.camp-layerfs
 **/dist
-!dist
-dist/*
-!dist/camp-server-linux-amd64
-!dist/camp-server-linux-amd64/**
 **/coverage
 **/test-results
 **/playwright-report

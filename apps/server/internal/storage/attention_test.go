@@ -210,15 +210,14 @@ func TestAttentionTaskQuestionsDeduplicateOntoWorkAndLeaveOnAnswer(t *testing.T)
 	if page := attentionFor(t, s, owner); page.Total != 0 {
 		t.Fatal("queued work was treated as a human interruption", page)
 	}
-	finishTaskTestRound(t, s, legacy, strings.Repeat("b", 40), CoordinationIntent{CallID: "legacy-question", Kind: "ask_person", Question: "Choose the document title."})
+	finishTaskTestRound(t, s, legacy, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "legacy-question", Kind: "ask_person", Question: "Choose the document title."})
 	w := createIntentWork(t, s, owner, room, writer, true)
-	linked, err := s.GetTaskState(owner, w.ActiveTaskID)
+	linked, err := s.GetTask(owner, w.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enableTaskInputs(t, s, linked.Participants[0].RunnerID)
-	finishTaskTestRound(t, s, linked, strings.Repeat("c", 40), CoordinationIntent{CallID: "work-question", Kind: "ask_person", Question: "Which audience should the matter address?"})
-	linked, _ = s.GetTaskState(owner, linked.ID)
+	finishTaskTestRound(t, s, linked, strings.Repeat("c", 40), orchestration.CoordinationIntent{CallID: "work-question", Kind: "ask_person", Question: "Which audience should the matter address?"})
+	linked, _ = s.GetTask(owner, linked.ID)
 	page := attentionFor(t, s, owner)
 	if page.Total != 2 || page.Counts.Judgment != 2 {
 		t.Fatal(page)
@@ -241,8 +240,8 @@ func TestAttentionTaskQuestionsDeduplicateOntoWorkAndLeaveOnAnswer(t *testing.T)
 	if page = attentionFor(t, s, owner); page.Total != 1 || page.Items[0].ID != "task:"+legacy.ID {
 		t.Fatal("answered linked question remained pending", page)
 	}
-	legacy, _ = s.GetTaskState(owner, legacy.ID)
-	if _, err = s.OperateTask(owner, legacy.ID, "cancel", TaskOperation{RequestID: newID(), Revision: legacy.Revision}); err != nil {
+	legacy, _ = s.GetTask(owner, legacy.ID)
+	if _, err = s.OperateTask(owner, legacy.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: legacy.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if page = attentionFor(t, s, owner); page.Total != 0 {
@@ -318,9 +317,9 @@ func TestAttentionDeliveryUsesRecoveryOwnerAndConfirmedReceiptResolvesWithdrawal
 func TestAttentionTaskRecoveryLeavesHistoricalRunFailureInActivity(t *testing.T) {
 	s, owner, _, room, writer, _ := taskFixture(t)
 	task := startTask(t, s, owner, room, writer)
-	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: "ask", Kind: "ask_person", Question: "An earlier question"})
-	task, _ = s.GetTaskState(owner, task.ID)
-	task, err := s.OperateTask(owner, task.ID, "answers", TaskOperation{RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "The earlier answer"})
+	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "ask", Kind: "ask_person", Question: "An earlier question"})
+	task, _ = s.GetTask(owner, task.ID)
+	task, err := s.OperateTask(owner, task.ID, "answers", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "The earlier answer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,8 +338,8 @@ func TestAttentionTaskRecoveryLeavesHistoricalRunFailureInActivity(t *testing.T)
 	if page.Total != 3 || page.Counts != (AttentionCounts{Exception: 1, Judgment: 1, Review: 1}) || page.Items[0].ID != "task:"+task.ID || page.Items[0].Summary == "An earlier question" || page.Items[1].Kind != "judgment" || page.Items[2].Kind != "review" {
 		t.Fatal(page)
 	}
-	task, _ = s.GetTaskState(owner, task.ID)
-	if _, err = s.OperateTask(owner, task.ID, "continue", TaskOperation{RequestID: newID(), Revision: task.Revision, Content: "Continue the original goal.", AddTurns: 1, AddModelRequests: 2}); err != nil {
+	task, _ = s.GetTask(owner, task.ID)
+	if _, err = s.OperateTask(owner, task.ID, "continue", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision, Content: "Continue the original goal.", AddTurns: 1, AddModelRequests: 2}); err != nil {
 		t.Fatal(err)
 	}
 	page = attentionFor(t, s, owner)
@@ -386,9 +385,8 @@ func TestAttentionAnsweredOrCancelledQuestionRetiresKnownUnsentComments(t *testi
 		t.Run(action, func(t *testing.T) {
 			s, task, _ := automationDeliveryFixture(t)
 			requester := WithUser(ctx, User{ID: task.RequestedByUserID})
-			enableTaskInputs(t, s, task.Participants[0].RunnerID)
-			finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: "ask", Kind: "ask_person", Question: "Choose the title."})
-			task, _ = s.GetTaskState(requester, task.ID)
+			finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "ask", Kind: "ask_person", Question: "Choose the title."})
+			task, _ = s.GetTask(requester, task.ID)
 			deliveries, err := s.TaskAutomationDeliveries(requester, task.ID)
 			if err != nil {
 				t.Fatal(err)
@@ -410,7 +408,7 @@ func TestAttentionAnsweredOrCancelledQuestionRetiresKnownUnsentComments(t *testi
 			if unknownID == "" {
 				t.Fatal("missing queued question delivery fixture")
 			}
-			if _, err = s.OperateTask(requester, task.ID, action, TaskOperation{RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "Use the reviewed title."}); err != nil {
+			if _, err = s.OperateTask(requester, task.ID, action, orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "Use the reviewed title."}); err != nil {
 				t.Fatal(err)
 			}
 			page := attentionFor(t, s, requester)

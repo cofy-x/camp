@@ -7,6 +7,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -15,21 +17,17 @@ func reserveTaskAttempt(ctx context.Context, q *sqlgen.Queries, r Run, id string
 	if e != nil {
 		return 0, e
 	}
-	if t.Status != "queued" || t.ActiveRunID != r.ID || t.ActiveAttemptID != "" {
-		return 0, problem("stale_attempt", "The collaboration is not waiting for this round.")
-	}
-	if t.TurnsUsed >= t.MaxTurns || t.ModelRequestsUsed >= t.MaxModelRequests {
-		return 0, problem("task_budget_exhausted", "The collaboration requires additional authorization.")
+	next, err := t.ReserveAttempt(r.ID, id)
+	if err != nil {
+		return 0, err
 	}
 	if e = authorizeTask(ctx, q, t); e != nil {
 		return 0, e
 	}
-	t.TurnsUsed++
-	t.DraftFence++
-	t.ActiveAttemptID = id
-	t.Status = "running"
+	t.TaskState = next
 	return t.DraftFence, saveTask(ctx, q, &t)
 }
+
 func authorizeTask(ctx context.Context, q *sqlgen.Queries, t CollaborationTask) error {
 	if e := authorizeWorkTask(ctx, q, t); e != nil {
 		return e
@@ -46,6 +44,7 @@ func authorizeTaskEffects(ctx context.Context, q *sqlgen.Queries, t Collaboratio
 	}
 	return nil
 }
+
 func validateTaskAttempt(ctx context.Context, q *sqlgen.Queries, r Run, a Attempt, allowCancelled bool) error {
 	var t CollaborationTask
 	var e error
@@ -61,37 +60,18 @@ func validateTaskAttempt(ctx context.Context, q *sqlgen.Queries, r Run, a Attemp
 	if e != nil {
 		return missing(e, "The collaboration")
 	}
-	if t.ActiveRunID != r.ID || t.ActiveAttemptID != a.ID || t.DraftFence != a.WriterFence {
-		return problem("stale_attempt", "The collaboration execution fence is no longer current.")
-	}
-	if t.CheckpointCommit != r.InputCommit || r.BaselineCommit != r.InputCommit {
-		return problem("stale_attempt", "The collaboration draft changed before this result.")
-	}
-	// Unsent commands and acceptance must still match the Runner capability.
-	// An executing/uploading result can finish cleanup and persistence after a
-	// downgrade; it cannot obtain another model/history read authorization.
-	if (r.TaskInputProtocol != 0 || t.WorkItemCompletionAuthorized) && (!allowCancelled || a.Phase == "dispatching") {
-		runner, err := q.GetRunner(ctx, r.RunnerID)
-		if err != nil {
-			return err
-		}
-		if err = taskInputRunnerCompatible(runner.Capabilities, r.TaskInputProtocol); err != nil {
-			return err
-		}
-		if err = workCompletionRunnerCompatible(runner.Capabilities, t.WorkItemCompletionAuthorized); err != nil {
-			return err
-		}
+	attempt := orchestration.TaskAttempt{RunID: r.ID, AttemptID: a.ID, WriterFence: a.WriterFence, InputCommit: r.InputCommit, BaselineCommit: r.BaselineCommit}
+	if err := t.ValidateAttempt(attempt, allowCancelled); err != nil {
+		return err
 	}
 	if !allowCancelled {
-		if t.Status != "running" {
-			return problem("run_cancelled", "This collaboration no longer authorizes execution.")
-		}
 		if e = authorizeTask(ctx, q, t); e != nil {
 			return problem("run_cancelled", e.Error())
 		}
 	}
 	return nil
 }
+
 func chargeTaskModel(ctx context.Context, q *sqlgen.Queries, runID string) error {
 	r, e := getRun(ctx, q, runID)
 	if e != nil || r.TaskID == "" {
@@ -101,15 +81,17 @@ func chargeTaskModel(ctx context.Context, q *sqlgen.Queries, runID string) error
 	if e != nil {
 		return e
 	}
-	if t.ModelRequestsUsed >= t.MaxModelRequests {
-		return problem("task_budget_exhausted", "The collaboration model request allowance is exhausted.")
+	next, err := t.ChargeModelRequest()
+	if err != nil {
+		return err
 	}
 	if e = chargeWorkTaskModel(ctx, q, t); e != nil {
 		return e
 	}
-	t.ModelRequestsUsed++
+	t.TaskState = next
 	return saveTask(ctx, q, &t)
 }
+
 func finishTaskRound(ctx context.Context, q *sqlgen.Queries, r Run) error {
 	if r.TaskID == "" {
 		return nil
@@ -118,104 +100,46 @@ func finishTaskRound(ctx context.Context, q *sqlgen.Queries, r Run) error {
 	if e != nil {
 		return e
 	}
-	if t.ActiveRunID != r.ID {
-		return problem("stale_attempt", "This collaboration has a different active round.")
+	result := orchestration.TaskRoundResult{
+		RunID: r.ID, AgentID: r.AgentID, Status: r.Status, Error: r.Error,
+		InputAfter: r.TaskInputAfter, InputThrough: r.TaskInputRevision,
+		ResultCommit: r.ResultCommit, Writer: r.AgentSnapshot.Access == "write", Intent: r.Intent,
 	}
-	t.ActiveRunID = ""
-	t.ActiveAttemptID = ""
-	t.ProcessedInputRevision = max(t.ProcessedInputRevision, r.TaskInputRevision)
-	if t.Status == "cancelling" {
-		if r.Status == "interrupted" {
-			t.Error = r.Error
-			return finishTask(ctx, q, &t, "interrupted")
-		}
-		t.Error = ""
-		return finishTask(ctx, q, &t, "cancelled")
+	step, err := t.Settle(result, taskAgentIDs(t), newID())
+	if err != nil {
+		return err
 	}
-	if r.Status != "succeeded" {
-		t.Status = "needs_attention"
-		t.Error = r.Error
-		if t.Error == "" {
-			t.Error = "The last execution did not complete. Review its details before explicitly continuing."
-		}
-	} else {
-		if e = validateIntent(t, r, r.Intent); e != nil {
-			return e
-		}
-		if r.TaskInputProtocol == 1 && (r.TaskInputAfter != t.CoveredInputRevision || r.TaskInputRevision < r.TaskInputAfter || r.TaskInputRevision > t.InputRevision) {
-			return problem("stale_attempt", "The successful input batch is not the next contiguous range.")
-		}
-		t.CoveredInputRevision = max(t.CoveredInputRevision, r.TaskInputRevision)
-		if r.ResultCommit != "" {
-			t.CheckpointCommit = r.ResultCommit
-		}
-		t.CheckpointRevision++
-		switch r.Intent.Kind {
-		case "handoff":
-			e = enqueueTaskRound(ctx, q, &t, r.Intent.TargetAgentID, r.Intent.Instruction)
-		case "ask_person":
-			t.Status = "waiting_for_person"
-			t.Question = &TaskQuestion{ID: newID(), Text: r.Intent.Question, Options: r.Intent.Options}
-			if t.Question.Options == nil {
-				t.Question.Options = []string{}
-			}
-		case "finish":
-			t.Summary = r.Intent.Summary
-			if t.InputRevision > r.TaskInputRevision {
-				e = enqueueTaskRound(ctx, q, &t, r.AgentID, "New task inputs arrived during execution. Process all pending inputs before finishing.")
-			} else {
-				t.Status = "publishing"
-				t.PublicationRunID = r.ID
-				t.WorkItemCompletion = r.Intent.WorkItemCompletion
-			}
-		}
-		if e != nil {
-			var known *Error
-			if !errors.As(e, &known) {
-				return e
-			}
-			t.Status = "needs_attention"
-			t.Error = e.Error()
-			t.ActiveRunID = ""
-		}
-	}
-	if e = saveTask(ctx, q, &t); e != nil {
-		return e
-	}
-	switch t.Status {
-	case "needs_attention":
-		return publishTaskNotice(ctx, q, t, "task_attention", t.Error)
-	case "waiting_for_person":
-		return publishTaskNotice(ctx, q, t, "task_question", t.Question.Text)
-	}
-	return nil
+	return commitTaskTransition(ctx, q, &t, step)
 }
 
-// finishTask commits the terminal result and its effects in the caller's
-// transaction. A final notice can create external deliveries, so it must be
-// published before the parent Work decides whether its completion can settle.
-func finishTask(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, status string) error {
-	var notice, message string
-	switch status {
-	case "completed":
-		t.PublishedCommit, t.Error = t.CheckpointCommit, ""
-		notice, message = "task_finished", "Collaboration completed. "+t.Summary
-	case "interrupted":
-		notice, message = "task_attention", t.Error
-	case "cancelled":
-	default:
-		return errors.New("invalid terminal collaboration status: " + status)
+// A rejected successor leaves its accepted checkpoint available for recovery.
+// Storage failures roll back the whole settlement, including the input frontier.
+// Final notices may create authorized deliveries, so persist them before asking
+// the parent Work whether its completion can settle.
+func commitTaskTransition(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, step orchestration.TaskTransition) error {
+	t.TaskState = step.State
+	if next := step.Round; next != nil {
+		err := enqueueTaskRound(ctx, q, t, next.AgentID, next.Instruction)
+		if err != nil {
+			var known *rejection.Error
+			if !errors.As(err, &known) {
+				return err
+			}
+			t.TaskState = t.Pause(err.Error()).State
+		}
 	}
-	t.Status = status
 	if err := saveTask(ctx, q, t); err != nil {
 		return err
 	}
-	if notice != "" {
-		if err := publishTaskNotice(ctx, q, *t, notice, message); err != nil {
+	if notice := t.Notice(); notice != nil {
+		if err := publishTaskNotice(ctx, q, *t, notice.Kind, notice.Text); err != nil {
 			return err
 		}
 	}
-	return recordWorkTaskResult(ctx, q, *t)
+	if t.Finished() {
+		return recordWorkTaskResult(ctx, q, *t)
+	}
+	return nil
 }
 
 // The caller has authorized cancellation for this Task or its owning Work.
@@ -226,14 +150,8 @@ func requestTaskCancellation(ctx context.Context, q *sqlgen.Queries, t *Collabor
 	if err := q.RetireCancelledAutomationEvents(ctx, t.ID); err != nil {
 		return err
 	}
-	t.Error = taskReason
-	if t.ActiveRunID == "" {
-		return finishTask(ctx, q, t, "cancelled")
-	}
-	// Queued Runs can finish synchronously. Persist the intent before asking
-	// the Run to stop, then return whichever state its cleanup reached.
-	t.Status = "cancelling"
-	if err := saveTask(ctx, q, t); err != nil {
+	// Persist intent before a queued Run can finish synchronously.
+	if err := commitTaskTransition(ctx, q, t, t.Cancel(taskReason)); err != nil || t.ActiveRunID == "" {
 		return err
 	}
 	run, err := getRun(ctx, q, t.ActiveRunID)
@@ -247,8 +165,33 @@ func requestTaskCancellation(ctx context.Context, q *sqlgen.Queries, t *Collabor
 	return err
 }
 
-func taskNeedsAuthorityRecovery(t CollaborationTask) bool {
-	return t.ActiveRunID != "" || t.Status != "needs_attention" || t.Error == ""
+func reconcileTaskPlan(ctx context.Context, q *sqlgen.Queries, t CollaborationTask) (orchestration.TaskReconciliation, string, error) {
+	if t.StoppingOrFinished() {
+		return orchestration.TaskStable, "", nil
+	}
+	if err := authorizeTask(ctx, q, t); err != nil {
+		var denied *rejection.Error
+		if !errors.As(err, &denied) {
+			return orchestration.TaskStable, "", err
+		}
+		return t.Reconcile(false), err.Error(), nil
+	}
+	return t.Reconcile(true), "", nil
+}
+
+func applyTaskRevocation(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, action orchestration.TaskReconciliation, reason string) error {
+	switch action {
+	case orchestration.TaskRevokeRun:
+		r, err := getRun(ctx, q, t.ActiveRunID)
+		if err != nil {
+			return err
+		}
+		_, err = cancelRemoteRun(ctx, q, r, reason)
+		return err
+	case orchestration.TaskPause:
+		return commitTaskTransition(ctx, q, t, t.Pause(reason))
+	}
+	return nil
 }
 
 // ReconcileTask is safe after a server restart. Publication requires only a
@@ -260,119 +203,98 @@ func (s *Store) ReconcileTask(ctx context.Context, id string) error {
 	err := s.readTransaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		t, err := getTask(ctx, q, id)
-		if err != nil || t.stoppingOrFinished() {
+		if err != nil {
 			return err
 		}
-		if authorizeTask(ctx, q, t) != nil {
-			needsWrite = taskNeedsAuthorityRecovery(t)
-		} else {
-			needsWrite = t.Status == "publishing"
-		}
-		return nil
+		action, _, err := reconcileTaskPlan(ctx, q, t)
+		needsWrite = action != orchestration.TaskStable
+		return err
 	})
 	if err != nil || !needsWrite {
 		return err
 	}
-	return s.transaction(ctx, func(tx *sql.Tx) (txErr error) {
+	return s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		t, e := getTask(ctx, q, id)
 		if e != nil {
 			return e
 		}
-		if t.stoppingOrFinished() {
-			return nil
+		action, reason, err := reconcileTaskPlan(ctx, q, t)
+		if err != nil {
+			return err
 		}
-		authority := authorizeTask(ctx, q, t)
-		if authority != nil {
-			// Revocation is sticky: a later regrant never silently resumes this task.
-			if t.ActiveRunID != "" {
-				r, e := getRun(ctx, q, t.ActiveRunID)
-				if e != nil {
-					return e
-				}
-				_, e = cancelRemoteRun(ctx, q, r, authority.Error())
-				return e
-			}
-			if taskNeedsAuthorityRecovery(t) {
-				t.Status = "needs_attention"
-				t.Error = authority.Error()
-				if e = saveTask(ctx, q, &t); e != nil {
-					return e
-				}
-				return publishTaskNotice(ctx, q, t, "task_attention", t.Error)
-			}
-			return nil
-		}
-		if t.Status != "publishing" {
-			return nil
-		}
-		if t.InputRevision > t.CoveredInputRevision {
-			if e = enqueueTaskRound(ctx, q, &t, t.CurrentAgentID, "Process the task inputs received before publication."); e != nil {
+		switch action {
+		case orchestration.TaskProcessInputs:
+			next := t.PendingPublicationRound()
+			if e = enqueueTaskRound(ctx, q, &t, next.AgentID, next.Instruction); e != nil {
 				return e
 			}
 			return saveTask(ctx, q, &t)
+		case orchestration.TaskPublish:
+			return publishTaskCheckpoint(ctx, q, &t)
+		default:
+			return applyTaskRevocation(ctx, q, &t, action, reason)
 		}
-		r, e := getRun(ctx, q, t.PublicationRunID)
+	})
+}
+
+func publishTaskCheckpoint(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask) (txErr error) {
+	r, e := getRun(ctx, q, t.PublicationRunID)
+	if e != nil {
+		return e
+	}
+	publication, err := t.PlanPublication(r.ID, r.Status, r.Intent)
+	if err != nil {
+		return err
+	}
+	if publication != nil {
+		lease, e := acquireResourceLease(ctx, q, t.ResourceID, "task:"+t.ID, time.Now().Add(time.Minute))
+		if e != nil {
+			var p *rejection.Error
+			if errors.As(e, &p) && p.Code == "resource_busy" {
+				return nil
+			}
+			return e
+		}
+		defer func() {
+			_, releaseErr := q.ReleaseResourceLease(ctx, sqlgen.ReleaseResourceLeaseParams{ResourceID: t.ResourceID, Owner: lease.Owner, Fence: lease.Fence})
+			txErr = errors.Join(txErr, releaseErr)
+		}()
+		resource, e := q.GetResource(ctx, t.ResourceID)
 		if e != nil {
 			return e
 		}
-		if r.Status != "succeeded" || r.Intent == nil || r.Intent.Kind != "finish" {
-			return problem("invalid_task", "The final checkpoint has no successful finish intent.")
+		if resource.CurrentCommit != publication.BaseCommit {
+			return commitTaskTransition(ctx, q, t, t.PublicationConflict())
 		}
-		if t.CheckpointCommit != t.BaseSharedCommit {
-			lease, e := acquireResourceLease(ctx, q, t.ResourceID, "task:"+t.ID, time.Now().Add(time.Minute))
-			if e != nil {
-				var p *Error
-				if errors.As(e, &p) && p.Code == "resource_busy" {
-					return nil
-				}
-				return e
-			}
-			defer func() {
-				_, releaseErr := q.ReleaseResourceLease(ctx, sqlgen.ReleaseResourceLeaseParams{ResourceID: t.ResourceID, Owner: lease.Owner, Fence: lease.Fence})
-				txErr = errors.Join(txErr, releaseErr)
-			}()
-			resource, e := q.GetResource(ctx, t.ResourceID)
-			if e != nil {
-				return e
-			}
-			if resource.CurrentCommit != t.BaseSharedCommit {
-				t.Status = "needs_attention"
-				t.Error = "Room files changed while this collaboration was working. The task draft is saved. Continue from latest files to reconcile the changes."
-				if e = saveTask(ctx, q, &t); e != nil {
-					return e
-				}
-				return publishTaskNotice(ctx, q, t, "task_attention", t.Error)
-			}
-			n, e := q.PublishResource(ctx, sqlgen.PublishResourceParams{ID: t.ResourceID, CurrentCommit: t.CheckpointCommit, CurrentCommit_2: t.BaseSharedCommit, UpdatedAt: now()})
-			if e != nil {
-				return e
-			}
-			if n != 1 {
-				return problem("revision_conflict", "Room files changed before publication.")
-			}
-			checks := "not_configured"
-			if len(r.Checks) > 2 {
-				checks = "passed"
-			}
-			publicationID := newID()
-			if e = q.CreateResourcePublication(ctx, sqlgen.CreateResourcePublicationParams{ID: publicationID, ResourceID: t.ResourceID, PreviousCommit: t.BaseSharedCommit, CommitID: t.CheckpointCommit, AuthorUserID: nullableParent(t.RequestedByUserID), RunID: nullableParent(r.ID), Kind: "agent", ChecksStatus: checks, CreatedAt: now()}); e != nil {
-				return e
-			}
-			if e = q.SetPublicationTask(ctx, sqlgen.SetPublicationTaskParams{ID: publicationID, TaskID: t.ID}); e != nil {
-				return e
-			}
-			if e = event(ctx, q, "resource.updated", "", t.ResourceID); e != nil {
-				return e
-			}
-			r.Published = true
-			r.UpdatedAt = now()
-			if e = saveRun(ctx, q, r); e != nil {
-				return e
-			}
+		n, e := q.PublishResource(ctx, sqlgen.PublishResourceParams{ID: t.ResourceID, CurrentCommit: publication.Commit, CurrentCommit_2: publication.BaseCommit, UpdatedAt: now()})
+		if e != nil {
+			return e
 		}
-		return finishTask(ctx, q, &t, "completed")
-	})
+		if n != 1 {
+			return problem("revision_conflict", "Room files changed before publication.")
+		}
+		checks := "not_configured"
+		if len(r.Checks) > 2 {
+			checks = "passed"
+		}
+		publicationID := newID()
+		if e = q.CreateResourcePublication(ctx, sqlgen.CreateResourcePublicationParams{ID: publicationID, ResourceID: t.ResourceID, PreviousCommit: publication.BaseCommit, CommitID: publication.Commit, AuthorUserID: nullableParent(t.RequestedByUserID), RunID: nullableParent(r.ID), Kind: "agent", ChecksStatus: checks, CreatedAt: now()}); e != nil {
+			return e
+		}
+		if e = q.SetPublicationTask(ctx, sqlgen.SetPublicationTaskParams{ID: publicationID, TaskID: t.ID}); e != nil {
+			return e
+		}
+		if e = event(ctx, q, "resource.updated", "", t.ResourceID); e != nil {
+			return e
+		}
+		r.Published = true
+		r.UpdatedAt = now()
+		if e = saveRun(ctx, q, r); e != nil {
+			return e
+		}
+	}
+	return commitTaskTransition(ctx, q, t, t.Complete())
 }
 
 // Revoke waiting collaborations in the same transaction as the authority change.
@@ -394,29 +316,11 @@ func revokeTasks(ctx context.Context, q *sqlgen.Queries, reason string, matches 
 				break
 			}
 		}
-		if !affected || t.Status == "cancelling" {
+		if !affected {
 			continue
 		}
-		if t.ActiveRunID != "" {
-			r, e := getRun(ctx, q, t.ActiveRunID)
-			if e != nil {
-				return e
-			}
-			if _, e = cancelRemoteRun(ctx, q, r, reason); e != nil {
-				return e
-			}
-			continue
-		}
-		if t.Status == "needs_attention" && t.Error == reason {
-			continue
-		}
-		t.Status = "needs_attention"
-		t.Error = reason
-		if e = saveTask(ctx, q, &t); e != nil {
-			return e
-		}
-		if e = publishTaskNotice(ctx, q, t, "task_attention", reason); e != nil {
-			return e
+		if err := applyTaskRevocation(ctx, q, &t, t.Revoke(reason), reason); err != nil {
+			return err
 		}
 	}
 	return nil

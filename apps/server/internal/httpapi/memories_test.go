@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -75,7 +76,7 @@ type memoryFileService struct {
 func (s *memoryFileService) ResourceFile(_ context.Context, _, path, _ string) ([]byte, error) {
 	s.calls++
 	if path != "report.md" {
-		return nil, &storage.Error{Code: "not_found", Message: "File not found"}
+		return nil, rejection.New("not_found", "File not found")
 	}
 	return []byte("Original report"), nil
 }

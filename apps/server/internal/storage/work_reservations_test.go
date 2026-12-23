@@ -12,15 +12,14 @@ import (
 
 func TestFinalWorkTaskReleasesOnlyUnspentReservationAndKeepsItsOriginalGrant(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
-	w, err := s.CreateWorkItemWithBudget(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Save a checked document", Start: true, ParticipantAgentIDs: []string{writer.ID}}, roomBudget)
+	w, err := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Save a checked document", Start: true, ParticipantAgentIDs: []string{writer.ID}}, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, _ := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, _ := s.GetTask(ctx, w.ActiveTaskID)
 	if task.MaxTurns != 12 || task.MaxModelRequests != 96 || w.Usage.ReservedModelRequests != 96 {
 		t.Fatal("the proposed finite grant was not frozen", task.MaxTurns, task.MaxModelRequests, w.Usage)
 	}
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
 	run, attempt := prepareTestAttempt(t, s, run)
 	for range 3 {
@@ -33,7 +32,7 @@ func TestFinalWorkTaskReleasesOnlyUnspentReservationAndKeepsItsOriginalGrant(t *
 	}
 	run, _ = s.GetRun(ctx, run.ID)
 	run.Status, run.ResultCommit = "succeeded", strings.Repeat("b", 40)
-	run.Intent = &CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "The checked document is ready."}
+	run.Intent = &orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "The checked document is ready."}
 	if _, err = s.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, newID(), strings.Repeat("f", 64), run, "Finished", true, true); err != nil {
 		t.Fatal(err)
 	}
@@ -46,14 +45,14 @@ func TestFinalWorkTaskReleasesOnlyUnspentReservationAndKeepsItsOriginalGrant(t *
 	if err != nil || w.Usage.ModelRequests != 3 || w.Usage.ReservedModelRequests != 3 {
 		t.Fatal("charged requests were reset or unused capacity remained reserved", w.Usage, err)
 	}
-	original, _ := s.GetTaskState(ctx, task.ID)
+	original, _ := s.GetTask(ctx, task.ID)
 	if original.MaxModelRequests != 96 || original.ModelRequestsUsed != 3 || original.Status != "completed" {
 		t.Fatal("release changed the original grant", original.MaxModelRequests, original.ModelRequestsUsed, original.Status)
 	}
-	_, err = s.OperateTask(actor, task.ID, "continue", TaskOperation{RequestID: newID(), Revision: original.Revision})
+	_, err = s.OperateTask(actor, task.ID, "continue", orchestration.TaskOperation{RequestID: newID(), Revision: original.Revision})
 	requireCode(t, err, "task_finished")
 	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "execute", ParticipantAgentIDs: []string{writer.ID}})
-	next, _ := s.GetTaskState(ctx, w.ActiveTaskID)
+	next, _ := s.GetTask(ctx, w.ActiveTaskID)
 	if next.ID == task.ID || next.MaxModelRequests != 93 || w.Usage.ModelRequests != 3 || w.Usage.ReservedModelRequests != 96 {
 		t.Fatal("a fresh finite execution did not use only the remaining matter allowance", next.MaxModelRequests, w.Usage)
 	}
@@ -136,13 +135,12 @@ func TestWorkReservationMigrationPreservesChargedUsageTasksAndReceipts(t *testin
 
 func TestWorkReservationRetainsAnUnknownModelRequestAfterCancellation(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
-	w, err := s.CreateWorkItemWithBudget(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Keep uncertain requests accounted for", Start: true, ParticipantAgentIDs: []string{writer.ID}}, roomBudget)
+	w, err := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Keep uncertain requests accounted for", Start: true, ParticipantAgentIDs: []string{writer.ID}}, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, _ := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, _ := s.GetTask(ctx, w.ActiveTaskID)
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	run, attempt := prepareTestAttempt(t, s, run)
 	if err = s.BeginAttemptModel(actor, attempt.ID, run.RunnerID); err != nil {
 		t.Fatal(err)
@@ -154,7 +152,7 @@ func TestWorkReservationRetainsAnUnknownModelRequestAfterCancellation(t *testing
 	if _, err = s.InterruptAttempt(actor, attempt.ID, "The model response was not confirmed."); err != nil {
 		t.Fatal(err)
 	}
-	task, _ = s.GetTaskState(ctx, task.ID)
+	task, _ = s.GetTask(ctx, task.ID)
 	w, _ = s.GetWorkItem(actor, w.ID)
 	if task.Status != "needs_attention" || w.Usage.ModelRequests != 1 || w.Usage.ReservedModelRequests != 96 {
 		t.Fatal("recoverable execution lost its grant or unknown request", task.Status, w.Usage)
@@ -177,7 +175,7 @@ func TestWorkReservationRetainsAnUnknownModelRequestAfterCancellation(t *testing
 	if !found || w.Execution == nil || w.Execution.Status != "needs_attention" {
 		t.Fatal("the Work projection and its pause notification must be available together", w.Execution, events)
 	}
-	if _, err = s.OperateTask(actor, task.ID, "cancel", TaskOperation{RequestID: newID(), Revision: task.Revision}); err != nil {
+	if _, err = s.OperateTask(actor, task.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	w, _ = s.GetWorkItem(actor, w.ID)

@@ -39,7 +39,7 @@ func TestWorkExecutionReadUsesCurrentRouteAndGrant(t *testing.T) {
 	grant := "/api/runners/" + runner.ID + "/agents/" + agent
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PUT", grant, map[string]any{}), 200)
 	requireIssue("human", "")
-	requireIssue("automatic", "runner_unavailable")
+	requireIssue("automatic", "")
 
 	// A successful observation does not authorize the later write.
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "DELETE", grant, map[string]any{}), 200)

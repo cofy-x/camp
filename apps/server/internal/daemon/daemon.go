@@ -100,7 +100,7 @@ func (r *Registration) Run(ctx context.Context, output io.Writer) error {
 				err = errors.New("The execution self-test failed; run camp runner status for details")
 			}
 		} else {
-			report.Checks = append(report.Checks, p.ReadinessCheck{ID: "runtime", Label: "Bundled execution runtime", Status: "failed", Detail: err.Error()})
+			report.Checks = append(report.Checks, p.ReadinessCheck{ID: "runtime", Label: "Local execution runtime", Status: "failed", Detail: err.Error()})
 		}
 		if err != nil {
 			report.Ready = false
@@ -217,11 +217,8 @@ func (d *Daemon) capabilities() p.Capabilities {
 	failure := d.failure
 	storage := d.storage
 	d.mu.Unlock()
-	c := p.Capabilities{WorkItemCompletionVersion: 1, TaskInputsVersion: 1, ReasoningEffortVersion: 1, RuntimeFenceVersion: 1, Readiness: d.readiness, Executor: d.config.Executor, Ready: failure == nil, Slots: d.config.Slots, Fingerprint: fmt.Sprintf("camp-remote-v%d:%s:%s:%s", p.Version, runtime.GOOS, runtime.GOARCH, d.config.Executor)}
+	c := p.Capabilities{Readiness: d.readiness, Executor: d.config.Executor, Ready: failure == nil, Slots: d.config.Slots, Fingerprint: fmt.Sprintf("camp-remote-v%d:%s:%s:%s", p.Version, runtime.GOOS, runtime.GOARCH, d.config.Executor)}
 	c.Storage = storage
-	if p.ValidateInstallation(d.config.Installation) == nil {
-		c.Installation = d.config.Installation
-	}
 	c.Platform = runtime.GOOS + "/" + runtime.GOARCH
 	if d.config.Executor == "native" && d.native != nil {
 		facts := d.native.Facts()
@@ -346,7 +343,7 @@ func (d *Daemon) connect(ctx context.Context) error {
 			switch message.Type {
 			case "welcome":
 				if message.Version != p.Version {
-					return &connectionRefusedError{reason: fmt.Sprintf("Upgrade required: Runner protocol %d does not match Server protocol %d. Install a matching Camp Runner package.", p.Version, message.Version)}
+					return &connectionRefusedError{reason: fmt.Sprintf("Upgrade required: Runner protocol %d does not match Server protocol %d. Rebuild the Runner from the matching Camp source checkout.", p.Version, message.Version)}
 				}
 				epoch = message.Epoch
 				d.mu.Lock()
@@ -590,7 +587,7 @@ func (d *Daemon) schedule(ctx context.Context) {
 					}
 					continue
 				}
-				if spec := op.Command.Spec; spec != nil && spec.RunnerFingerprint != "" && spec.RunnerFingerprint != fingerprint {
+				if spec := op.Command.Spec; spec != nil && spec.RunnerFingerprint != fingerprint {
 					if err := d.interruptOperation(ctx, op, "The Runner runtime changed after execution was prepared. This request was not replayed.", true); err != nil {
 						d.setFailure(err)
 					}
@@ -636,10 +633,9 @@ func (d *Daemon) recoverOperation(ctx context.Context, op operation, cleanupConf
 	if op.State == "running" {
 		return d.interruptOperation(ctx, op, "Runner restarted before execution completed. The request was not replayed.", cleanupConfirmed)
 	}
-	// Earlier commands did not bind the installed runtime. A retained resume
-	// cannot prove its old session is compatible after a process restart.
-	if spec := op.Command.Spec; op.State == "accepted" && !op.Cancelled && spec != nil && spec.Resume && spec.RunnerFingerprint == "" {
-		return d.interruptOperation(ctx, op, "The saved native session lacks a runtime identity. Send a new request to rebuild its context.", true)
+	// Only commands bound to this protocol can survive a restart.
+	if spec := op.Command.Spec; op.State == "accepted" && !op.Cancelled && spec != nil && spec.RunnerFingerprint == "" {
+		return d.interruptOperation(ctx, op, "The accepted command lacks a runtime identity. Send a new request to rebuild its context.", true)
 	}
 	return nil
 }

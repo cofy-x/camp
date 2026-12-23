@@ -90,7 +90,7 @@ func TestAutomationActivityProjectsBoundedLiveAssessmentWithoutChangingDecision(
 	sendAutomationDiscussion(t, s, actor, room, body)
 	candidate := claimAutomation(t, s)
 	reason := strings.Repeat("原文reason< ", 200)
-	if err := s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "accept", Goal: "A suggested task remains advisory.", Reason: reason}); err != nil {
+	if err := s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "execute", Goal: "A suggested task remains advisory.", Reason: reason}); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -99,7 +99,7 @@ func TestAutomationActivityProjectsBoundedLiveAssessmentWithoutChangingDecision(
 			t.Fatal(page, err)
 		}
 		item := page.Items[0]
-		if item.Status != "observed" || item.Reason != reason || item.AssessmentOutcome != "accept" || len(item.Preview) > 320 || len(item.AssessmentReason) > 512 || !utf8.ValidString(item.Preview) || !utf8.ValidString(item.AssessmentReason) || !strings.HasSuffix(item.Preview, "...") || item.Content != "" {
+		if item.Status != "observed" || item.Reason != reason || item.AssessmentOutcome != "execute" || len(item.Preview) > 320 || len(item.AssessmentReason) > 512 || !utf8.ValidString(item.Preview) || !utf8.ValidString(item.AssessmentReason) || !strings.HasSuffix(item.Preview, "...") || item.Content != "" {
 			t.Fatal("summary changed authority, source bytes or exceeded its preview bound", item)
 		}
 	}
@@ -113,7 +113,7 @@ func TestAutomationActivityLinksAppliedGitHubDecisionsToTheirWork(t *testing.T) 
 		mode, outcome, status string
 		linked                bool
 	}{
-		{"auto", "accept", "accepted", true},
+		{"auto", "execute", "accepted", true},
 		{"auto", "request_judgment", "request_judgment", true},
 		{"observe", "complete", "observed", false},
 		{"auto", "complete", "needs_attention", false},

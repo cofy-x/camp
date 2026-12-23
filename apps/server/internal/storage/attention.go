@@ -188,24 +188,20 @@ func attentionWorkDecision(row sqlgen.AttentionPageRow) (*orchestration.WorkCurr
 			return nil, err
 		}
 	}
-	return currentWorkDecision(w), nil
+	return w.Decision(), nil
 }
 
 func attentionWorkRecovery(row sqlgen.AttentionPageRow) (*orchestration.WorkRecovery, error) {
-	w := orchestration.WorkItem{WorkItemState: orchestration.WorkItemState{ID: row.WorkItemID, Status: row.Status, Question: row.WorkQuestion, Deadline: row.WorkDeadline}}
-	if row.WorkDeadline != "" {
-		if recovery := expiredWorkRecovery(w); recovery != nil {
-			return recovery, nil
+	if row.WorkDeadline == "" && row.WorkRecovery == "" {
+		return nil, nil
+	}
+	w := orchestration.WorkItem{WorkItemState: orchestration.WorkItemState{
+		ID: row.WorkItemID, Status: row.Status, Question: row.WorkQuestion, ExpiresAt: row.WorkDeadline,
+	}}
+	if row.WorkRecovery != "" {
+		if err := json.Unmarshal([]byte(row.WorkRecovery), &w.WorkRecovery); err != nil {
+			return nil, err
 		}
 	}
-	if row.WorkRecovery != "" && row.WorkQuestion == "" {
-		var recovery orchestration.WorkRecovery
-		err := json.Unmarshal([]byte(row.WorkRecovery), &recovery)
-		return &recovery, err
-	}
-	recovery, _, err := legacyWorkRecovery(
-		w,
-		row.LegacyRecoveryDecision, row.LegacyRecoveryTaskStatus, row.LegacyRecoverySourceID,
-	)
-	return recovery, err
+	return w.CurrentRecovery(time.Now()), nil
 }

@@ -32,15 +32,15 @@ func TestWorkItemHTTPAuthorityEvidenceDecisionsAndRecovery(t *testing.T) {
 	item := result.Item
 	itemPath := "/api/work-items/" + item.ID
 	requireHTTP(t, teamRequest(t, f, f.memberCookie, "GET", itemPath, nil), http.StatusOK)
-	decision := map[string]any{"requestId": "work-judgment", "revision": item.Revision, "kind": "request_judgment", "reason": "Ask the owner to validate the acceptance.", "question": "Does this confirmation satisfy the acceptance criteria?"}
-	requireHTTP(t, teamRequest(t, f, f.memberCookie, "POST", itemPath+"/decisions", decision), http.StatusForbidden)
-	saved := teamRequest(t, f, f.adminCookie, "POST", itemPath+"/decisions", decision)
+	decision := map[string]any{"requestId": "work-judgment", "revision": item.Revision, "comment": "Ask the owner to validate the acceptance.", "question": "Does this confirmation satisfy the acceptance criteria?"}
+	requireHTTP(t, teamRequest(t, f, f.memberCookie, "POST", itemPath+"/actions/request_judgment", decision), http.StatusForbidden)
+	saved := teamRequest(t, f, f.adminCookie, "POST", itemPath+"/actions/request_judgment", decision)
 	requireHTTP(t, saved, http.StatusOK)
 	if err := json.Unmarshal(saved.Body.Bytes(), &result); err != nil || result.Item.Status != "waiting_for_person" || result.Item.Question == "" {
 		t.Fatal(saved.Body.String(), err)
 	}
 	// Exact replay resolves before later versions and does not duplicate Inbox.
-	requireHTTP(t, teamRequest(t, f, f.adminCookie, "POST", itemPath+"/decisions", decision), http.StatusOK)
+	requireHTTP(t, teamRequest(t, f, f.adminCookie, "POST", itemPath+"/actions/request_judgment", decision), http.StatusOK)
 	receipt := teamRequest(t, f, f.adminCookie, "GET", "/api/work-item-requests/work-judgment", nil)
 	requireHTTP(t, receipt, http.StatusOK)
 	if receipt.Body.String() != saved.Body.String() {
@@ -62,16 +62,16 @@ func TestWorkItemHTTPAuthorityEvidenceDecisionsAndRecovery(t *testing.T) {
 	if count != 1 {
 		t.Fatal("judgment receipt duplicated or omitted Inbox", notifications)
 	}
-	decision["reason"] = "Changed meaning under an existing identity"
-	requireHTTP(t, teamRequest(t, f, f.adminCookie, "POST", itemPath+"/decisions", decision), http.StatusConflict)
-	requireHTTP(t, teamRequest(t, f, f.adminCookie, "POST", itemPath+"/decisions", map[string]any{"requestId": "stale", "revision": item.Revision, "kind": "complete", "reason": "Accepted"}), http.StatusConflict)
-	answer := map[string]any{"requestId": "work-answer", "revision": result.Item.Revision, "kind": "answer", "reason": "The acceptance is confirmed by the contract owner."}
-	answered := teamRequest(t, f, f.adminCookie, "POST", itemPath+"/decisions", answer)
+	decision["comment"] = "Changed meaning under an existing identity"
+	requireHTTP(t, teamRequest(t, f, f.adminCookie, "POST", itemPath+"/actions/request_judgment", decision), http.StatusConflict)
+	requireHTTP(t, teamRequest(t, f, f.adminCookie, "POST", itemPath+"/actions/complete", map[string]any{"requestId": "stale", "revision": item.Revision, "comment": "Accepted"}), http.StatusConflict)
+	answer := map[string]any{"requestId": "work-answer", "revision": result.Item.Revision, "content": "The acceptance is confirmed by the contract owner."}
+	answered := teamRequest(t, f, f.adminCookie, "POST", itemPath+"/actions/answer", answer)
 	requireHTTP(t, answered, http.StatusOK)
 	if err := json.Unmarshal(answered.Body.Bytes(), &result); err != nil || result.Item.Status != "open" || result.Item.ActiveTaskID != "" {
 		t.Fatal("answer should reopen the matter without executing a task", answered.Body.String(), err)
 	}
-	finished := teamRequest(t, f, f.adminCookie, "POST", itemPath+"/decisions", map[string]any{"requestId": "work-finish", "revision": result.Item.Revision, "kind": "complete", "reason": "The recorded customer acceptance satisfies the completion criteria."})
+	finished := teamRequest(t, f, f.adminCookie, "POST", itemPath+"/actions/complete", map[string]any{"requestId": "work-finish", "revision": result.Item.Revision, "comment": "The recorded customer acceptance satisfies the completion criteria."})
 	requireHTTP(t, finished, http.StatusOK)
 	if err := json.Unmarshal(finished.Body.Bytes(), &result); err != nil || result.Item.Status != "completed" {
 		t.Fatal(finished.Body.String(), err)
@@ -101,7 +101,7 @@ func TestWorkItemHTTPLimitsAndCancelledUnknownRequests(t *testing.T) {
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "POST", path, map[string]any{"requestId": "late-create", "goal": "Preserve late writes.", "completionCriteria": "No cancelled write can admit work."}), http.StatusConflict)
 	for _, body := range []map[string]any{
 		{"requestId": "bad-evidence", "goal": "Goal", "completionCriteria": "Criteria", "evidenceIds": []string{"missing"}},
-		{"requestId": "bad-deadline", "goal": "Goal", "completionCriteria": "Criteria", "deadline": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)},
+		{"requestId": "bad-deadline", "goal": "Goal", "completionCriteria": "Criteria", "expiresAt": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)},
 		{"requestId": "missing-goal"},
 	} {
 		requireHTTP(t, teamRequest(t, f, f.adminCookie, "POST", path, body), http.StatusBadRequest)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 )
 
 func failDeliveryCI(t *testing.T, s *Store, claim *GitHubDeliveryClaim, budgets ...orchestration.ExecutionBudget) orchestration.GitHubDeliveryResult {
@@ -39,7 +40,7 @@ func TestGitHubRepairRetainsOneMatterPRSourceLedgerAndFiniteAllowance(t *testing
 	if next, err := s.ClaimGitHubDelivery(ctx); err != nil || next != nil {
 		t.Fatal("repair must wait for accepted task output", next, err)
 	}
-	task, err := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, err := s.GetTask(ctx, w.ActiveTaskID)
 	if err != nil || task.BaseSharedCommit != original.GitHubDelivery.ResultCommit || task.RequestedByUserID != original.OwnerUserID {
 		t.Fatal(task, err)
 	}
@@ -47,7 +48,7 @@ func TestGitHubRepairRetainsOneMatterPRSourceLedgerAndFiniteAllowance(t *testing
 	if err != nil || origin.AuthorKind != "system" {
 		t.Fatal("automatic repair was attributed to a person", origin, err)
 	}
-	finishTaskTestRound(t, s, task, strings.Repeat("c", 40), CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Fixed and checked the accepted result.", WorkItemCompletion: &WorkItemCompletion{CriteriaMet: true, Reason: "The corrected result satisfies the original goal."}})
+	finishTaskTestRound(t, s, task, strings.Repeat("c", 40), orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Fixed and checked the accepted result.", WorkItemCompletion: &orchestration.WorkItemCompletion{CriteriaMet: true, Reason: "The corrected result satisfies the original goal."}})
 	if err = s.ReconcileTask(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestGitHubRepairDoesNotTreatCosmeticAgentChangesAsNewAuthority(t *testing.T
 	if err != nil || got.ActiveTaskID == "" || got.Usage.Tasks != 2 || got.GitHubDelivery.Repairs != 1 {
 		t.Fatal(got, err)
 	}
-	task, err := s.GetTaskState(ctx, got.ActiveTaskID)
+	task, err := s.GetTask(ctx, got.ActiveTaskID)
 	if err != nil || task.Budget.MaxTokens > roomBudget.MaxTokens || task.Budget.MaxSteps > roomBudget.MaxSteps || task.Budget.TimeoutSeconds > roomBudget.TimeoutSeconds {
 		t.Fatal("repair enlarged the frozen per-request allowance", task.Budget, err)
 	}
@@ -170,7 +171,7 @@ func TestGitHubRepairDoesNotSpendAllowanceOnWorkflowInspection(t *testing.T) {
 				t.Fatal(got, err)
 			}
 			r := orchestration.WorkItemOperation{RequestID: newID(), Revision: got.Revision, Kind: "repair_delivery", DeliveryRevision: got.GitHubDelivery.Revision}
-			var problem *Error
+			var problem *rejection.Error
 			if _, err = s.OperateWorkItem(actor, w.ID, r, roomBudget); !errors.As(err, &problem) || problem.Code != "invalid_delivery" {
 				t.Fatal("manual repair also requires actionable evidence", err)
 			}

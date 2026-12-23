@@ -9,12 +9,12 @@ import (
 	"os/exec"
 )
 
-func Command(Config, string, *os.File, bool) (*exec.Cmd, error) {
+func Command(Config, string, *os.File) (*exec.Cmd, error) {
 	return nil, fmt.Errorf("Task execution currently requires Linux and Bubblewrap")
 }
-func ProjectCommand(ProjectConfig, *os.File) (*exec.Cmd, error) {
+func InstallCommand(InstallConfig, *os.File) (*exec.Cmd, error) {
 	return nil, fmt.Errorf("Project environments currently require Linux and Bubblewrap")
 }
-func Available(context.Context, Config, string, *os.File) error {
+func Available(context.Context, string, *os.File) error {
 	return fmt.Errorf("Task execution currently requires Linux and Bubblewrap")
 }

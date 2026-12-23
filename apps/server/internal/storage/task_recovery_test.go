@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 )
 
 func TestTaskPendingPublicationSurvivesDatabaseReopen(t *testing.T) {
@@ -16,7 +18,7 @@ func TestTaskPendingPublicationSurvivesDatabaseReopen(t *testing.T) {
 	runner, _ := enrollTestRunner(t, s, admin, "alpha")
 	room, writer := remoteTestRoom(t, s, admin, runner)
 	task := startTask(t, s, admin, room, writer)
-	run, a := finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: "done", Kind: "finish", Summary: "Ready for review."})
+	run, a := finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "done", Kind: "finish", Summary: "Ready for review."})
 	if e = s.Close(); e != nil {
 		t.Fatal(e)
 	}
@@ -53,8 +55,8 @@ func TestTwoTasksPublishOnlyOneSharedBaseline(t *testing.T) {
 	s, admin, _, room, writer, _ := taskFixture(t)
 	first := startTask(t, s, admin, room, writer)
 	second := startTask(t, s, admin, room, writer)
-	finishTaskTestRound(t, s, first, strings.Repeat("b", 40), CoordinationIntent{CallID: "first", Kind: "finish", Summary: "First draft."})
-	finishTaskTestRound(t, s, second, strings.Repeat("c", 40), CoordinationIntent{CallID: "second", Kind: "finish", Summary: "Second draft."})
+	finishTaskTestRound(t, s, first, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "first", Kind: "finish", Summary: "First draft."})
+	finishTaskTestRound(t, s, second, strings.Repeat("c", 40), orchestration.CoordinationIntent{CallID: "second", Kind: "finish", Summary: "Second draft."})
 	if e := s.ReconcileTask(ctx, first.ID); e != nil {
 		t.Fatal(e)
 	}

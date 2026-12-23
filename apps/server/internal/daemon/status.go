@@ -16,10 +16,10 @@ import (
 )
 
 type ConfiguredStatus struct {
-	WorkspaceBackend string `json:"workspaceBackend"`
-	Slots            int    `json:"slots"`
-	Sources          int    `json:"sources"`
-	ToolRoots        int    `json:"toolRoots"`
+	Workspace string `json:"workspace"`
+	Slots     int    `json:"slots"`
+	Sources   int    `json:"sources"`
+	ToolRoots int    `json:"toolRoots"`
 }
 
 type ExecutionObservation struct {
@@ -47,7 +47,7 @@ type StatusReport struct {
 }
 
 // These bindings stay private. Configuration hashes include paths and grants,
-// never credentials; changing installation or authority invalidates old checks.
+// never credentials; changing runtime paths or authority invalidates old checks.
 type observationBinding struct {
 	RunnerID            string `json:"runnerId"`
 	StorageID           string `json:"storageId"`
@@ -67,9 +67,9 @@ type connectionRecord struct {
 	Binding *observationBinding `json:"binding,omitempty"`
 }
 
-func configuredBackend(config Config) string {
-	if config.WorkspaceBackend != "" {
-		return config.WorkspaceBackend
+func (config Config) Workspace() string {
+	if config.Executor == "fixture" {
+		return "fixture"
 	}
 	if runtime.GOOS == "darwin" {
 		return "native-local"
@@ -82,18 +82,18 @@ func configuredBackend(config Config) string {
 
 func bindObservation(config Config, fingerprint string) observationBinding {
 	// Struct encoding is deterministic, including its map fields. Observation
-	// timestamps and reported package labels never change execution eligibility.
+	// timestamps and reported versions never change execution eligibility.
 	settings := struct {
-		Executor         string
-		WorkspaceBackend string
-		BundleDir        string
-		DockerSocket     string
-		DockerBinary     string
-		ToolRoots        []string
-		Sources          map[string]string
-		Slots            int
-		CAFile           string
-	}{config.Executor, configuredBackend(config), config.BundleDir, config.DockerSocket, config.DockerBinary, config.ToolRoots, config.Sources, config.Slots, config.CAFile}
+		Executor     string
+		Workspace    string
+		SourceRoot   string
+		DockerSocket string
+		NodePath     string
+		ToolRoots    []string
+		Sources      map[string]string
+		Slots        int
+		CAFile       string
+	}{config.Executor, config.Workspace(), config.SourceRoot, config.DockerSocket, config.NodePath, config.ToolRoots, config.Sources, config.Slots, config.CAFile}
 	data, _ := json.Marshal(settings)
 	sum := sha256.Sum256(data)
 	return observationBinding{config.RunnerID, config.StorageID, config.RegistrationID, hex.EncodeToString(sum[:]), fingerprint}
@@ -167,11 +167,11 @@ func ReadStatus(directory string) (StatusReport, error) {
 	value := StatusReport{
 		Schema: 1, RunnerID: config.RunnerID, Name: config.Name, Server: config.ServerURL,
 		Executor: config.Executor, Platform: runtime.GOOS + "/" + runtime.GOARCH,
-		Configured: ConfiguredStatus{configuredBackend(config), config.Slots, len(config.Sources), len(config.ToolRoots)},
+		Configured: ConfiguredStatus{config.Workspace(), config.Slots, len(config.Sources), len(config.ToolRoots)},
 		Connection: "not observed", ReadinessState: "unknown",
 	}
 	var observed connectionRecord
-	if readObservation(filepath.Join(directory, "status.json"), &observed) == nil && observed.RunnerID == config.RunnerID {
+	if readObservation(filepath.Join(directory, "status.json"), &observed) == nil && observed.Schema == 1 && observed.Binding != nil && observed.RunnerID == config.RunnerID {
 		value.ObservedAt = observed.ObservedAt
 		value.Observed = observed.Observed
 		if value.Observed != nil {
@@ -191,18 +191,12 @@ func ReadStatus(directory string) (StatusReport, error) {
 					value.Observed.State = "current"
 				}
 			}
-		} else if value.Observed == nil {
-			// Old status records have no storage/config binding, so cannot attest to
-			// the current execution owner even when their timestamp is recent.
-			value.Connection = "not recently observed"
 		}
 	}
 	var readiness readinessRecord
-	if readObservation(filepath.Join(directory, "readiness.json"), &readiness) == nil {
+	if readObservation(filepath.Join(directory, "readiness.json"), &readiness) == nil && readiness.Schema == 1 && readiness.Binding != nil {
 		value.Readiness, value.ReadinessState = &readiness.ReadinessReport, "historical"
-		if readiness.Binding != nil {
-			value.ReadinessFingerprint = readiness.Binding.Fingerprint
-		}
+		value.ReadinessFingerprint = readiness.Binding.Fingerprint
 		if readiness.Binding.matches(config) && (!readiness.Ready || readiness.Binding.Fingerprint != "") {
 			value.ReadinessState = "recorded"
 			// A matching configured receipt is useful while stopped, but only

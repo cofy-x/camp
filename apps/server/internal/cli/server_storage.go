@@ -34,7 +34,8 @@ Inspection copies at most 1 GiB of database/WAL to private temporary storage.
 Inventory is bounded to 100,000 entries and depth 64. Plans contain at most
 50 objects, 512 MiB of bytes and 32 MiB of metadata. Incomplete scans refuse
 maintenance. --data-dir must be explicit; no private configuration is loaded.
-Runner checkpoints use camp runner checkpoint storage and cleanup instead.`)
+Runner data belongs to its own private directory. Inspect recovery storage with
+./dist/camp runner status --data-dir RUNNER_DIR --json.`)
 		return err
 	}
 	action := args[0]

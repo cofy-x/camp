@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
@@ -64,40 +62,33 @@ func recordAutomationSourceEvent(ctx context.Context, tx *sql.Tx, e orchestratio
 	if err = recordWorkItemSourceEvent(ctx, tx, e, eligible); err != nil {
 		return err
 	}
-	if !eligible {
-		return updateAutomationEvent(ctx, q, e)
+	var policy orchestration.Policy
+	if eligible && e.Reason != "explicit_run" {
+		row, err := q.GetAutomationPolicy(ctx, sqlgen.GetAutomationPolicyParams{RoomID: e.RoomID, SourceID: e.SourceID})
+		if err == nil {
+			policy, err = automationPolicy(row)
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 	}
-	row, policyErr := q.GetAutomationPolicy(ctx, sqlgen.GetAutomationPolicyParams{RoomID: e.RoomID, SourceID: e.SourceID})
-	var p orchestration.Policy
-	if policyErr == nil {
-		p, policyErr = automationPolicy(row)
-	} else if !errors.Is(policyErr, sql.ErrNoRows) {
-		return policyErr
-	}
-	if e.SourceID != "room" && automationAnswerCommand(e.Content) {
-		e.Status = "ignored"
-		e.Reason = "answer_unavailable"
-		if policyErr == nil && p.Enabled && p.Mode == "auto" && p.AllowAnswers && slices.Contains(p.AllowedActorIDs, e.ActorID) && automationAuthority(ctx, q, p) == nil {
-			handled, err := answerAutomationEvent(ctx, tx, e, p)
+	plan := orchestration.PlanAutomationIntake(e, eligible, policy)
+	e.Status, e.Reason = plan.Status, plan.Reason
+	switch plan.Route {
+	case orchestration.AnswerTaskQuestion:
+		if automationAuthority(ctx, q, policy) == nil {
+			handled, err := answerAutomationEvent(ctx, q, e, policy.ID, plan.Reply)
 			if err != nil {
 				return err
 			}
 			if handled {
-				e.Status = "answered"
-				e.Reason = "external_answer"
+				e.Status, e.Reason = "answered", "external_answer"
 			}
 		}
-		return updateAutomationEvent(ctx, q, e)
-	}
-	if err = deliverAutomationEvent(ctx, q, e); err != nil {
-		return err
-	}
-	if policyErr != nil || !p.Enabled || e.Seq <= p.StartAfter {
-		e.Status = "context"
-		e.Reason = "no_enabled_policy"
-	} else if e.ActorKind != "user" || !slices.Contains(p.AllowedActorIDs, e.ActorID) {
-		e.Status = "context"
-		e.Reason = "sender_not_allowed"
+	case orchestration.DeliverContext:
+		if err = deliverAutomationEvent(ctx, q, e); err != nil {
+			return err
+		}
 	}
 	return updateAutomationEvent(ctx, q, e)
 }
@@ -115,18 +106,11 @@ func recordAutomationRoomEvent(ctx context.Context, tx *sql.Tx, m Message, in Se
 	} else if decision.Outcome == "accept" {
 		e.Reason = "explicit_run"
 	}
-	if err := recordAutomationSourceEvent(ctx, tx, e, !in.PostOnly && m.AuthorKind == "user" && m.AuthorUserID != ""); err != nil {
-		return err
-	}
-	if decision.Outcome == "accept" {
-		e.Status, e.Reason = "accepted", "explicit_run"
-		return updateAutomationEvent(ctx, sqlgen.New(tx), e)
-	}
-	return nil
+	return recordAutomationSourceEvent(ctx, tx, e, !in.PostOnly && m.AuthorKind == "user" && m.AuthorUserID != "")
 }
 func recordAutomationGitHubEvent(ctx context.Context, tx *sql.Tx, e GitHubEvent, recovered bool) error {
 	content := e.Observation.Context()
-	if e.Kind == "issue_comment" && automationAnswerCommand(e.Body) {
+	if e.Kind == "issue_comment" && orchestration.IsAnswerCommand(e.Body) {
 		content = e.Body
 	}
 	v := orchestration.SourceEvent{ID: "github:" + e.ID, RoomID: e.RoomID, SourceID: e.SourceID, ThreadKey: fmt.Sprintf("%d:%d", e.RepositoryID, e.Number), Kind: e.Kind + "." + e.Action, ActorID: strconv.FormatInt(e.ActorID, 10), ActorLogin: e.ActorLogin, ActorKind: "bot", ExternalEventID: e.ID, Repository: e.Repository, RepositoryID: e.RepositoryID, Number: e.Number, Content: content, OccurredAt: e.ReceivedAt}
@@ -193,11 +177,6 @@ func automationOwnGitHubOutput(ctx context.Context, q *sqlgen.Queries, event Git
 	return delivery.ID == marker[1] && delivery.Marker == marker[0] && ownActor &&
 		delivery.RepositoryID == event.RepositoryID && delivery.Number == event.Number &&
 		event.Body == delivery.Body+"\n\n"+delivery.Marker, nil
-}
-
-func automationAnswerCommand(content string) bool {
-	fields := strings.Fields(content)
-	return len(fields) >= 2 && fields[0] == "/camp" && fields[1] == "answer"
 }
 
 // Manual confirmation and automatic admission contend on the same immutable

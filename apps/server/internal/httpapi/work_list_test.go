@@ -16,7 +16,7 @@ func TestWorkDesktopHTTPDefaultsCursorAndCurrentAuthority(t *testing.T) {
 	f := newTeamFixture(t)
 	memberContext := storage.WithUser(context.Background(), f.member)
 	for index := range 2 {
-		if _, err := f.store.CreateWorkItem(memberContext, f.room.ID, orchestration.WorkItemInput{RequestID: fmt.Sprintf("member-work-%d", index), Goal: fmt.Sprintf("Member work %d", index)}); err != nil {
+		if _, err := f.store.CreateWorkItem(memberContext, f.room.ID, orchestration.WorkItemInput{RequestID: fmt.Sprintf("member-work-%d", index), Goal: fmt.Sprintf("Member work %d", index)}, orchestration.ExecutionBudget{}); err != nil {
 			t.Fatal(err)
 		}
 	}

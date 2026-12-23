@@ -12,7 +12,6 @@ func TestAutomationExplicitRunStillFansOutContextWithoutAnotherAuthorization(t *
 	for _, task := range []CollaborationTask{first, second} {
 		subscribeTaskTest(t, s, actor, task, "room", room.ID+":room")
 	}
-	enableTaskInputs(t, s, first.Participants[0].RunnerID)
 	run, err := s.GetRun(ctx, first.ActiveRunID)
 	if err != nil {
 		t.Fatal(err)

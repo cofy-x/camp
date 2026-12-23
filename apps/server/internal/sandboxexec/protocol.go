@@ -18,7 +18,7 @@ const (
 	MaxFileBytes    = 64 << 20
 	MaxRequestBytes = 96 << 20
 	MaxEntries      = 10000
-	MaxMatches      = 1000
+	MaxMatches      = 100
 )
 
 // Roots is supplied only by the trusted host, never by model tool arguments.
@@ -41,6 +41,7 @@ type Request struct {
 	ExpectedVersion string   `json:"expectedVersion,omitempty"`
 	Mode            uint32   `json:"mode,omitempty"`
 	Pattern         string   `json:"pattern,omitempty"`
+	CaseSensitive   bool     `json:"caseSensitive,omitempty"`
 	Argv            []string `json:"argv,omitempty"`
 	Command         string   `json:"command,omitempty"`
 	Cwd             string   `json:"cwd,omitempty"`
@@ -74,6 +75,7 @@ type Frame struct {
 	Info       *FileInfo  `json:"info,omitempty"`
 	Entries    []FileInfo `json:"entries,omitempty"`
 	Matches    []Match    `json:"matches,omitempty"`
+	Skipped    int        `json:"skipped,omitempty"`
 	Code       any        `json:"code,omitempty"`
 	Message    string     `json:"message,omitempty"`
 	Reason     string     `json:"reason,omitempty"`

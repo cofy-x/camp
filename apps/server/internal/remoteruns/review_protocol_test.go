@@ -18,7 +18,7 @@ import (
 func TestRejectedSourceCompletionImmediatelyReleasesRunnerSlot(t *testing.T) {
 	h := newRemoteHarness(t, configuration.ModelInput{})
 	config := h.join(t, "source-review", "fixture", nil, nativeexecutor.Config{})
-	_, err := h.store.ConnectRunner(h.ctx, config.RunnerID, storage.RunnerConnection{StorageID: config.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true}`), Sources: []storage.RunnerSource{{ID: "project", Alias: "Project", Revision: "source-v1", Available: true}}})
+	_, err := h.store.ConnectRunner(h.ctx, config.RunnerID, storage.RunnerConnection{StorageID: config.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true,"fingerprint":"v1"}`), Sources: []storage.RunnerSource{{ID: "project", Alias: "Project", Revision: "source-v1", Available: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestDuplicateAcceptanceAfterCommitDoesNotRejectDurableCompletion(t *testing
 		t.Fatal(err)
 	}
 	defer connection.CloseNow()
-	if err = wsjson.Write(h.ctx, connection, p.Message{Type: "hello", RequestID: "review-hello", Hello: &p.Hello{Version: p.Version, StorageID: d.config.StorageID, BootID: "review", Capabilities: p.Capabilities{Executor: "fixture", Ready: true, Slots: 1}}}); err != nil {
+	if err = wsjson.Write(h.ctx, connection, p.Message{Type: "hello", RequestID: "review-hello", Hello: &p.Hello{Version: p.Version, StorageID: d.config.StorageID, BootID: "review", Capabilities: p.Capabilities{Executor: "fixture", Ready: true, Slots: 1, Fingerprint: "review"}}}); err != nil {
 		t.Fatal(err)
 	}
 	var welcome p.Message
@@ -97,7 +97,7 @@ func TestRejectedArchiveUploadImmediatelySealsOperations(t *testing.T) {
 			h.manager.Load().cancel()
 			<-h.manager.Load().done
 			config := h.join(t, "upload-review", "fixture", nil, nativeexecutor.Config{})
-			_, err := h.store.ConnectRunner(h.ctx, config.RunnerID, storage.RunnerConnection{StorageID: config.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true}`), Sources: []storage.RunnerSource{{ID: "project", Alias: "Project", Revision: "source-v1", Available: true}}})
+			_, err := h.store.ConnectRunner(h.ctx, config.RunnerID, storage.RunnerConnection{StorageID: config.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true,"fingerprint":"v1"}`), Sources: []storage.RunnerSource{{ID: "project", Alias: "Project", Revision: "source-v1", Available: true}}})
 			if err != nil {
 				t.Fatal(err)
 			}

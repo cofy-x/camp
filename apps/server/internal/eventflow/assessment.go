@@ -35,7 +35,7 @@ func (m *Manager) assess(ctx context.Context, candidate orchestration.Candidate)
 		return unavailable("The frozen model configuration is unavailable. No model request was sent.")
 	}
 	quoted, err := json.Marshal(candidate)
-	if err != nil || len(quoted) > 128<<10 {
+	if err != nil || candidate.ContextLimited || len(quoted) > orchestration.AssessmentContextBytes {
 		return unavailable("The frozen assessment context exceeds its bounded input limit. No model request was sent.")
 	}
 	body, err := json.Marshal(struct {
@@ -113,12 +113,8 @@ func (m *Manager) assess(ctx context.Context, candidate orchestration.Candidate)
 	var result orchestration.Assessment
 	var extra any
 	if decoder.Decode(&result) != nil || decoder.Decode(&extra) != io.EOF ||
-		result.Outcome == "unavailable" || !boundedText(result.Reason, 1024, false) || !orchestration.ValidAssessment(result) {
+		result.Outcome == "unavailable" || len(result.Reason) > 1024 || !orchestration.ValidAssessment(result) {
 		return unavailable("The model returned an invalid assessment decision. The request was not retried.")
 	}
 	return result
-}
-
-func boundedText(value string, limit int, allowEmpty bool) bool {
-	return utf8.ValidString(value) && len(value) <= limit && !strings.ContainsRune(value, 0) && (allowEmpty || strings.TrimSpace(value) != "")
 }

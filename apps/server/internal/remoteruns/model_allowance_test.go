@@ -78,7 +78,7 @@ func TestTaskModelProxyExhaustionIsPreciseAndUncharged(t *testing.T) {
 		if response.StatusCode != http.StatusForbidden || denial.Error.Code != "task_budget_exhausted" || !strings.Contains(denial.Error.Message, "model request allowance is exhausted") || calls.Load() != 1 {
 			t.Fatalf("exhaustion not preserved: status=%d error=%+v calls=%d", response.StatusCode, denial.Error, calls.Load())
 		}
-		charged, readErr := store.GetTaskState(actor, task.ID)
+		charged, readErr := store.GetTask(actor, task.ID)
 		currentAttempt, attemptErr := store.GetAttempt(actor, attempt.ID)
 		if readErr != nil || attemptErr != nil || charged.ModelRequestsUsed != task.MaxModelRequests || currentAttempt.ModelInFlight || charged.ActiveRunID != run.ID || currentAttempt.Phase != "executing" || charged.Error != "" {
 			t.Fatal("denied request changed accounting or invented a terminal execution error", readErr, attemptErr)

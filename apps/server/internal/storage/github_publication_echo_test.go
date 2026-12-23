@@ -25,7 +25,7 @@ func TestPublicationEchoDoesNotCreateAnotherAutomaticRequest(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	task, e := s.GetTaskState(ctx, w.Execution.TaskID)
+	task, e := s.GetTask(ctx, w.Execution.TaskID)
 	if e != nil {
 		t.Fatal(e)
 	}

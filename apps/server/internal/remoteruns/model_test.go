@@ -51,7 +51,7 @@ func proxyFixtureDatabase(t *testing.T, database, upstream string, reasoning ...
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = store.ConnectRunner(ctx, runner.ID, storage.RunnerConnection{StorageID: runner.StorageID, Runtime: "native", Slots: 1, Capabilities: json.RawMessage(`{"executor":"native","ready":true,"reasoningEffortVersion":1}`)})
+	_, err = store.ConnectRunner(ctx, runner.ID, storage.RunnerConnection{StorageID: runner.StorageID, Runtime: "native", Slots: 1, Capabilities: json.RawMessage(`{"executor":"native","ready":true,"fingerprint":"v1"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,7 +34,7 @@ func validateProjectSettings(ctx context.Context, q *sqlgen.Queries, p orchestra
 	if !p.Enabled {
 		return nil
 	}
-	if err := validateWorkBudget(p.Budget); err != nil {
+	if err := p.Budget.Validate(); err != nil {
 		return err
 	}
 	if p.CompletionMode != "automatic" && p.CompletionMode != "human" {

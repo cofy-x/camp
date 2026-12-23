@@ -26,7 +26,7 @@ func TestAssessmentAcceptsDelayedHeadersWithinTotalDeadline(t *testing.T) {
 		case <-r.Context().Done():
 			return
 		case <-timer.C:
-			assessmentMessage(w, `{"outcome":"accept","goal":"Prepare release notes.","reason":"Matches the release policy."}`)
+			assessmentMessage(w, `{"outcome":"execute","goal":"Prepare release notes.","reason":"Matches the release policy."}`)
 		}
 	}))
 	defer server.Close()
@@ -34,7 +34,7 @@ func TestAssessmentAcceptsDelayedHeadersWithinTotalDeadline(t *testing.T) {
 	defer cancel()
 	manager := &Manager{models: frozenModels{model: configuration.Model{BaseURL: server.URL, APIKey: "private-model-key", Model: "model", MaxTokens: 1024, TimeoutSeconds: 180}}}
 	result := manager.assess(ctx, assessmentCandidate())
-	if result.Outcome != "accept" || result.Goal != "Prepare release notes." || calls.Load() != 1 {
+	if result.Outcome != "execute" || result.Goal != "Prepare release notes." || calls.Load() != 1 {
 		t.Fatalf("a response inside the total deadline was rejected or retried: %+v, calls=%d", result, calls.Load())
 	}
 }

@@ -16,7 +16,6 @@ function assessmentDecisionLabel(evaluation: Evaluation) {
 
   const observation = evaluation.status === 'observed';
   switch (evaluation.assessment?.outcome) {
-    case 'accept':
     case 'execute':
       return observation
         ? 'Would start a collaboration in Auto.'

@@ -17,11 +17,11 @@ func TestAutomationTaskAdmissionRecordsSystemMandateAndFrozenEvidence(t *testing
 	first := sendAutomationDiscussion(t, s, actor, room, "Prepare the first part of the new document.")
 	second := sendAutomationDiscussion(t, s, actor, room, "Include the second part in the same request.")
 	candidate := claimAutomation(t, s)
-	assessment := orchestration.Assessment{Outcome: "accept", Goal: "Prepare both parts of the document.", Reason: "Both messages describe the same new goal."}
+	assessment := orchestration.Assessment{Outcome: "execute", Goal: "Prepare both parts of the document.", Reason: "Both messages describe the same new goal."}
 	if err := s.CompleteAutomationEvaluation(ctx, candidate.ID, assessment); err != nil {
 		t.Fatal(err)
 	}
-	tasks, err := s.ListRoomTaskStates(ctx, room.ID)
+	tasks, err := s.ListRoomTasks(ctx, room.ID)
 	if err != nil || len(tasks) != 1 {
 		t.Fatal(tasks, err)
 	}
@@ -66,7 +66,7 @@ func TestAutomationMandateFailureRollsBackTaskAdmission(t *testing.T) {
 	if _, err := s.db.Exec(`CREATE TRIGGER reject_system_mandate BEFORE INSERT ON orchestration_records WHEN json_extract(NEW.value,'$.trigger.actorKind')='system' BEGIN SELECT RAISE(ABORT,'forced mandate failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	assessment := orchestration.Assessment{Outcome: "accept", Goal: "Prepare the requested document.", Reason: "Within the saved delegation."}
+	assessment := orchestration.Assessment{Outcome: "execute", Goal: "Prepare the requested document.", Reason: "Within the saved delegation."}
 	if err := s.CompleteAutomationEvaluation(ctx, candidate.ID, assessment); err == nil {
 		t.Fatal("task admission committed despite journal failure")
 	}
@@ -150,7 +150,7 @@ func TestAutomationJournalMigrationPreservesLegacyRecordsAndConstrainsSystemAdmi
 	testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	sendAutomationDiscussion(t, s, actor, room, "A future automatic admission after migration.")
 	candidate := claimAutomation(t, s)
-	if err := s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "accept", Goal: "Prepare the future document.", Reason: "New authorized work."}); err != nil {
+	if err := s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare the future document.", Reason: "New authorized work."}); err != nil {
 		t.Fatal(err)
 	}
 	records := admissionRecords(t, s, room.ID)

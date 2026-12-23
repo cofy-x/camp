@@ -28,7 +28,7 @@ func taskReadAttempt(ctx context.Context, q *sqlgen.Queries, id, runner string) 
 	if err != nil {
 		return a, r, err
 	}
-	if r.TaskID == "" || r.TaskInputProtocol != 1 || r.TaskInputAfter < 0 || r.TaskInputRevision < r.TaskInputAfter {
+	if r.TaskID == "" || r.TaskInputAfter < 0 || r.TaskInputRevision < r.TaskInputAfter {
 		return a, r, problem("invalid_task", "This Attempt has no bounded task input capability.")
 	}
 	return a, r, nil

@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Select } from '@cofy-x/camp-platinum';
-import projectRuntime from '../../../../../tools/project-runtime/package.json';
+import projectRuntime from '../../../../../runtime/project/package.json';
 import {
   readResource,
   saveResource,

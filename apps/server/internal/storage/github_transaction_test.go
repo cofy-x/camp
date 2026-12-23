@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 )
 
 func TestGitHubPayloadValidationDoesNotWaitForDatabaseConnection(t *testing.T) {
@@ -19,7 +21,7 @@ func TestGitHubPayloadValidationDoesNotWaitForDatabaseConnection(t *testing.T) {
 	request, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	_, _, err = s.ReceiveGitHubDelivery(request, source.ID, source.SecretRef, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "issues", []byte("{"))
-	var invalid *Error
+	var invalid *rejection.Error
 	if !errors.As(err, &invalid) || invalid.Code != "invalid_source" {
 		t.Fatal("payload validation waited for the occupied connection instead of rejecting its bytes", err)
 	}
@@ -75,7 +77,7 @@ func TestPreparedGitHubDeliveryRechecksSourceAfterWaitingForConnection(t *testin
 			case <-request.Done():
 				t.Fatal(request.Err())
 			}
-			var rejected *Error
+			var rejected *rejection.Error
 			if !errors.As(err, &rejected) || rejected.Code != test.code {
 				t.Fatal("prepared payload bypassed the current source authority", err)
 			}

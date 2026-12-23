@@ -23,7 +23,7 @@ func (e *Executor) dshCommand(ctx context.Context, config execution.Config, dir 
 	}
 	config.BaseURL, config.APIKey, config.CAFile = relay.endpoint(), relay.token, ""
 	config.HelperPath, config.JobRoot = e.config.SandboxHelper, filepath.Join(dir, "native-dsh-jobs")
-	cmd, err := execution.Command(config, dir, e.config.Lock, false)
+	cmd, err := execution.Command(config, dir, e.config.Lock)
 	if err != nil {
 		_ = relay.close()
 		return nil, nil, err

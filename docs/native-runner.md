@@ -1,89 +1,54 @@
-# Native Runner execution and workspace design
+# Native Runner
 
-This contract owns the implemented Linux LayerFS, Mac ARM64 native-local and optional Mac/LayerFS worker boundaries. [Installation](install.md) owns supported packages and operation; [release evidence](releasing.md#release-evidence) records actual source, host and distribution qualification. A passing source check does not establish installation readiness.
-
-## Ownership and platform goals
-
-Server and Runner retain the [architecture's authority and recovery boundaries](architecture.md#remote-execution-and-recovery) across all adapters. Workspace, sandbox and checkpoint implementations never acquire enrollment, model or publication authority.
-
-There are two separate goals: executing authorized **Mac-native tools**, and requiring **no Linux environment**. Native execution with a Linux checkpoint worker can satisfy the first without satisfying the second. A complete Linux VM does not execute Mac-native tool binaries. It remains a Linux execution option, not the only Mac architecture or an automatic fallback.
-
-Separate the execution adapter into four responsibilities:
-
-- Workspace: prepare an isolated mutable directory from frozen input; expose references separately; seal, capture and dispose only owned files.
-- Sandbox: turn explicit read/write/tool/network authority into an OS boundary for one process tree, without taking enrollment or publication authority.
-- Process owner: start, stream, cancel and establish descendant quiescence. A process exit or closed output pipe is not a cleanup receipt.
-- Checkpoint: retain a sealed workspace generation and return its content identity. A checkpoint is not Server publication or crash-durable delivery.
-
-Keep the existing capability-specific filesystem and command tools. Read-only Agents still receive no write or shell capability. Every adapter must return the same bounded archive and cleanup facts to the existing Runner journal and Server publication path. The existing Linux LayerFS adapter remains supported. Changing an adapter must preserve Runner/storage/registration IDs, credentials, journal, resources and sessions; an incompatible session can become explicitly non-resumable without deleting the Runner identity or replaying a prompt.
-
-## Seatbelt qualification
-
-Reference: sandbox-runtime `98a4016d27609ed34dd1fb43d23ed6efb6eeeb77` (`@anthropic-ai/sandbox-runtime` 0.0.81). Read shared source only; pin any shipped dependency inside Camp. Its default read policy allows reads everywhere. Its macOS `cleanupAfterCommand()` is a no-op, and its CLI signals its direct child. Neither is Camp's required permission or descendant-cleanup guarantee.
-
-Use a Camp-owned policy with default-denied file data reads and writes. Allow only the current workspace, exact references, private per-command HOME/TMP, necessary system runtime files and explicitly approved native tool roots. Resolve literal paths and symlink targets; never widen a permission because a path contains glob syntax. Never grant all of `/System` (which includes the Data volume), `/Users`, `/Volumes`, `/private`, a user home or Homebrew merely to make a command pass. Directory traversal metadata is distinct from reading directory contents or file data. Other Runs, Runner config/journal, Server data, `.env`, SSH/cloud credentials, Keychain and host sockets stay inaccessible.
-
-Commands and configured checks have no network by default, including direct IPv4/IPv6, UDP/DNS, loopback and Unix sockets. An empty domain list alone is not sufficient proof. Disable local binding, arbitrary Unix sockets, Apple Events, weaker network isolation and discretionary permission callbacks. DSH's model/tool control channels are a separate private profile: permit only its attempt-scoped proxy and capability endpoints, never expose those capabilities to commands. An approved executable does not implicitly authorize its user's credentials, launch agents, GUI automation, signing service or network access.
-
-Camp must qualify a process owner that handles background children, changed process groups, double forks, `setsid`, ignored signals, closed stdio and parent death. Use kernel-observed process identities; do not signal a reused PID, another Run or an unrelated user process. A process-group kill alone is insufficient. If termination or ownership cannot be established, mark cleanup unknown, block capture/publication and suspend execution. Do not silently weaken the policy, enable unsandboxed execution or switch to a VM.
-
-## Dependency preparation boundary
-
-[Project preparation](../tools/project-runtime/README.md) owns locked dependency installation, disabled scripts/hooks and its restricted public-HTTPS broker. Preparation uses the same native process owner, a private staging project/store and HOME/TMP, without host credentials or command-network grants.
-
-Confirm descendants before publishing a ready marker or deleting staging. Unknown cleanup retains staging/receipts, suspends execution and reconciles at startup without replay; a Server result cannot authorize deleting those recovery records. Linux preparation remains independently qualified.
+Camp runs from a local checkout. The [workspace interface](../apps/server/internal/workspace/workspace.go) separates the frozen project and its references from the tools allowed to use them. The [Runner](../apps/server/internal/nativeexecutor/executor.go) owns each attempt, command cancellation, cleanup and result capture. [DSH](dsh.md) manages the conversation and tool calls. Provider keys stay on Server.
 
 ## Operator setup and lifecycle
 
-Use [packaged setup and operation](install.md#connect-a-runner) as the original unprivileged Mac account. Foreground and service startup acquire ownership of the Runner directory before loading its registration or verifying native runtime files, and retain it through journal shutdown. Repeated setup preserves registration/journal; source binaries require the separate [development-runtime path](dsh.md#source-runner-setup).
+Use the [development toolchain](../CONTRIBUTING.md) and the same private data directory and account for setup, foreground use and service operation.
 
-During stopped setup, repeat `--tool-root /absolute/tool/directory` to replace the saved native tool grants, or use `--clear-tool-roots` to revoke them. Omitting both retains previous grants. Grants resolve aliases to existing directories and permit read/execute only. Broad host roots, home ancestors, Runner storage and SSH/cloud/Keychain credential trees are refused. Prefer a specific tool installation, such as a resolved Homebrew Cellar version or Xcode toolchain; a tool upgrade that changes its canonical path requires an explicit grant update. Approved roots contribute their `bin`, `usr/bin` and root directories to the command PATH, covering both Go/Homebrew and Xcode-style toolchain layouts. These grants affect sandbox authority without inheriting the operator's environment or authorizing signing/network services. A changed execution fingerprint can make an earlier session non-resumable; it preserves identity, journal and source data without replay.
+| Host | Execution account | Additional requirements |
+| --- | --- | --- |
+| Ubuntu 24.04 amd64 | Dedicated root account | Local Docker Engine with API 1.54, Docker CLI with BuildKit, Linux-local volumes, shared mount propagation at Runner storage, FUSE 3, Bubblewrap, Bash, rustup, a C build toolchain, pkg-config and OpenSSL development headers |
+| macOS 15+ on Apple Silicon | Unprivileged user | Seatbelt, launchd and Bash |
 
-Setup reads the registration once when the operator selects the data directory. Prompts and preflight use this snapshot. After connection-code input and preflight, setup acquires the Runner lock and compares the saved configuration with the same snapshot. A new registration requires the configuration file still to be absent. A change requires fresh setup before enrollment or any settings write. Setup retains ownership through enrollment, explicit grant updates, runtime preparation, image staging, bundle activation and the final readiness observation. A lost enrollment reply leaves the original pending identity available for the next attempt.
-
-[Runner service commands](install.md#choose-operation-mode) own optional background/login operation. Their persistent job is distinct from each command/DSH process owner's coalition. Setup, service installation, immediate start and login startup remain separate choices; changing runtime/tool grants requires a stopped Runner and preserves identity/journal.
-
-## Workspace alternatives
-
-| Combination | Mac-native tools | Linux dependency | Cost and consistency |
-| --- | --- | --- | --- |
-| Native directory + Seatbelt + local checkpoint | Yes | No | One owned local tree; seal writers before bounded capture; no cross-OS mirror |
-| Native directory + Seatbelt + LayerFS Linux worker | Yes | Yes | Native tree plus worker mirror; explicit transfer and generation receipt required |
-| Complete Runner in Linux VM + LayerFS | No | Yes | Existing Linux semantics inside a managed guest; VM resources and Linux toolchains |
-
-Workspace and sandbox selection are independent; Linux remains supported. Native-local is the Mac default. The [worker decision](layerfs-worker.md#default-and-deployment-decision) owns the optional backend's capability/cost tradeoff, and [installation](install.md#optional-mac-layerfs-checkpoints) owns stopped backend selection.
-
-Both Mac adapters use the same native workspace, Seatbelt and process owner. The hybrid adds a required, verified complete-tree checkpoint before deriving its separately filtered publication archive. Failures retain work/receipts and suspend the backend without fallback or replay. The [worker contract](layerfs-worker.md) owns Store placement, generation/readback, reconstruction and complete-tree semantics; neither a Linux regular-file proof nor native-local acceptance qualifies another engine/profile.
-
-## Evidence and acceptance
-
-Run the following without model keys. Record exact source/runtime identities, actual platform, outcomes and skips; keep receipts in CI/release artifacts.
-
-| Area | Required observations |
-| --- | --- |
-| Read boundary | Workspace/reference/tool reads succeed; unrelated home, sibling Run, hidden credentials, canonical aliases, outside symlinks and path names containing glob characters are denied |
-| Write boundary | Owned workspace/HOME/TMP writes succeed; references, approved tool installations, parent directories and Runner/Server state stay unchanged |
-| Network | Direct IP, IPv6, DNS/UDP, localhost listeners, Unix sockets and inherited proxy environment cannot bypass the command policy; only exact DSH control endpoints work |
-| Descendants | Normal exit, cancellation, timeout, ignored TERM, background/double-fork/setsid children, closed pipes and parent death leave no owned writer; unrelated and concurrent Runs survive |
-| Capture | Binary bytes, executable mode, deletes/renames, concurrent writers, cancellation during capture and unknown cleanup cannot produce a falsely successful result |
-| Hybrid | Local archive and remounted LayerFS checkpoint have identical accepted files/modes; interrupted transfer, lost Commit reply and restart preserve uncertainty and never reuse a stale generation |
-| Identity | Repeated setup, explicit upgrades, damaged caches and backend changes preserve enrollment and journal; incompatible resume is rejected without replay |
-| Native tools | Approved system tool and an explicitly approved external toolchain run on Darwin arm64; denied reads/network stay denied for their children |
-
-Use the [comparison contract](layerfs-worker.md#cost-comparison-and-default-selection) for paired workloads, repetitions, phase/resource measurements and retained failures. Qualify the operator's actual Mac/toolchain separately from CI; Linux tests, mocked workers and simulated process owners do not establish native/hybrid acceptance. Readiness requires the actual permission/process/workspace self-tests.
-
-### Local Mac and toolchain acceptance
-
-On an actual Apple Silicon Mac, use a Camp checkout with the pinned Node/Go toolchains. Prepare only its owned development dependencies, then run the [local qualification command](../scripts/qualify-native-mac.mjs):
+Build the Server/Runner binary, local tools and platform runtime from the repository root. The Server alone only needs the first two build steps.
 
 ```sh
-make install-dsh install-project-runtime
-node scripts/qualify-native-mac.mjs
-node scripts/qualify-native-mac.mjs --tool-root "$(go env GOROOT)" --command 'go version'
+make install
+make build
+make runtime
+./dist/camp runner setup --server http://127.0.0.1:3001 --name local --data-dir "$PWD/.data/runner"
+make runner
 ```
 
-The command builds the helper and exercises actual permissions, networking, descendants, dependencies, workspaces, DSH and lifecycle, including an ARM64 Mach-O build with the approved Go SDK. An optional `--command` runs in a fresh private workspace with only the named tool grants, no command networking and confirmed cleanup/capture. Signing/GUI services and operator credentials are not implied grants.
+Get the connection code from Runners in the Dashboard. Use HTTPS for a non-loopback Server. Interactive setup saves the checkout and Node paths, verifies the local runtime and exercises execution without a model request. Stop the Runner before changing its setup. Rerun setup after moving the checkout or Node binary. A changed runtime fingerprint may invalidate session resume. Keep the original Runner identity, journal and private data.
 
-Each invocation reserves a new mode-600 report under `dist/native-mac/`; `--output` refuses replacement. It records source/dirty state, host/runtime identities, command digest and individual pass/fail/skip outcomes, omitting command text/output, private tool paths and credentials. Local failure diagnostics remain private. No enrolled Runner or Server `.env` is loaded. Packaged launchd lifecycle, installation/upgrades and Mac-to-Linux transport have separate acceptance; the interruptible local diagnostic excludes the standalone service fixture.
+On Linux, `LAYERFS_SOURCE=/path/to/layerfs make runtime` uses a read-only Git archive of the [pinned revision](../runtime/layerfs/revision). Without a local checkout the [installer](../runtime/layerfs/install.sh) fetches the source into its private cache. The build produces two local images and records their immutable IDs in `runtime/layerfs/installed.json`. Use the same Docker engine during build and execution. Select a local Unix socket with `--docker-socket` during setup if necessary.
 
-For a change to these boundaries, update the affected contract and callers together, qualify the actual platform and preserve failed or skipped outcomes. Backend changes need the applicable capture, interruption and identity checks; packaging changes need immutable installation/distribution checks. The [contribution guide](../CONTRIBUTING.md#checks) owns check selection and PR review. Open follow-ups belong in [implementation limits](architecture.md#current-implementation-limits), not a completed implementation sequence.
+## Linux execution and checkpoints
+
+The [Go runtime](../apps/server/internal/layerfs/runtime.go) takes an exclusive lock on the Runner's LayerFS home and checks both images against the source pin. It controls containers and volumes over the selected Docker socket. Only the trusted storage image contains the upstream Rust CLI and daemon.
+
+1. For each frozen baseline and dependency environment, a short-lived initializer imports the read-only source into an owned, local SQLite volume. LayerFS 2 uses its normal Store profile.
+2. A separate storage container runs the daemon as an unprivileged user. This container receives the FUSE device and mount privileges. Each attempt forks a branch from the initial layer and mounts it through the public CLI in host mode. The mount propagates through the private project directory.
+3. Each attempt has a distinct command container with only its own workspace mounted. Camp installs the trusted helper and copies the permitted references before admitting tools. Commands run as a non-root user without networking, Docker access, the Store volume or a FUSE device. The helper streams output and reaps descendants. DSH runs separately under Bubblewrap.
+4. After commands and configured checks settle, Camp commits with the expected parent and streams a bounded archive from the workspace. A changed parent, uncertain response or partial archive cannot establish success. A checkpoint has no Server publication authority.
+5. Close stops and removes the command container before unmounting the branch. Idle projects are cached for subsequent attempts. On shutdown or restart, Camp stops owned command containers first, then storage, and removes stale mounts and volumes using the private home and project identities. It never opens a crashed Store to resume an attempt.
+
+Keep the Runner data directory private. A local Docker daemon and shared mount propagation are required because the command container receives a bind mount of the exact LayerFS workspace. A Docker group membership alone does not supply the host filesystem privileges. The Store is an execution cache. Server revisions, original inputs and Runner journals remain the recovery authorities.
+
+## Mac native execution
+
+The [Mac provider](../apps/server/internal/nativeexecutor/native_workspace_darwin.go) prepares a fresh local tree from the frozen input. Commands run with native paths under Seatbelt. File tools also understand the logical workspace and reference paths. No Docker, Linux VM, LayerFS or separate checkpoint service is required.
+
+Seatbelt limits file reads to the workspace, authorized references, required system files and approved native tools. Commands can write to the workspace and private temporary directories. They receive no command networking or model credentials. DSH has a separate profile for its private control channels.
+
+During stopped setup, use repeated `--tool-root /absolute/tool/directory` arguments to replace read/execute grants or `--clear-tool-roots` to revoke them. Omission retains saved grants. Choose the specific tool installation. A grant excludes signing services, user credentials and network access.
+
+Before capture, Camp seals the workspace and reconciles its native jobs. It writes the filtered local archive directly and records its size and digest. On startup, interrupted workspaces move to private recovery storage after process cleanup is confirmed. Recovery never automatically submits another prompt or publishes the interrupted tree.
+
+## Shared limits
+
+Read-only Agents receive file reading and discovery tools. Write-capable Agents can edit and run commands within their granted workspace. Project dependency preparation has a separate network policy and uses frozen package inputs with scripts and hooks disabled. Managed dependencies can be present in the working tree while excluded from publication.
+
+Unconfirmed process cleanup suspends execution. The Runner journals delivery separately, and Server checks current authorization, file types, budgets and frozen resource versions before accepting an archive. See [local testing](testing.md) for optional integration checks on the actual host.

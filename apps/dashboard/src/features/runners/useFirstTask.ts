@@ -16,7 +16,7 @@ interface FirstTaskReceipt {
   id: string;
   agentId: string;
   roomId: string;
-  phase?: 'preparing' | 'sending' | 'admitted' | 'rejected';
+  phase: 'preparing' | 'sending' | 'admitted' | 'rejected';
   input?: SendInput;
   runId?: string;
   dispatchId?: string;
@@ -29,10 +29,8 @@ function validReceipt(value: unknown): value is FirstTaskReceipt {
     typeof record.id === 'string' &&
     typeof record.agentId === 'string' &&
     typeof record.roomId === 'string' &&
-    (record.phase === undefined ||
-      ['preparing', 'sending', 'admitted', 'rejected'].includes(
-        record.phase,
-      )) &&
+    typeof record.phase === 'string' &&
+    ['preparing', 'sending', 'admitted', 'rejected'].includes(record.phase) &&
     (record.runId === undefined || typeof record.runId === 'string') &&
     (record.dispatchId === undefined ||
       typeof record.dispatchId === 'string') &&
@@ -117,7 +115,7 @@ export function useFirstTask(
       const lateKey = receiptKey(
         user.id,
         'runner-first-task-late-result',
-        `${runner.id}:${value.id}:${value.phase ?? 'legacy'}:${value.dispatchId ?? 'preparation'}`,
+        `${runner.id}:${value.id}:${value.phase}:${value.dispatchId ?? 'preparation'}`,
       );
       if (!readSessionReceipt(lateKey, validReceipt))
         writeSessionReceipt(lateKey, value);
@@ -154,7 +152,7 @@ export function useFirstTask(
     try {
       attempt.roomId ||= roomId;
       attempt = save(attempt, current);
-      uncertain = attempt.phase === 'sending' || attempt.phase === undefined;
+      uncertain = attempt.phase === 'sending';
       if (attempt.phase === 'admitted') {
         if (current())
           await team.navigate({
@@ -188,15 +186,12 @@ export function useFirstTask(
         attempt = { ...attempt, agentId: agent.id };
         attempt = save(attempt, current);
         if (!current() || attempt.phase === 'admitted') return;
-        uncertain ||=
-          attempt.phase === 'sending' || attempt.phase === undefined;
+        uncertain ||= attempt.phase === 'sending';
       }
       await workspaceApi.membership(attempt.roomId, attempt.agentId, true);
       if (!current()) return;
       const observed = readSessionReceipt(key, validReceipt);
-      uncertain ||=
-        observed?.id === attempt.id &&
-        (observed.phase === 'sending' || observed.phase === undefined);
+      uncertain ||= observed?.id === attempt.id && observed.phase === 'sending';
       const filename = `camp-first-task-${attempt.id.slice(0, 8)}.md`;
       attempt = {
         ...attempt,

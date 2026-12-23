@@ -57,7 +57,7 @@ func (m *Manager) connect(w http.ResponseWriter, r *http.Request, runner storage
 	}
 	hello := message.Hello
 	if hello.Version != p.Version {
-		reason := fmt.Sprintf("Upgrade required: Runner protocol %d does not match Server protocol %d. Install a matching Camp Runner package.", hello.Version, p.Version)
+		reason := fmt.Sprintf("Upgrade required: Runner protocol %d does not match Server protocol %d. Rebuild the Runner from the same Camp checkout as the Server.", hello.Version, p.Version)
 		if !m.IsOnline(runner.ID) {
 			if err := m.store.RecordRunnerConnectionIssue(ctx, runner.ID, reason); err != nil {
 				m.logger.Error("Could not record Runner compatibility", "code", errorCode(err))
@@ -71,7 +71,7 @@ func (m *Manager) connect(w http.ResponseWriter, r *http.Request, runner storage
 	if hello.StorageID != runner.StorageID || hello.BootID == "" || hello.Capabilities.Slots < 1 || hello.Capabilities.Slots > p.MaxSlots || (hello.Capabilities.Executor != "native" && hello.Capabilities.Executor != "fixture") || (hello.Capabilities.Executor == "fixture" && !m.config.AllowFixture) {
 		return
 	}
-	if p.ValidateInstallation(hello.Capabilities.Installation) != nil {
+	if hello.Capabilities.Fingerprint == "" {
 		return
 	}
 	caps, _ := json.Marshal(hello.Capabilities)

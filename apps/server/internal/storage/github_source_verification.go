@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -109,7 +110,7 @@ func githubSampleOutcome(sample sqlgen.RecentGitHubSourceProofRow, enabled bool,
 }
 
 func githubVerificationIssue(err error) (*WorkExecutionIssue, error) {
-	var issue *Error
+	var issue *rejection.Error
 	if errors.As(err, &issue) {
 		return &WorkExecutionIssue{Code: issue.Code, Message: issue.Message}, nil
 	}
@@ -147,10 +148,7 @@ func verifyGitHubRuleDelivery(ctx context.Context, q *sqlgen.Queries, p orchestr
 	if err != nil {
 		return nil, err
 	}
-	participants, err := taskParticipants(ctx, q, room, p.ParticipantAgentIDs)
-	if err == nil {
-		err = workCompletionRunnersCompatible(ctx, q, participants, true)
-	}
+	_, err = taskParticipants(ctx, q, room, p.ParticipantAgentIDs)
 	if issue, e := githubVerificationIssue(err); e != nil || issue != nil {
 		d.State, d.Issue = "blocked", issue
 		return d, e

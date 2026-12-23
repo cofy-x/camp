@@ -13,25 +13,25 @@ func TestExplicitTaskCommandsShareCanonicalJournalWithoutAutomaticAdmission(t *t
 	s, actor, member, room, writer, _ := taskFixture(t)
 	testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	task := startTask(t, s, actor, room, writer)
-	input := TaskOperation{RequestID: "canonical-input", Content: "Source text remains in its original task input."}
+	input := orchestration.TaskOperation{RequestID: "canonical-input", Content: "Source text remains in its original task input."}
 	var err error
 	task, err = s.OperateTask(member, task.ID, "inputs", input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which approach?"})
-	task, _ = s.GetTaskState(ctx, task.ID)
-	task, err = s.OperateTask(member, task.ID, "answers", TaskOperation{RequestID: "canonical-answer", Revision: task.Revision, QuestionID: task.Question.ID, Content: "Use the first approach."})
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which approach?"})
+	task, _ = s.GetTask(ctx, task.ID)
+	task, err = s.OperateTask(member, task.ID, "answers", orchestration.TaskOperation{RequestID: "canonical-answer", Revision: task.Revision, QuestionID: task.Question.ID, Content: "Use the first approach."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Is the direction approved?"})
-	task, _ = s.GetTaskState(ctx, task.ID)
-	task, err = s.OperateTask(actor, task.ID, "continue", TaskOperation{RequestID: "canonical-continue", Revision: task.Revision})
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Is the direction approved?"})
+	task, _ = s.GetTask(ctx, task.ID)
+	task, err = s.OperateTask(actor, task.ID, "continue", orchestration.TaskOperation{RequestID: "canonical-continue", Revision: task.Revision})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.OperateTask(actor, task.ID, "cancel", TaskOperation{RequestID: "canonical-cancel", Revision: task.Revision}); err != nil {
+	if _, err = s.OperateTask(actor, task.ID, "cancel", orchestration.TaskOperation{RequestID: "canonical-cancel", Revision: task.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	// Replays locate the original receipt even after cancellation, without a
@@ -79,7 +79,7 @@ func TestAutomationEvaluationViewIsFrozenSafeAndDoesNotExecute(t *testing.T) {
 	assertScalar(t, s, "SELECT count(*) FROM automation_evaluations WHERE status='running'", 1)
 	assertScalar(t, s, "SELECT sum(evaluations) FROM automation_usage", 1)
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 0)
-	assessment := orchestration.Assessment{Outcome: "accept", Goal: "Prepare a faithful document.", Reason: "The configured rules permit the request."}
+	assessment := orchestration.Assessment{Outcome: "execute", Goal: "Prepare a faithful document.", Reason: "The configured rules permit the request."}
 	if err = s.CompleteAutomationEvaluation(ctx, candidate.ID, assessment); err != nil {
 		t.Fatal(err)
 	}

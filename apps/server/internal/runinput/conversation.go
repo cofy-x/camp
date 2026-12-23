@@ -3,7 +3,6 @@ package runinput
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,15 +29,9 @@ func Conversation(ctx context.Context, reader ConversationReader, run storage.Ru
 		through = run.ContextThroughSeq
 	}
 	read := reader.ContextMessages
-	if run.TaskID != "" && run.TaskInputProtocol == 1 {
-		bounded, ok := reader.(interface {
-			TaskContextMessages(context.Context, string, string, int64, int64, string, int64) ([]storage.Message, error)
-		})
-		if !ok {
-			return "", errors.New("Bounded task history reader is unavailable")
-		}
+	if run.TaskID != "" {
 		read = func(ctx context.Context, room, thread string, after, through int64) ([]storage.Message, error) {
-			return bounded.TaskContextMessages(ctx, room, thread, after, through, run.TaskID, run.TaskInputRevision)
+			return reader.TaskContextMessages(ctx, room, thread, after, through, run.TaskID, run.TaskInputRevision)
 		}
 	}
 	messages, err := read(ctx, run.RoomID, run.ThreadRootID, after, through)

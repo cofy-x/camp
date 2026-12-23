@@ -47,11 +47,3 @@ WHERE a.runner_id=? AND a.status='finished' AND r.status='succeeded'
  AND json_extract(a.result,'$.status')='succeeded'
  AND json_extract(a.result,'$.cleanupConfirmed')=1
 ORDER BY r.updated_at,r.id LIMIT 1;
--- name: FirstRunnerUnrecordedSuccess :one
-SELECT r.id,r.updated_at FROM runs r JOIN run_attempts a ON a.run_id=r.id
-WHERE a.runner_id=? AND a.status='finished' AND r.status='succeeded'
- AND coalesce(json_extract(r.snapshot,'$.executor'),'')=''
- AND a.result_id<>'' AND length(a.result_hash)=64
- AND json_extract(a.result,'$.disposition')='committed'
- AND json_extract(a.result,'$.status')='succeeded'
-ORDER BY r.updated_at,r.id LIMIT 1;

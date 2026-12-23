@@ -1,10 +1,10 @@
 import { defineConfig } from '@playwright/test';
-import { browserFixture } from './scripts/browser-fixture';
+import { browserFixture } from './tests/browser/browser-fixture';
 
 const { baseURL } = browserFixture();
 
 export default defineConfig({
-  testDir: './tests',
+  testDir: './tests/browser',
   testMatch: '**/*.spec.ts',
   fullyParallel: false,
   workers: 1,
@@ -36,7 +36,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'node scripts/e2e-server.mjs',
+    command: 'node tests/browser/e2e-server.mjs',
     // The launcher publishes its private manifest only after its Server is healthy.
     wait: {
       stdout:

@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
@@ -16,17 +14,16 @@ import (
 
 // createAutomationTask uses an explicitly delegated sponsor without attributing
 // external text or the system's actions to that sponsor as an authored message.
-func createAutomationTask(ctx context.Context, q *sqlgen.Queries, c orchestration.Candidate, a orchestration.Assessment, matters ...*orchestration.WorkItem) (CollaborationTask, error) {
+func createAutomationTask(ctx context.Context, q *sqlgen.Queries, c orchestration.Candidate, a orchestration.Assessment, w *orchestration.WorkItem) (CollaborationTask, error) {
 	p := c.Policy
-	if (a.Outcome != "accept" && a.Outcome != "execute") || !p.Enabled || p.Mode != "auto" {
+	if w == nil || w.PolicyID != p.ID || w.OwnerUserID != p.OwnerUserID || w.RoomID != p.RoomID || a.Outcome != "execute" || !p.Enabled || p.Mode != "auto" {
 		return CollaborationTask{}, problem("invalid_task", "An automatic task requires an accepted automatic policy decision.")
 	}
-	in := CreateTaskInput{InputProtocol: 1, PagedResponse: true, Goal: strings.TrimSpace(a.Goal), ParticipantAgentIDs: p.ParticipantAgentIDs, FirstAgentID: p.FirstAgentID}
+	in := CreateTaskInput{Goal: strings.TrimSpace(a.Goal), ParticipantAgentIDs: p.ParticipantAgentIDs, FirstAgentID: p.FirstAgentID}
 	if len(c.Events) == 0 {
 		return CollaborationTask{}, problem("invalid_task", "An automatic task requires immutable source evidence.")
 	}
-	// Preserve sourceEventId as the legacy GitHub event resolver. Generic Room
-	// and GitHub provenance has a separate namespaced source identity.
+	// Keep the GitHub observation ID separate from the automation event ID.
 	in.SourceEventID = c.Events[0].ExternalEventID
 	if c.Events[0].MessageID != "" {
 		m, err := q.GetMessage(ctx, c.Events[0].MessageID)
@@ -38,7 +35,7 @@ func createAutomationTask(ctx context.Context, q *sqlgen.Queries, c orchestratio
 			in.ThreadRootID = m.ID
 		}
 	}
-	t, err := createTaskTx(ctx, q, p.RoomID, in, c.Budget, taskCreation{RequesterUserID: p.OwnerUserID, OriginAuthorKind: "system", OriginAuthorName: "Automation", MaxTurns: p.MaxTurns, MaxModelRequests: p.MaxModelRequests})
+	t, err := createWorkTask(ctx, q, w, in, c.Budget, taskCreation{RequesterUserID: p.OwnerUserID, OriginAuthorKind: "system", OriginAuthorName: "Automation", MaxTurns: p.MaxTurns, MaxModelRequests: p.MaxModelRequests})
 	if err != nil {
 		return t, err
 	}
@@ -59,15 +56,7 @@ func createAutomationTask(ctx context.Context, q *sqlgen.Queries, c orchestratio
 			return t, err
 		}
 	}
-	if len(matters) > 0 {
-		if err = attachWorkTask(ctx, q, matters[0], &t, t.MaxModelRequests); err != nil {
-			return t, err
-		}
-	}
-	if err = enqueueTaskRound(ctx, q, &t, p.FirstAgentID, in.Goal); err != nil {
-		return t, err
-	}
-	if err = saveTask(ctx, q, &t); err != nil {
+	if err = queueWorkTask(ctx, q, w, &t, p.FirstAgentID, in.Goal); err != nil {
 		return t, err
 	}
 	return t, recordAutomationTaskAdmission(ctx, q, t, c)
@@ -85,7 +74,7 @@ func deliverAutomationEvent(ctx context.Context, q *sqlgen.Queries, event orches
 		if err != nil {
 			return err
 		}
-		if t.stoppingOrFinished() {
+		if t.StoppingOrFinished() {
 			continue
 		}
 		if t.AutomationPolicyID != "" {
@@ -173,74 +162,35 @@ func appendAutomationTaskEvent(ctx context.Context, q *sqlgen.Queries, t *Collab
 	return changed, nil
 }
 
-// answerAutomationEvent recognizes a command only within an already authorized
-// subscription. It does not evaluate text or turn an external actor into a user.
-func answerAutomationEvent(ctx context.Context, tx *sql.Tx, event orchestration.SourceEvent, policy orchestration.Policy) (bool, error) {
-	fields := strings.Fields(event.Content)
-	if len(fields) == 0 || fields[0] != "/camp" || len(fields) < 2 || fields[1] != "answer" {
+// The live subscription, current question and confirmed external delivery
+// must all point to the same Task and conversation.
+func answerAutomationEvent(ctx context.Context, q *sqlgen.Queries, event orchestration.SourceEvent, policyID string, reply orchestration.TaskReply) (bool, error) {
+	raw, err := q.DeliveredTaskQuestion(ctx, sqlgen.DeliveredTaskQuestionParams{RoomID: event.RoomID, SourceID: event.SourceID, ThreadKey: event.ThreadKey, QuestionID: reply.QuestionID, PolicyID: policyID})
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	if !policy.Enabled || policy.Mode != "auto" || !policy.AllowAnswers || event.ActorKind != "user" || event.RoomID != policy.RoomID || event.SourceID != policy.SourceID || event.Kind != "issue_comment.created" || !slices.Contains(policy.AllowedActorIDs, event.ActorID) || len(fields) < 4 {
-		return false, nil
-	}
-	questionID := fields[2]
-	answer := strings.TrimSpace(event.Content)
-	for range 3 {
-		index := strings.IndexFunc(answer, unicode.IsSpace)
-		if index < 0 {
-			return false, nil
-		}
-		answer = strings.TrimLeftFunc(answer[index:], unicode.IsSpace)
-	}
-	if !validText(answer, MaxRunPromptSize, false) {
-		return false, nil
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT t.snapshot FROM automation_subscriptions s JOIN collaboration_tasks t ON t.id=s.task_id WHERE s.enabled=1 AND s.source_id=? AND s.thread_key=? AND t.room_id=? AND t.status='waiting_for_person'`, event.SourceID, event.ThreadKey, event.RoomID)
 	if err != nil {
-		return true, err
-	}
-	var target *CollaborationTask
-	for rows.Next() {
-		var raw string
-		if err = rows.Scan(&raw); err != nil {
-			rows.Close()
-			return true, err
-		}
-		t, e := taskSnapshot(raw)
-		if e != nil {
-			rows.Close()
-			return true, e
-		}
-		if t.Question != nil && t.Question.ID == questionID && t.Question.Answer == "" {
-			target = &t
-		}
-	}
-	if err = errors.Join(rows.Err(), rows.Close()); err != nil || target == nil {
 		return false, err
 	}
-	q := sqlgen.New(tx)
-	owner, ownerErr := q.GetUser(ctx, policy.OwnerUserID)
-	if ownerErr != nil || !owner.Enabled || automationSourceAvailable(ctx, q, policy) != nil {
-		return false, nil
-	}
-	if err = authorizeTask(ctx, q, *target); err != nil {
-		return false, nil
-	}
-	var sent int
-	if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM automation_deliveries WHERE task_id=? AND source_id=? AND status='sent' AND json_extract(value,'$.questionId')=? AND CAST(json_extract(value,'$.repositoryId') AS TEXT)||':'||CAST(json_extract(value,'$.number') AS TEXT)=?`, target.ID, event.SourceID, questionID, event.ThreadKey).Scan(&sent); err != nil {
+	target, err := taskSnapshot(raw)
+	if err != nil {
 		return false, err
 	}
-	if sent == 0 {
+	if err = authorizeTask(ctx, q, target); err != nil {
 		return false, nil
 	}
-	if _, err = appendAutomationTaskEvent(ctx, q, target, event); err != nil {
-		return true, err
+	plan, err := target.PlanAnswer(reply)
+	if err != nil {
+		return false, nil
 	}
-	target.Question.Answer, target.Question.AnswerSourceEventID, target.Question.AnsweredByExternalActorID = answer, event.ID, event.ActorID
-	if err = enqueueTaskRound(ctx, q, target, target.CurrentAgentID, "An authorized external participant answered the question. Process their answer and continue the original goal."); err != nil {
-		return true, err
+	target.TaskState = plan.State
+	if _, err = appendAutomationTaskEvent(ctx, q, &target, event); err != nil {
+		return false, err
 	}
-	return true, saveTask(ctx, q, target)
+	if err = enqueueTaskRound(ctx, q, &target, plan.Round.AgentID, plan.Round.Instruction); err != nil {
+		return false, err
+	}
+	return true, saveTask(ctx, q, &target)
 }
 
 func taskSubscription(row sqlgen.AutomationSubscription) orchestration.Subscription {
@@ -293,7 +243,7 @@ func (s *Store) SetTaskSubscription(ctx context.Context, id string, in orchestra
 		if e = taskManage(ctx, q, t); e != nil {
 			return e
 		}
-		if in.Enabled && t.stoppingOrFinished() {
+		if in.Enabled && t.StoppingOrFinished() {
 			return problem("task_finished", "A finished collaboration cannot receive new subscribed inputs.")
 		}
 		if e = validateTaskSubscription(ctx, q, t, in); e != nil {
@@ -322,9 +272,6 @@ func (s *Store) SetTaskSubscription(ctx context.Context, id string, in orchestra
 			return e
 		}
 		out = taskSubscription(sub)
-		if in.Enabled && t.InputProtocol != 1 {
-			t.InputProtocol = 1
-		}
 		if e = saveTask(ctx, q, &t); e != nil {
 			return e
 		}

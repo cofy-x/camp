@@ -152,7 +152,7 @@ func TestFeishuIngressRequiresEncryptedSignedScopedEventsAndRetainsOriginal(t *t
 	if !strings.Contains(activity.Body.String(), "bypass permissions") || strings.Contains(activity.Body.String(), feishuTestToken) {
 		t.Fatal("activity omitted safe preview or exposed token")
 	}
-	tasks, err := f.store.ListRoomTaskStates(context.Background(), f.room.ID)
+	tasks, err := f.store.ListRoomTasks(context.Background(), f.room.ID)
 	if err != nil || len(tasks) != 0 {
 		t.Fatal("source text granted execution", tasks, err)
 	}

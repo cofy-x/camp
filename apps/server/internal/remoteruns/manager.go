@@ -17,6 +17,7 @@ import (
 
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
@@ -104,7 +105,7 @@ func secret() string {
 	return hex.EncodeToString(bytes[:])
 }
 func digest(b []byte) string             { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
-func problem(code, message string) error { return &storage.Error{Code: code, Message: message} }
+func problem(code, message string) error { return rejection.New(code, message) }
 func (m *Manager) Wake() {
 	select {
 	case m.wake <- struct{}{}:
@@ -171,7 +172,7 @@ func (m *Manager) Send(ctx context.Context, room string, input storage.SendMessa
 func (m *Manager) GetRun(ctx context.Context, id string) (storage.Run, error) {
 	run, err := m.store.GetRun(ctx, id)
 	if err == nil && run.Status == "queued" {
-		run.WaitingReason, err = m.queueReason(ctx, run.RunnerID, run.TaskID)
+		run.WaitingReason = m.queueReason(run.RunnerID)
 	}
 	return run, err
 }
@@ -220,10 +221,6 @@ func (m *Manager) MaxConcurrent() int { return m.config.Concurrency }
 func (m *Manager) StorageSettings() configuration.StorageSettings {
 	return configuration.StorageSettings{DataDirectory: m.config.DataDir, Files: "Immutable Git resource versions", Versions: "SQLite publication and review records", Backups: "Stop the server and back up its complete data directory."}
 }
-func runnerSupportsReasoning(model configuration.Model, capabilityVersion int) bool {
-	return model.ReasoningEffort == "" || capabilityVersion == 1
-}
-
 func (m *Manager) Readiness(ctx context.Context) (configuration.Readiness, error) {
 	revision, model := m.models.Snapshot()
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
@@ -235,18 +232,14 @@ func (m *Manager) Readiness(ctx context.Context) (configuration.Readiness, error
 	if err != nil {
 		return configuration.Readiness{}, err
 	}
-	var ready, registered, upgradeReasoning bool
+	var ready, registered bool
 	firstTask := configuration.Diagnostic{Status: "unknown", Detail: "No successful native task has been recorded. Installation self-tests and fixture tasks do not verify model-backed native work."}
 	lastSelfTest := ""
 	for _, r := range runners {
 		registered = registered || !r.Revoked
 		c := r.capabilities
 		if r.Online && r.Enabled && !r.Revoked && c.Ready {
-			if r.ModelUpgradeRequired {
-				upgradeReasoning = true
-			} else {
-				ready = true
-			}
+			ready = true
 			if c.Readiness != nil && c.Readiness.CheckedAt > lastSelfTest {
 				lastSelfTest = c.Readiness.CheckedAt
 			}
@@ -263,9 +256,6 @@ func (m *Manager) Readiness(ctx context.Context) (configuration.Readiness, error
 	case ready:
 		runner.Status = "ready"
 		runner.Detail = "Connected Runners report execution ready. Agent routing and access are checked separately when work is submitted."
-	case upgradeReasoning:
-		runner.Issue = "runner_upgrade_required"
-		runner.Detail = "Update a connected Runner to use the configured reasoning setting."
 	case registered:
 		runner.Issue = "runner_unavailable"
 		runner.Detail = "No registered Runner is available. Check connectivity, access and local setup in Runners."
@@ -289,13 +279,10 @@ func (m *Manager) Readiness(ctx context.Context) (configuration.Readiness, error
 }
 
 type RunnerView struct {
-	EarlierTaskRunID       string `json:"earlierTaskRunId,omitempty"`
-	EarlierTaskSucceededAt string `json:"earlierTaskSucceededAt,omitempty"`
-	FirstTaskRunID         string `json:"firstTaskRunId"`
-	FirstTaskSucceededAt   string `json:"firstTaskSucceededAt"`
-	ModelConfigured        bool   `json:"modelConfigured"`
-	ModelCheckedAt         string `json:"modelCheckedAt"`
-	ModelUpgradeRequired   bool   `json:"modelUpgradeRequired,omitempty"`
+	FirstTaskRunID       string `json:"firstTaskRunId"`
+	FirstTaskSucceededAt string `json:"firstTaskSucceededAt"`
+	ModelConfigured      bool   `json:"modelConfigured"`
+	ModelCheckedAt       string `json:"modelCheckedAt"`
 	storage.Runner
 	Online       bool `json:"online"`
 	capabilities runnerprotocol.Capabilities
@@ -315,19 +302,13 @@ func (m *Manager) listRunners(ctx context.Context, model configuration.Model) ([
 		if err := json.Unmarshal(r.Capabilities, &view.capabilities); err != nil {
 			view.capabilities = runnerprotocol.Capabilities{}
 		}
-		view.ModelUpgradeRequired = view.capabilities.Ready && !runnerSupportsReasoning(model, view.capabilities.ReasoningEffortVersion)
 		if r.Runtime == "native" {
 			var e error
 			view.FirstTaskRunID, view.FirstTaskSucceededAt, e = m.store.FirstRunnerSuccess(ctx, r.ID)
 			if e != nil {
 				return nil, e
 			}
-			if view.FirstTaskRunID == "" {
-				view.EarlierTaskRunID, view.EarlierTaskSucceededAt, e = m.store.FirstRunnerUnrecordedSuccess(ctx, r.ID)
-				if e != nil {
-					return nil, e
-				}
-			}
+
 		}
 		out = append(out, view)
 	}
@@ -386,7 +367,7 @@ func expired(value string) bool {
 	return err != nil || !time.Now().Before(t)
 }
 func errorCode(err error) string {
-	var p *storage.Error
+	var p *rejection.Error
 	if errors.As(err, &p) {
 		return p.Code
 	}

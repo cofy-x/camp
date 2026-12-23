@@ -4,7 +4,7 @@ import type { Runner, SourceImport } from './api';
 
 export function runnerSetupCommand(origin: string, name: string) {
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  return `./camp runner setup --server ${quote(origin)} --name ${quote(name)}`;
+  return `./dist/camp runner setup --server ${quote(origin)} --name ${quote(name)}`;
 }
 
 export function runnerStatus(runner: Runner) {
@@ -24,9 +24,7 @@ export function runnerRuntime(runner: Runner) {
   )
     return 'Test executor';
   if (
-    ['native-local', 'native-layerfs-worker'].includes(
-      runner.capabilities.workspace ?? '',
-    ) &&
+    runner.capabilities.workspace === 'native-local' &&
     runner.capabilities.sandbox === 'seatbelt'
   )
     return 'Mac native';
@@ -39,13 +37,10 @@ export function runnerAdapters(runner: Runner) {
     runner.capabilities;
   const labels: Record<string, string> = {
     'native-local': 'Native local directory',
-    'native-layerfs-worker': 'Native directory with LayerFS worker',
     layerfs: 'LayerFS',
     seatbelt: 'Seatbelt',
     'linux-container': 'Linux container',
     'local-capture': 'Sealed local capture',
-    'layerfs-disposable+native-capture':
-      'LayerFS checkpoint and native capture',
   };
   const reported = (value?: string) =>
     value ? (labels[value] ?? 'Unrecognized adapter') : '';
@@ -54,10 +49,7 @@ export function runnerAdapters(runner: Runner) {
     sandbox: reported(sandbox),
     checkpoint: reported(checkpoint),
     layerfsVersion:
-      workspace === 'layerfs' ||
-      workspace === 'native-layerfs-worker' ||
-      checkpoint === 'layerfs' ||
-      checkpoint === 'layerfs-disposable+native-capture'
+      workspace === 'layerfs' || checkpoint === 'layerfs'
         ? layerfsVersion
         : undefined,
   };

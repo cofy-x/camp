@@ -113,7 +113,7 @@ func TestRemoteCollaborationHandoffQuestionRestartAndOnePublication(t *testing.T
 	if receipt.Disposition != "committed" {
 		t.Fatal(receipt)
 	}
-	answer := storage.TaskOperation{RequestID: "answer-once", Revision: restored.Revision, QuestionID: restored.Question.ID, Content: "Internal team"}
+	answer := orchestration.TaskOperation{RequestID: "answer-once", Revision: restored.Revision, QuestionID: restored.Question.ID, Content: "Internal team"}
 	accepted, err := h.manager.Load().OperateTask(h.actor, task.ID, "answers", answer)
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestRemoteCollaborationCancellationStopsOnlyItsActiveRound(t *testing.T) {
 		t.Fatal(other)
 	}
 	task, _ = h.store.GetTask(h.ctx, task.ID)
-	cancellation := storage.TaskOperation{RequestID: "cancel-once", Revision: task.Revision}
+	cancellation := orchestration.TaskOperation{RequestID: "cancel-once", Revision: task.Revision}
 	if _, err = h.manager.Load().OperateTask(h.actor, task.ID, "cancel", cancellation); err != nil {
 		t.Fatal(err)
 	}

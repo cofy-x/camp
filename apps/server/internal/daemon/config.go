@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -24,11 +25,9 @@ import (
 )
 
 type Config struct {
-	BundleDir         string                `json:"bundleDir,omitempty"`
-	RuntimeSource     string                `json:"runtimeSource,omitempty"`
+	SourceRoot        string                `json:"sourceRoot,omitempty"`
+	NodePath          string                `json:"nodePath,omitempty"`
 	DockerSocket      string                `json:"dockerSocket,omitempty"`
-	DockerBinary      string                `json:"dockerBinary,omitempty"`
-	WorkspaceBackend  string                `json:"workspaceBackend,omitempty"`
 	ServerURL         string                `json:"serverUrl"`
 	RunnerID          string                `json:"runnerId"`
 	Credential        string                `json:"credential"`
@@ -45,7 +44,6 @@ type Config struct {
 	DataDir           string                `json:"-"`
 	Native            nativeexecutor.Config `json:"-"`
 	NativeUnavailable string                `json:"-"`
-	Installation      *p.Installation       `json:"-"`
 }
 
 func validateSources(sources map[string]string) error {
@@ -74,14 +72,10 @@ func LoadConfig(directory string) (Config, error) {
 		return Config{}, err
 	}
 	var config Config
-	if err = json.Unmarshal(data, &config); err != nil {
-		return config, err
-	}
-	if !validRuntimeSource(config.RuntimeSource) {
-		return config, errors.New("Runtime source must be github or server")
-	}
-	if err := nativeexecutor.ValidateWorkspaceBackend(config.WorkspaceBackend); err != nil {
-		return config, err
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&config); err != nil || !errors.Is(decoder.Decode(new(any)), io.EOF) {
+		return Config{}, errors.New("Invalid or unsupported Runner configuration. Choose a separate data directory for a new Runner")
 	}
 	config.DataDir, err = filepath.Abs(directory)
 	return config, err
@@ -171,9 +165,6 @@ func httpClient(config Config) (*http.Client, error) {
 // join persists registration identity before sending it, so a lost enrollment
 // response can recover the same Runner without spending another join token.
 func join(ctx context.Context, config Config, previous *Config, token string) (Config, error) {
-	if !validRuntimeSource(config.RuntimeSource) {
-		return config, errors.New("Runtime source must be github or server")
-	}
 	if err := validateSources(config.Sources); err != nil {
 		return config, err
 	}
@@ -277,23 +268,6 @@ func requestJSON(ctx context.Context, client *http.Client, config Config, method
 type httpError struct{ Status int }
 
 func (e *httpError) Error() string { return fmt.Sprintf("Camp request failed (HTTP %d)", e.Status) }
-
-func validRuntimeSource(value string) bool {
-	return value == "" || value == "github" || value == "server"
-}
-
-// Stopped setup applies each explicit local grant to the registration it owns.
-func (r *Registration) SaveWorkspaceBackend(backend string) error {
-	if err := nativeexecutor.ValidateWorkspaceBackend(backend); err != nil {
-		return err
-	}
-	if r.Config.Executor != "native" {
-		return errors.New("Workspace selection requires the native executor")
-	}
-	next := r.Config
-	next.WorkspaceBackend = backend
-	return r.save(next)
-}
 
 func (r *Registration) SaveToolRoots(roots []string) error {
 	resolved, err := nativeexecutor.ResolveToolRoots(r.Config.DataDir, roots)

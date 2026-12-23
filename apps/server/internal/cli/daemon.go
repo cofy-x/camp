@@ -64,16 +64,14 @@ func runRunnerWithInput(ctx context.Context, args []string, output io.Writer, in
   config show --data-dir /private/camp-runner [--json]
   service <install|start|stop|status|enable-boot|disable-boot|remove> --data-dir /private/camp-runner
 
-Setup connects to Camp, installs its fixed runtime once, and checks isolated
-execution without a model request. Linux setup also prepares the execution image.
-The offline package includes the same runtime. Verified downloads are reused.
-Model settings stay on Camp Server. No separate DSH or LayerFS installation is needed.
+Run setup from a built Camp checkout with its pinned Node on PATH. Setup saves
+the source and Node paths for later runs and checks local execution without
+a model request. Model settings stay on Camp Server.
 Scripts provide --server, --name, --data-dir and --code-file explicitly.
 Native Runner supports macOS 15+ on Apple Silicon with an unprivileged account,
 or Ubuntu 24.04 amd64 with root, Docker, FUSE and Bubblewrap. Mac commands use
-Seatbelt and a private local workspace. The optional LayerFS checkpoint backend
-requires a local ARM64 Docker engine; Mac commands need no host FUSE. Use the same
-account and private data directory for setup, run and service.
+Seatbelt and a private local workspace. Use the same account and private data
+directory for setup, run and service.
 
 Options:
   --data-dir path    Private Runner storage (default: user config directory/camp/runner)
@@ -88,11 +86,6 @@ Options:
   --tool-root path   Mac read/execute grant for a tool directory (repeatable; replaces saved grants)
   --clear-tool-roots Revoke all saved Mac tool grants during stopped setup
   --docker-socket path Local Docker socket (default /var/run/docker.sock)
-  --docker-binary path Mac administrative Docker executable, saved for foreground/service use
-  --worker-image path Optional matching Linux ARM64 worker archive, verified before load
-  --workspace-backend native-local|layerfs-worker Explicit Mac workspace choice during stopped setup
-  --runtime-source github|server Public release (default) or an explicitly staged Server mirror
-  --development-runtime Use installed source runtimes (contributors only)
 
 Setup never installs a system service. Service installation, starting it, and
 running it at boot are separate explicit actions. Removing a service keeps data.
@@ -106,20 +99,17 @@ On Mac use service enable-login / disable-login to choose login startup.
 	if args[0] == "config" {
 		return runRunnerConfig(args[1:], output)
 	}
-	if args[0] == "checkpoint" {
-		return runRunnerCheckpoint(ctx, args[1:], output)
-	}
 	action := args[0]
 	if action != "setup" && action != "run" && action != "status" {
 		return fmt.Errorf("Unknown Runner command %q", action)
 	}
 	flags := flag.NewFlagSet("runner "+action, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	var directory, server, name, codeFile, caFile, executor, bundle, docker, runtimeSource, workspaceBackend, dockerBinary, workerImage string
+	var directory, server, name, codeFile, caFile, executor, docker string
 	var slots int
 	var sources sourceFlags
 	var toolRoots toolRootFlags
-	var development, clearToolRoots, replaceSources, clearSources, jsonOutput, serviceLogs bool
+	var clearToolRoots, replaceSources, clearSources, jsonOutput, serviceLogs bool
 	flags.StringVar(&directory, "data-dir", "", "private Runner directory")
 	if action == "run" {
 		flags.BoolVar(&serviceLogs, "service-logs", false, "managed private bounded service logs")
@@ -140,12 +130,6 @@ On Mac use service enable-login / disable-login to choose login startup.
 		flags.Var(&toolRoots, "tool-root", "approved Mac tool directory; replaces saved tool roots")
 		flags.BoolVar(&clearToolRoots, "clear-tool-roots", false, "revoke saved Mac tool grants")
 		flags.StringVar(&executor, "executor", "native", "native or explicit fixture protocol tests")
-		flags.StringVar(&bundle, "bundle-dir", runnerBundleDirectory(), "Camp installation directory")
-		flags.StringVar(&runtimeSource, "runtime-source", "", "github release or server mirror")
-		flags.BoolVar(&development, "development-runtime", false, "use an explicitly configured source checkout runtime")
-		flags.StringVar(&workspaceBackend, "workspace-backend", "", "explicit stopped workspace backend selection")
-		flags.StringVar(&dockerBinary, "docker-binary", "", "absolute administrative Docker executable")
-		flags.StringVar(&workerImage, "worker-image", "", "optional fixed checkpoint worker image archive")
 	}
 	if action != "status" {
 		flags.StringVar(&docker, "docker-socket", daemonDefault("CAMP_DOCKER_SOCKET", "/var/run/docker.sock"), "local Docker socket")
@@ -156,8 +140,7 @@ On Mac use service enable-login / disable-login to choose login startup.
 	if flags.NArg() != 0 {
 		return errors.New("Runner commands do not accept positional arguments")
 	}
-	explicitCode, explicitDocker, explicitCA, explicitRuntime := false, false, false, false
-	explicitWorkspace, explicitExecutor := false, false
+	explicitCode, explicitDocker, explicitCA, explicitExecutor := false, false, false, false
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "code-file":
@@ -166,10 +149,6 @@ On Mac use service enable-login / disable-login to choose login startup.
 			explicitDocker = true
 		case "ca-file":
 			explicitCA = true
-		case "runtime-source":
-			explicitRuntime = true
-		case "workspace-backend":
-			explicitWorkspace = true
 		case "executor":
 			explicitExecutor = true
 		}
@@ -199,30 +178,15 @@ On Mac use service enable-login / disable-login to choose login startup.
 		}
 		defer runner.Close()
 		config := &runner.Config
-		bundle = runnerBundleDirectory()
-		if bundle == "" {
-			bundle = config.BundleDir
-		}
-		if config.Executor == "native" && hasRuntimePin() {
-			pin, err := compiledRuntimePin()
-			if err != nil {
-				return err
-			}
-			bundle = pin.cache(config.DataDir)
-			if _, err := verifyPinnedRuntime(bundle, pin); err != nil {
-				config.NativeUnavailable = "The fixed runtime is missing or failed verification. Stop this Runner and repeat setup with the same data directory: " + err.Error()
-			} else {
-				config.Installation = installationFromPin(pin)
-			}
-		} else if bundle != "" && config.Executor == "native" {
-			if _, err := verifyRunnerBundle(bundle); err != nil {
-				config.NativeUnavailable = err.Error()
-			}
-		}
 		if explicitDocker || config.DockerSocket == "" {
 			config.DockerSocket = docker
 		}
-		config.Native = runnerNative(bundle, config.DockerSocket)
+		if config.Executor == "native" {
+			config.Native, err = sourceRuntime(*config)
+			if err != nil {
+				config.NativeUnavailable = err.Error()
+			}
+		}
 		if serviceLogs {
 			logs, err := servicelog.Open(filepath.Join(config.DataDir, "logs"), "runner.log")
 			if err != nil {
@@ -246,11 +210,8 @@ On Mac use service enable-login / disable-login to choose login startup.
 		if !explicitExecutor {
 			executor = previous.Executor
 		}
-		if dockerBinary == "" {
-			dockerBinary = previous.DockerBinary
-		}
-		if !explicitWorkspace {
-			workspaceBackend = previous.WorkspaceBackend
+		if executor != previous.Executor {
+			return errors.New("Use the executor of this registration or choose another private directory")
 		}
 		if !explicitDocker && previous.DockerSocket != "" {
 			docker = previous.DockerSocket
@@ -258,15 +219,6 @@ On Mac use service enable-login / disable-login to choose login startup.
 		if !explicitCA {
 			caFile = previous.CAFile
 		}
-		if !explicitRuntime {
-			runtimeSource = previous.RuntimeSource
-		}
-	}
-	if runtimeSource != "" && runtimeSource != "github" && runtimeSource != "server" {
-		return errors.New("Runtime source must be github or server")
-	}
-	if err := nativeexecutor.ValidateWorkspaceBackend(workspaceBackend); err != nil {
-		return err
 	}
 	if clearToolRoots && len(toolRoots) > 0 {
 		return errors.New("Choose --tool-root or --clear-tool-roots")
@@ -310,55 +262,22 @@ On Mac use service enable-login / disable-login to choose login startup.
 	if !filepath.IsAbs(docker) {
 		return errors.New("Choose an absolute local Docker socket")
 	}
-	// A new identity must not be enrolled on an unsuitable host. Existing
-	// registrations keep the repair path that persists corrected installation
-	// settings and failed observations without replacing their identity.
-	if workspaceBackend == "layerfs-worker" {
-		dockerBinary, err = nativeexecutor.SelectedDockerClient(dockerBinary)
+	// Resolve once at setup. Services have a different working directory and PATH.
+	var sourceRoot, nodePath string
+	if executor == "native" {
+		sourceRoot, nodePath, err = resolveSourceRuntime(ctx)
 		if err != nil {
 			return err
 		}
-	} else if workerImage != "" {
-		return errors.New("--worker-image requires --workspace-backend layerfs-worker")
-	}
-	if executor == "native" && needsCode {
-		report := nativeexecutor.HostChecks(nativeexecutor.Config{DockerSocket: docker, DockerBinary: dockerBinary, WorkspaceBackend: workspaceBackend})
-		for _, check := range report.Checks {
-			if check.Status != "passed" {
-				if err := json.NewEncoder(output).Encode(report); err != nil {
-					return err
+		if needsCode {
+			report := nativeexecutor.HostChecks(nativeexecutor.Config{DockerSocket: docker})
+			for _, check := range report.Checks {
+				if check.Status != "passed" {
+					if err := json.NewEncoder(output).Encode(report); err != nil {
+						return err
+					}
+					return errors.New("Complete the native host requirements before connecting a Runner")
 				}
-				return errors.New("Complete the native host requirements before connecting a Runner. Use the same account and private data directory for setup and operation")
-			}
-		}
-	}
-	var installationErr error
-	var managedPin *runtimePin
-	var manifest bundleManifest
-	launcherBundle := bundle
-	if executor == "native" && !development {
-		if bundle == "" || hasRuntimePin() {
-			pin, err := compiledRuntimePin()
-			if err != nil {
-				return err
-			}
-			managedPin = &pin
-			if runtimeSource == "github" && pin.ReleaseVersion == "" {
-				return errors.New("This development installer has no GitHub release; use --runtime-source server")
-			}
-			bundle, launcherBundle = "", ""
-		} else {
-			bundle, err = filepath.Abs(bundle)
-			if err != nil {
-				return err
-			}
-			err = installationPhase(ctx, output, "Checking Camp Runner installation", 0, func(progress *installPhase) error {
-				var e error
-				manifest, e = verifyRunnerBundleContext(ctx, bundle, progress)
-				return e
-			})
-			if err != nil {
-				return err
 			}
 		}
 	}
@@ -404,7 +323,7 @@ On Mac use service enable-login / disable-login to choose login startup.
 			return errors.New("The connection code is too large")
 		}
 	}
-	registration, err := daemon.BeginSetup(ctx, daemon.Config{DataDir: directory, ServerURL: strings.TrimRight(server, "/"), Name: name, CAFile: caFile, CAFileSet: explicitCA, Executor: executor, Slots: slots, Sources: sources, ToolRoots: toolRoots, BundleDir: bundle, DockerSocket: docker, RuntimeSource: runtimeSource}, previous, string(data))
+	registration, err := daemon.BeginSetup(ctx, daemon.Config{DataDir: directory, ServerURL: strings.TrimRight(server, "/"), Name: name, CAFile: caFile, CAFileSet: explicitCA, Executor: executor, Slots: slots, Sources: sources, ToolRoots: toolRoots, SourceRoot: sourceRoot, NodePath: nodePath, DockerSocket: docker}, previous, string(data))
 	if err != nil {
 		return err
 	}
@@ -419,100 +338,39 @@ On Mac use service enable-login / disable-login to choose login startup.
 			return err
 		}
 	}
-	if explicitWorkspace {
-		if err := registration.SaveWorkspaceBackend(workspaceBackend); err != nil {
-			return err
-		}
-	}
-	fmt.Fprintln(output, "Connected account:", registration.Config.Name, "— registration saved.")
-	if err := registration.SaveRuntimeSettings(docker, dockerBinary, runtimeSource); err != nil {
+	if err := registration.SaveRuntimeSettings(sourceRoot, nodePath, docker); err != nil {
 		return err
 	}
-	if managedPin != nil {
-		bundle, manifest, err = installRunnerRuntime(ctx, registration, *managedPin, output)
+	fmt.Fprintln(output, "Connected account:", registration.Config.Name, "— registration saved.")
+	if registration.Config.Executor == "native" {
+		report, err := saveRunnerReadiness(ctx, registration)
 		if err != nil {
 			return err
 		}
+		if err := json.NewEncoder(output).Encode(report); err != nil {
+			return err
+		}
+		if !report.Ready {
+			return errors.New("Runner registration is saved, but execution needs attention. Correct the reported issue and repeat setup")
+		}
 	}
-	if registration.Config.Executor == "native" && !development && runtime.GOOS == "linux" {
-		installationErr = installationPhase(ctx, output, "Preparing fixed Linux execution image", 0, func(_ *installPhase) error {
-			return loadRunnerImage(ctx, bundle, registration.Config.DockerSocket, manifest.LayerFS.Image)
-		})
-	}
-	if workerImage != "" && registration.Config.WorkspaceBackend != "layerfs-worker" {
-		return errors.New("The selected workspace backend changed before preparing the worker image. Repeat stopped setup")
-	}
-	if registration.Config.Executor == "native" && !development && registration.Config.WorkspaceBackend == "layerfs-worker" {
-		installationErr = installationPhase(ctx, output, "Preparing optional checkpoint worker image", 0, func(_ *installPhase) error {
-			return loadCheckpointImage(ctx, registration.Config.DataDir, workerImage, registration.Config.DockerBinary, registration.Config.DockerSocket, manifest.CheckpointWorker)
-		})
-	}
-	if err = registration.ActivateBundle(bundle); err != nil {
+	executable, err := os.Executable()
+	if err != nil {
 		return err
 	}
-	if managedPin != nil {
-		if err := saveRunnerInstallation(registration, *managedPin); err != nil {
-			return err
-		}
-	}
-	if registration.Config.Executor == "native" {
-		var report p.ReadinessReport
-		var readinessErr error
-		phaseErr := installationPhase(ctx, output, "Runner self-test", 0, func(_ *installPhase) error {
-			report, readinessErr = saveRunnerReadiness(ctx, registration, installationErr)
-			if readinessErr != nil {
-				return readinessErr
-			}
-			if !report.Ready {
-				return errors.New("Runner registration is saved, but execution needs attention. Correct the reported issue and repeat setup")
-			}
-			return nil
-		})
-		if readinessErr != nil {
-			return readinessErr
-		}
-		if phaseErr != nil && report.CheckedAt == "" {
-			return phaseErr
-		}
-		if err = json.NewEncoder(output).Encode(report); err != nil {
-			return err
-		}
-		if phaseErr != nil {
-			return phaseErr
-		}
-	}
-	return runnerNextSteps(output, launcherBundle, directory)
+	return runnerNextSteps(output, executable, directory)
 }
 
-func runnerNative(bundle, docker string) nativeexecutor.Config {
-	config := nativeexecutor.Config{RuntimeDir: daemonDefault("CAMP_DSH_RUNTIME", "tools/dsh-runtime"), LayerFSRuntimeDir: daemonDefault("CAMP_LAYERFS_RUNTIME", "tools/layerfs-runtime"), SandboxHelper: daemonDefault("CAMP_SANDBOX_HELPER", "dist/camp-sandbox"), NodePath: daemonDefault("CAMP_DSH_NODE", "node"), DockerSocket: docker}
-	config.WorkerRuntimeDir = daemonDefault("CAMP_LAYERFS_WORKER_RUNTIME", "tools/layerfs-worker")
-	if bundle != "" {
-		config.RuntimeDir = filepath.Join(bundle, "runtime/dsh-runtime")
-		config.LayerFSRuntimeDir = filepath.Join(bundle, "runtime/layerfs-runtime")
-		config.SandboxHelper = filepath.Join(bundle, "bin/camp-sandbox")
-		config.NodePath = filepath.Join(bundle, "bin/node")
-		config.WorkerRuntimeDir = filepath.Join(bundle, "runtime/layerfs-worker")
-	}
-	return config
-}
-
-// Setup owns the journal lock through publishing its observations. It must not
-// overwrite a running daemon's readiness or clean any of its native state.
-func saveRunnerReadiness(ctx context.Context, registration *daemon.Registration, installationErr error) (p.ReadinessReport, error) {
+// Setup owns the directory lock until it publishes the observation.
+func saveRunnerReadiness(ctx context.Context, registration *daemon.Registration) (p.ReadinessReport, error) {
 	saved := registration.Config
-	config := registration.NativeConfig(runnerNative(saved.BundleDir, saved.DockerSocket))
-	config.WorkerDataRoot = saved.DataDir
-	report := nativeexecutor.HostChecks(config)
-	readinessExecutionFingerprint := ""
-	if installationErr != nil {
-		report.Checks = append(report.Checks, p.ReadinessCheck{ID: "image", Label: "Bundled execution image", Status: "failed", Detail: installationErr.Error()})
-	} else {
-		report, readinessExecutionFingerprint = probeRunner(ctx, saved.DataDir, config)
+	config, err := sourceRuntime(saved)
+	if err != nil {
+		return p.ReadinessReport{}, err
 	}
-	fingerprint := ""
-	if report.Ready {
-		fingerprint = readinessExecutionFingerprint
+	report, fingerprint := probeRunner(ctx, saved.DataDir, registration.NativeConfig(config))
+	if !report.Ready {
+		fingerprint = ""
 	}
 	return report, daemon.WriteBoundReadiness(saved, report, fingerprint)
 }
@@ -538,7 +396,7 @@ func probeRunner(ctx context.Context, directory string, config nativeexecutor.Co
 	}
 	if err != nil {
 		report.Ready = false
-		report.Checks = append(report.Checks, p.ReadinessCheck{ID: "runtime", Label: "Bundled execution runtime", Status: "failed", Detail: err.Error()})
+		report.Checks = append(report.Checks, p.ReadinessCheck{ID: "runtime", Label: "Local execution runtime", Status: "failed", Detail: err.Error()})
 	}
 	return report, fingerprint
 }

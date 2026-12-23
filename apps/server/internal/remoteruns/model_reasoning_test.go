@@ -6,55 +6,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
-
-func TestReasoningRequiresAdvertisedRunnerSupportWithoutChangingProviderDefault(t *testing.T) {
-	for _, effort := range []string{"", "off"} {
-		t.Run("effort="+effort, func(t *testing.T) {
-			manager, store, actor, attempt, _ := proxyFixture(t, "http://127.0.0.1:1", effort)
-			run, err := store.GetRun(actor, attempt.RunID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			runner, err := store.GetRunner(actor, run.RunnerID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// Model the exact report from an older otherwise-ready Runner. The
-			// stopped scheduler keeps this test free of execution/model calls.
-			if _, err = store.ConnectRunner(actor, runner.ID, storage.RunnerConnection{StorageID: runner.StorageID, Runtime: "native", Slots: 1, Capabilities: json.RawMessage(`{"executor":"native","ready":true}`)}); err != nil {
-				t.Fatal(err)
-			}
-			manager.mu.Lock()
-			manager.peers[runner.ID] = &peer{lastSeen: time.Now()}
-			manager.mu.Unlock()
-			defer func() {
-				manager.mu.Lock()
-				delete(manager.peers, runner.ID)
-				manager.mu.Unlock()
-			}()
-			report, err := manager.Readiness(actor)
-			if err != nil || report.Ready != (effort == "") {
-				t.Fatal("Runner readiness ignored explicit reasoning compatibility", report, err)
-			}
-			_, err = manager.buildInput(actor, run, attempt)
-			if effort == "" {
-				if err != nil {
-					t.Fatal("provider-default work stopped accepting existing Runners", err)
-				}
-			} else if err == nil || !strings.Contains(err.Error(), "Update the assigned Runner") {
-				t.Fatal("explicit reasoning reached an incompatible Runner", err)
-			}
-		})
-	}
-}
 
 func TestExplicitReasoningRemainsFrozenAndMismatchesAreNotCharged(t *testing.T) {
 	var calls atomic.Int32

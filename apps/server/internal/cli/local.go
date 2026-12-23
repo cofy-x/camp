@@ -106,7 +106,7 @@ func runLocal(ctx context.Context, args []string, output io.Writer) error {
 func localRunnerGuidance(goos, goarch string) string {
 	if goos == "darwin" {
 		if goarch == "arm64" {
-			return "Mac Server: on macOS 15+ Apple Silicon, connect this Mac with camp runner setup using a browser connection code. A supported Linux Runner is also available."
+			return "Mac Server: on macOS 15+ Apple Silicon, connect this Mac with ./dist/camp runner setup using a browser connection code. A supported Linux Runner is also available."
 		}
 		return "Intel Mac Server: connect a supported Apple Silicon Mac (macOS 15+) or Linux Runner for Agent work. Intel Mac native Runner execution is not supported."
 	}

@@ -37,7 +37,7 @@ describe('remote execution facts', () => {
     expect(
       runnerSetupCommand('https://camp.example', "Studio's $(touch unsafe)"),
     ).toBe(
-      "./camp runner setup --server 'https://camp.example' --name 'Studio'\\''s $(touch unsafe)'",
+      "./dist/camp runner setup --server 'https://camp.example' --name 'Studio'\\''s $(touch unsafe)'",
     );
   });
   it('labels a test executor independently from connection and readiness', () => {
@@ -98,28 +98,28 @@ describe('remote execution facts', () => {
       }),
     ).toBe('Linux native');
   });
-  it('recognizes hybrid Mac facts and only displays an applicable reported LayerFS version', () => {
-    const hybrid: Runner = {
+  it('recognizes Linux facts and only displays an applicable reported LayerFS version', () => {
+    const linux: Runner = {
       ...runner,
       runtime: 'native',
       capabilities: {
         executor: 'native',
-        workspace: 'native-layerfs-worker',
-        sandbox: 'seatbelt',
-        checkpoint: 'layerfs-disposable+native-capture',
-        layerfsVersion: '1.1.0',
+        workspace: 'layerfs',
+        sandbox: 'linux-container',
+        checkpoint: 'layerfs',
+        layerfsVersion: '2.0.0',
       },
     };
-    expect(runnerRuntime(hybrid)).toBe('Mac native');
-    expect(runnerAdapters(hybrid)).toEqual({
-      workspace: 'Native directory with LayerFS worker',
-      sandbox: 'Seatbelt',
-      checkpoint: 'LayerFS checkpoint and native capture',
-      layerfsVersion: '1.1.0',
+    expect(runnerRuntime(linux)).toBe('Linux native');
+    expect(runnerAdapters(linux)).toEqual({
+      workspace: 'LayerFS',
+      sandbox: 'Linux container',
+      checkpoint: 'LayerFS',
+      layerfsVersion: '2.0.0',
     });
     expect(
       runnerAdapters({
-        ...hybrid,
+        ...linux,
         capabilities: {
           workspace: 'native-local',
           checkpoint: 'local-capture',
@@ -129,14 +129,14 @@ describe('remote execution facts', () => {
     ).toBeUndefined();
     expect(
       runnerAdapters({
-        ...hybrid,
+        ...linux,
         capabilities: { workspace: 'future-workspace' },
       }),
     ).toMatchObject({
       workspace: 'Unrecognized adapter',
       layerfsVersion: undefined,
     });
-    expect(runnerAdapters({ ...hybrid, capabilities: {} })).toEqual({
+    expect(runnerAdapters({ ...linux, capabilities: {} })).toEqual({
       workspace: '',
       sandbox: '',
       checkpoint: '',

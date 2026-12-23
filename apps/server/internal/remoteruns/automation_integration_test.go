@@ -82,7 +82,7 @@ func TestAutomationObservedAssessmentQuestionExternalAnswerAndOnePublication(t *
 		if _, loaded := assessments.LoadOrStore(candidate.ID, true); loaded {
 			t.Error("a frozen assessment was sent to the provider twice")
 		}
-		assessment := orchestration.Assessment{Outcome: "accept", CompletionCriteria: "The requested guide is published and all outgoing comments have confirmed receipts.", Goal: "[fixture:ask-person] Prepare a release guide, ask who should receive it, and finish.", Reason: "A release guide request matches the policy."}
+		assessment := orchestration.Assessment{Outcome: "execute", CompletionCriteria: "The requested guide is published and all outgoing comments have confirmed receipts.", Goal: "[fixture:ask-person] Prepare a release guide, ask who should receive it, and finish.", Reason: "A release guide request matches the policy."}
 		if strings.Contains(candidate.Events[len(candidate.Events)-1].Content, "Additional context") {
 			assessment = orchestration.Assessment{Outcome: "ignore", Reason: "This is context for the existing active guide task."}
 		}
@@ -290,10 +290,29 @@ func TestAutomationObservedAssessmentQuestionExternalAnswerAndOnePublication(t *
 			t.Fatalf("external original was attributed to a Camp member: %+v", input)
 		}
 	}
-	remoteEventually(t, 5*time.Second, "the published matter did not complete after confirmed effects", func() bool {
-		w, err := h.store.GetWorkItem(h.actor, finished.WorkItemID)
-		return err == nil && w.Status == "completed" && w.Usage.Tasks == 1
-	})
+	// Model criteria do not grant automatic completion. The authenticated owner
+	// accepts each publication after the external receipts have settled.
+	confirmPublication := func(workID string) {
+		t.Helper()
+		var work orchestration.WorkItem
+		remoteEventually(t, 5*time.Second, "the published matter did not request confirmation", func() bool {
+			var err error
+			work, err = h.store.GetWorkItem(h.actor, workID)
+			return err == nil && work.Status == "waiting_for_person" && work.QuestionKind == orchestration.WorkQuestionCompletion
+		})
+		if work.CompletionMode != "human" || work.Usage.Tasks != 1 {
+			t.Fatal("Assessment changed the completion authority or task count", work)
+		}
+		_, err := h.store.OperateWorkItem(h.actor, workID, orchestration.WorkItemOperation{RequestID: "confirm-" + workID, Revision: work.Revision, Kind: "complete", Comment: "The published guide is complete."}, orchestration.ExecutionBudget{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		remoteEventually(t, 5*time.Second, "the confirmed publication did not settle", func() bool {
+			current, err := h.store.GetWorkItem(h.actor, workID)
+			return err == nil && current.Status == "completed"
+		})
+	}
+	confirmPublication(finished.WorkItemID)
 	if sourceCalls.Load() != 3 || followUpCalls.Load() < 1 || modelCalls.Load() != sourceCalls.Load()+followUpCalls.Load() {
 		t.Fatalf("source intake replayed or the matter failed to follow up: source=%d followUp=%d total=%d", sourceCalls.Load(), followUpCalls.Load(), modelCalls.Load())
 	}
@@ -307,8 +326,5 @@ func TestAutomationObservedAssessmentQuestionExternalAnswerAndOnePublication(t *
 		t.Fatal("new request changed the completed task", unchanged, err)
 	}
 	next := h.taskState(t, newAdmission.TaskID, "completed")
-	remoteEventually(t, 5*time.Second, "the follow-up matter did not settle", func() bool {
-		w, err := h.store.GetWorkItem(h.actor, next.WorkItemID)
-		return err == nil && w.Status == "completed"
-	})
+	confirmPublication(next.WorkItemID)
 }

@@ -22,7 +22,7 @@ func (d *Daemon) observeStorage(ctx context.Context) {
 	defer timer.Stop()
 	for {
 		sampleCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		observed, err := d.native.StorageHealth(sampleCtx)
+		observed, err := sampleRecoveryStorage(sampleCtx, d.config.DataDir)
 		cancel()
 		if ctx.Err() != nil {
 			return

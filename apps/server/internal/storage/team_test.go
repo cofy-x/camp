@@ -219,14 +219,11 @@ func TestRevocationWinsAgainstLateSuccessfulPublication(t *testing.T) {
 	}
 }
 
-func TestCancelHistoricalQueueRetainsFirstRevocation(t *testing.T) {
+func TestRepeatCancelRetainsFirstRevocation(t *testing.T) {
 	s, room, agent := roomFixture(t)
 	admin, member := teamUsers(t, s)
 	setTeamTestRunner(t, s, admin)
-	run := sendRemoteTestRun(t, s, member, room, agent, "historical")
-	if _, err := s.db.ExecContext(ctx, `UPDATE runs SET snapshot=json_remove(snapshot,'$.runnerId','$.runnerName') WHERE id=?`, run.ID); err != nil {
-		t.Fatal(err)
-	}
+	run := sendRemoteTestRun(t, s, member, room, agent, "revoke-while-queued")
 	user, _ := UserFromContext(member)
 	for _, enabled := range []bool{false, true} {
 		if _, err := s.UpdateUserAccess(admin, user.ID, nil, &enabled); err != nil {
@@ -234,8 +231,8 @@ func TestCancelHistoricalQueueRetainsFirstRevocation(t *testing.T) {
 		}
 	}
 	revoked, err := s.GetRun(admin, run.ID)
-	if err != nil || revoked.Status != "queued" || !strings.Contains(revoked.CancellationReason, "disabled") {
-		t.Fatalf("expected a queued revocation before settlement: %s %q %v", revoked.Status, revoked.CancellationReason, err)
+	if err != nil || revoked.Status != "cancelled" || !strings.Contains(revoked.CancellationReason, "disabled") {
+		t.Fatalf("expected immediate cancellation at revocation: %s %q %v", revoked.Status, revoked.CancellationReason, err)
 	}
 	for range 2 {
 		cancelled, err := s.CancelRemoteRun(admin, run.ID, "Cancellation requested.")

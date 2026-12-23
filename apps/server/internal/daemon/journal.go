@@ -8,11 +8,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
@@ -39,18 +37,6 @@ func openJournal(directory string) (*journal, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Older releases passed this path directly to the driver, which truncates
-	// bare filenames at '?'. Never replace that displaced journal with an empty
-	// one: its command receipts may be the only protection against a replay.
-	if legacy, _, ok := strings.Cut(name, "?"); ok {
-		previous, statErr := os.Stat(legacy)
-		if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-			return nil, statErr
-		}
-		if statErr == nil && previous.Mode().IsRegular() && previous.Size() > 0 {
-			return nil, fmt.Errorf("A legacy Runner journal may exist at %q. Stop the Runner, back up the originals, and recover that database and its WAL to %q; move the legacy files aside before starting", legacy, name)
-		}
-	}
 	f, err := os.OpenFile(name, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
@@ -67,13 +53,20 @@ func openJournal(directory string) (*journal, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	current, err := currentJournalSchema(db)
-	if err != nil {
+	// Opening an existing journal for inspection needs no writer transaction.
+	// Only an empty database may be initialized with the current schema.
+	var version int
+	var populated bool
+	if err := db.QueryRow("SELECT user_version, EXISTS(SELECT 1 FROM sqlite_schema) FROM pragma_user_version").Scan(&version, &populated); err != nil {
 		db.Close()
 		return nil, err
 	}
-	if current {
+	if version == 1 {
 		return &journal{db}, nil
+	}
+	if version != 0 || populated {
+		db.Close()
+		return nil, errors.New("Unsupported Runner journal. Use a fresh data directory for a new Runner")
 	}
 	tx, err := db.Begin()
 	if err != nil {
@@ -90,17 +83,6 @@ func openJournal(directory string) (*journal, error) {
 		return nil, err
 	}
 	return &journal{db}, nil
-}
-
-// Opening a journal for inspection while the daemon owns it needs only a read
-// once the schema is current. The first upgrade uses a writer transaction.
-func currentJournalSchema(db *sql.DB) (bool, error) {
-	var present bool
-	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='metadata')").Scan(&present); err != nil || !present {
-		return false, err
-	}
-	err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM metadata WHERE key='event-usage-v1')").Scan(&present)
-	return present, err
 }
 
 func (j *journal) accept(ctx context.Context, command p.Command) (bool, error) {

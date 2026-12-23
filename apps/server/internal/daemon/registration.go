@@ -68,6 +68,9 @@ func BeginSetup(ctx context.Context, requested Config, expected *Config, token s
 	} else if !errors.Is(err, os.ErrNotExist) {
 		r.Close()
 		return nil, err
+	} else if _, err := os.Lstat(filepath.Join(r.Config.DataDir, "journal.sqlite")); !errors.Is(err, os.ErrNotExist) {
+		r.Close()
+		return nil, errors.New("Cannot create a Runner identity over an existing or unreadable journal")
 	}
 	if err := matchSetupConfig(expected, saved); err != nil {
 		r.Close()
@@ -96,22 +99,14 @@ func matchSetupConfig(expected, current *Config) error {
 	return nil
 }
 
-// SaveRuntimeSettings retains corrected host and transfer settings before a
-// managed installation checks its prerequisites, even when preparation fails.
-func (r *Registration) SaveRuntimeSettings(socket, binary, source string) error {
-	if !validRuntimeSource(source) {
-		return errors.New("Runtime source must be github or server")
+// SaveRuntimeSettings pins the source tree and Node executable independently
+// of the working directory and PATH of a later service or foreground run.
+func (r *Registration) SaveRuntimeSettings(root, node, socket string) error {
+	if !filepath.IsAbs(socket) || (r.Config.Executor == "native" && (!filepath.IsAbs(root) || !filepath.IsAbs(node))) {
+		return errors.New("Runner runtime paths must be absolute")
 	}
 	next := r.Config
-	next.DockerSocket, next.DockerBinary, next.RuntimeSource = socket, binary, source
-	return r.save(next)
-}
-
-// ActivateBundle saves the prepared bundle while the setup owner holds the
-// registration. The saved selection remains available if a later check fails.
-func (r *Registration) ActivateBundle(bundle string) error {
-	next := r.Config
-	next.BundleDir = bundle
+	next.SourceRoot, next.NodePath, next.DockerSocket = root, node, socket
 	return r.save(next)
 }
 
@@ -136,8 +131,5 @@ func (r *Registration) save(next Config) error {
 func (r *Registration) NativeConfig(runtime nativeexecutor.Config) nativeexecutor.Config {
 	runtime.Lock = r.lock
 	runtime.ToolRoots = append([]string(nil), r.Config.ToolRoots...)
-	runtime.WorkspaceBackend = r.Config.WorkspaceBackend
-	runtime.DockerBinary = r.Config.DockerBinary
-	runtime.RunnerID, runtime.StorageID = r.Config.RunnerID, r.Config.StorageID
 	return runtime
 }

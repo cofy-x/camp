@@ -73,7 +73,7 @@ func TestQueuedAutomaticWorkWithIncompatibleRunnerDoesNotBlockOtherRuns(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := h.store.GetTaskState(h.actor, work.ActiveTaskID)
+	task, err := h.store.GetTask(h.actor, work.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,16 +87,16 @@ func TestQueuedAutomaticWorkWithIncompatibleRunnerDoesNotBlockOtherRuns(t *testi
 	}
 	defer connection.CloseNow()
 	if err = wsjson.Write(h.ctx, connection, p.Message{Type: "hello", RequestID: "replacement-hello", Hello: &p.Hello{
-		Version: p.Version, StorageID: original.config.StorageID, BootID: "older-capabilities",
-		Capabilities: p.Capabilities{Executor: "fixture", Ready: true, Slots: 1, TaskInputsVersion: 1},
+		Version: p.Version - 1, StorageID: original.config.StorageID, BootID: "older-capabilities",
+		Capabilities: p.Capabilities{Executor: "fixture", Ready: true, Slots: 1, Fingerprint: "other"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
 	read, stop := context.WithTimeout(h.ctx, 3*time.Second)
 	defer stop()
 	var welcome p.Message
-	if err = wsjson.Read(read, connection, &welcome); err != nil || welcome.Type != "welcome" {
-		t.Fatal("replacement Runner did not connect", err)
+	if err = wsjson.Read(read, connection, &welcome); err != nil || welcome.Type != "rejected" {
+		t.Fatal("mismatched Runner was not rejected", err)
 	}
 	if err = m.tick(h.ctx); err != nil {
 		t.Fatal("an incompatible queued run interrupted the scheduler", err)
@@ -106,7 +106,7 @@ func TestQueuedAutomaticWorkWithIncompatibleRunnerDoesNotBlockOtherRuns(t *testi
 		t.Fatal("unrelated run was not admitted", current.Status, err)
 	}
 	queued, err := m.GetRunSummary(h.ctx, task.ActiveRunID)
-	if err != nil || queued.Status != "queued" || !strings.Contains(queued.WaitingReason, "automatic Work completion") {
-		t.Fatal("queued Work lost its upgrade reason", queued.Status, queued.WaitingReason, err)
+	if err != nil || queued.Status != "queued" || !strings.Contains(queued.WaitingReason, "connect") {
+		t.Fatal("queued Work lost its offline reason", queued.Status, queued.WaitingReason, err)
 	}
 }

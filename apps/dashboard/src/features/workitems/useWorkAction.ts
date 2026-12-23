@@ -12,7 +12,6 @@ import type { WorkActionInput, WorkActionName, WorkItem } from './api';
 import { workItemQuestion } from './presentation';
 import { confirmedWorkAction } from './workRequestRecovery';
 import {
-  restoreWorkActionDraft,
   workManagementForIntent,
   workSectionIntent,
   type WorkActionDraft,
@@ -60,15 +59,13 @@ export function useWorkAction({
     `work-item-decision:${item.id}`,
     null,
   );
-  const values = restoreWorkActionDraft(
-    draft.value ?? {
-      revision: item.revision,
-      intent: hasQuestion && !completionQuestion ? 'answer' : '',
-      taskId: taskQuestion?.taskId,
-      taskRevision: taskQuestion?.taskRevision,
-      questionId: taskQuestion?.id,
-    },
-  );
+  const values: WorkActionDraft = draft.value ?? {
+    revision: item.revision,
+    intent: hasQuestion && !completionQuestion ? 'answer' : '',
+    taskId: taskQuestion?.taskId,
+    taskRevision: taskQuestion?.taskRevision,
+    questionId: taskQuestion?.id,
+  };
   const savedIntent = values.intent ?? '';
   const section =
     managementSection || workManagementForIntent(savedIntent) || 'allowance';
@@ -109,7 +106,7 @@ export function useWorkAction({
     );
   const remaining =
     item.budget.maxModelRequests - item.usage.reservedModelRequests;
-  const expired = Date.parse(item.expiresAt ?? item.deadline) <= Date.now();
+  const expired = Date.parse(item.expiresAt) <= Date.now();
   const exhausted = item.usage.tasks >= item.budget.maxTasks || remaining <= 0;
   const disabled =
     readOnly ||
@@ -161,7 +158,7 @@ export function useWorkAction({
     const action = confirmedWorkAction(saved);
     if (action === 'complete') {
       const local = readDraft();
-      if (local && restoreWorkActionDraft(local).intent !== 'complete') return;
+      if (local && local.intent !== 'complete') return;
     }
     if (action && action !== 'authorize' && action !== 'unfollow')
       clearDraft(null);
@@ -189,15 +186,24 @@ export function useWorkAction({
     });
   }
 
+  const canSubmit = Boolean(
+    intent &&
+    !disabled &&
+    !stale &&
+    (!contextDependent || contextReady) &&
+    (!newExecution || !executionUnavailable) &&
+    (!(intent === 'answer' || intent === 'answer_continue') ||
+      content.trim()) &&
+    (intent !== 'wait' || futureReminder) &&
+    (!(intent === 'attach' || intent === 'follow') ||
+      values.evidenceIds?.length) &&
+    (intent !== 'delegate' ||
+      !chosenPolicyId ||
+      availablePolicies.some((policy) => policy.id === chosenPolicyId)),
+  );
+
   function submit() {
-    if (
-      !intent ||
-      disabled ||
-      stale ||
-      (contextDependent && !contextReady) ||
-      (newExecution && executionUnavailable)
-    )
-      return;
+    if (!intent || !canSubmit) return;
     if (
       intent === 'wait' &&
       !(Date.parse(values.resumeAt ?? '') > Date.now())
@@ -262,7 +268,7 @@ export function useWorkAction({
   };
 
   return {
-    user,
+    canSubmit,
     settings,
     question,
     hasQuestion,
@@ -277,7 +283,6 @@ export function useWorkAction({
     participants,
     first,
     newExecution,
-    contextDependent,
     execution,
     remaining,
     expired,
@@ -288,7 +293,6 @@ export function useWorkAction({
     availablePolicies,
     chosenPolicyId,
     policy,
-    executionUnavailable,
     futureReminder,
     reminderError,
     setReminderError,
@@ -302,3 +306,5 @@ export function useWorkAction({
     labels,
   };
 }
+
+export type WorkAction = ReturnType<typeof useWorkAction>;

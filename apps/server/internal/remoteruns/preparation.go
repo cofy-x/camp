@@ -40,9 +40,6 @@ func (m *Manager) buildInput(ctx context.Context, run storage.Run, a storage.Att
 	if err := json.Unmarshal(runner.Capabilities, &capabilities); err != nil {
 		return PreparedInput{}, err
 	}
-	if !runnerSupportsReasoning(model, capabilities.ReasoningEffortVersion) {
-		return PreparedInput{}, problem("runner_unavailable", "Update the assigned Runner to use this reasoning setting.")
-	}
 	if a.Preparation == nil {
 		return PreparedInput{}, problem("stale_attempt", "The Attempt has no frozen preparation context.")
 	}
@@ -62,15 +59,11 @@ func (m *Manager) buildInput(ctx context.Context, run storage.Run, a storage.Att
 	}
 	var taskSpec *p.Collaboration
 	if run.TaskID != "" {
-		task, e := m.store.GetTaskState(ctx, run.TaskID)
+		task, e := m.store.GetTask(ctx, run.TaskID)
 		if e != nil {
 			return PreparedInput{}, e
 		}
-		if run.TaskInputProtocol == 1 {
-			task.Inputs, e = m.store.TaskBatchInputs(ctx, task.ID, run.TaskInputAfter, run.TaskInputRevision)
-		} else {
-			task.Inputs, e = m.store.TaskInputs(ctx, task.ID, 0, run.TaskInputRevision)
-		}
+		task.Inputs, e = m.store.TaskBatchInputs(ctx, task.ID, run.TaskInputAfter, run.TaskInputRevision)
 		if e != nil {
 			return PreparedInput{}, e
 		}
@@ -91,9 +84,7 @@ func (m *Manager) buildInput(ctx context.Context, run storage.Run, a storage.Att
 		if task.WorkItemCompletionAuthorized {
 			taskSpec.WorkItemCompletionCriteria = task.WorkItemCompletionCriteria
 		}
-		if run.TaskInputProtocol == 1 {
-			taskSpec.Inputs = &p.TaskInputScope{Version: 1, After: run.TaskInputAfter, Through: run.TaskInputRevision}
-		}
+		taskSpec.Inputs = &p.TaskInputScope{Version: 1, After: run.TaskInputAfter, Through: run.TaskInputRevision}
 		for _, participant := range task.Participants {
 			taskSpec.Participants = append(taskSpec.Participants, p.Participant{ID: participant.Agent.ID, Name: participant.Agent.Name, Access: participant.Agent.Access})
 		}
@@ -120,11 +111,7 @@ func (m *Manager) buildInput(ctx context.Context, run storage.Run, a storage.Att
 
 	spec := &p.ExecutionSpec{Task: taskSpec, RunID: run.ID, AttemptID: a.ID, ResourceID: run.ResourceID, BaselineCommit: run.BaselineCommit, Fence: a.WriterFence, AgentName: run.AgentSnapshot.Name, Instructions: run.AgentSnapshot.Instructions, Access: run.AgentSnapshot.Access, Prompt: prompt, Request: run.Prompt, Environment: run.Environment, Model: run.Model, MaxTokens: run.MaxTokens, MaxSteps: run.MaxSteps, TimeoutSeconds: run.TimeoutSeconds, ConversationID: conv.ID, SessionID: conv.SessionID, Generation: conv.Generation, Resume: conv.Resumable, Project: project, References: references}
 	spec.ReasoningEffort = model.ReasoningEffort
-	// Earlier Runners hash the decoded command in their journal. Send the new
-	// field only when the Runner will retain it across durable replays.
-	if capabilities.RuntimeFenceVersion == 1 {
-		spec.RunnerFingerprint = capabilities.Fingerprint
-	}
+	spec.RunnerFingerprint = capabilities.Fingerprint
 	return PreparedInput{spec: spec, inputReceiptPath: receiptPath, conversation: conv}, nil
 }
 
@@ -154,10 +141,6 @@ func (m *Manager) prepare(ctx context.Context, run storage.Run, a storage.Attemp
 	}
 	if len(current.Command) > 0 {
 		return nil
-	}
-	current, err = m.store.FreezeAttemptPreparation(ctx, a.ID)
-	if err != nil {
-		return err
 	}
 	input, err := m.buildInput(ctx, run, current)
 	if err != nil {

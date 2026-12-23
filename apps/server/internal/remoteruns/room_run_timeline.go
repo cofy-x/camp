@@ -2,9 +2,7 @@ package remoteruns
 
 import (
 	"context"
-	"encoding/json"
 
-	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -16,10 +14,7 @@ func (m *Manager) ListRoomRuns(ctx context.Context, room string) ([]storage.Run,
 	for i := range items {
 		item := &items[i]
 		if item.Status == "queued" {
-			item.WaitingReason, err = m.queueReason(ctx, item.RunnerID, item.TaskID)
-			if err != nil {
-				return nil, err
-			}
+			item.WaitingReason = m.queueReason(item.RunnerID)
 		}
 	}
 	return items, nil
@@ -28,7 +23,7 @@ func (m *Manager) ListRoomRuns(ctx context.Context, room string) ([]storage.Run,
 func (m *Manager) GetRunSummary(ctx context.Context, id string) (storage.RunTimeline, error) {
 	item, err := m.store.GetRunSummary(ctx, id)
 	if err == nil && item.Status == "queued" {
-		item.WaitingReason, err = m.queueReason(ctx, item.RunnerID, item.TaskID)
+		item.WaitingReason = m.queueReason(item.RunnerID)
 	}
 	if err != nil {
 		return item, err
@@ -36,40 +31,14 @@ func (m *Manager) GetRunSummary(ctx context.Context, id string) (storage.RunTime
 	return storage.BoundRunSummary(item)
 }
 
-func (m *Manager) queueReason(ctx context.Context, runnerID, taskID string) (string, error) {
+func (m *Manager) queueReason(runnerID string) string {
 	if runnerID == "" {
-		return "Choose a runner and submit a new request.", nil
+		return "Choose a runner and submit a new request."
 	}
 	if !m.IsOnline(runnerID) {
-		return "Waiting for the assigned runner to connect.", nil
+		return "Waiting for the assigned runner to connect."
 	}
-	reason := "Waiting for an available execution slot or file writer."
-	if taskID == "" {
-		return reason, nil
-	}
-	task, err := m.store.GetTaskState(ctx, taskID)
-	if err != nil {
-		return "", err
-	}
-	if task.InputProtocol != 1 && !task.WorkItemCompletionAuthorized {
-		return reason, nil
-	}
-	runner, err := m.store.GetRunner(ctx, runnerID)
-	if err != nil {
-		return "", err
-	}
-	var caps runnerprotocol.Capabilities
-	if err = json.Unmarshal(runner.Capabilities, &caps); err != nil {
-		return "", err
-	}
-	switch {
-	case task.InputProtocol == 1 && caps.TaskInputsVersion != 1:
-		return "Update the assigned Runner to process this collaboration's inputs.", nil
-	case task.WorkItemCompletionAuthorized && caps.WorkItemCompletionVersion != 1:
-		return "Update the assigned Runner to support automatic Work completion.", nil
-	default:
-		return reason, nil
-	}
+	return "Waiting for an available execution slot or file writer."
 }
 func (m *Manager) RoomRunTimeline(ctx context.Context, room, cursor string, limit int) (storage.RoomRunTimelinePage, error) {
 	page, err := m.store.RoomRunTimeline(ctx, room, cursor, limit)
@@ -79,10 +48,7 @@ func (m *Manager) RoomRunTimeline(ctx context.Context, room, cursor string, limi
 	for index := range page.Items {
 		item := &page.Items[index]
 		if item.Status == "queued" {
-			item.WaitingReason, err = m.queueReason(ctx, item.RunnerID, item.TaskID)
-			if err != nil {
-				return page, err
-			}
+			item.WaitingReason = m.queueReason(item.RunnerID)
 		}
 	}
 	err = page.Bound()
@@ -97,10 +63,7 @@ func (m *Manager) ConversationRuns(ctx context.Context, room string, ids []strin
 	for i := range page.Items {
 		item := &page.Items[i]
 		if item.Status == "queued" {
-			item.WaitingReason, err = m.queueReason(ctx, item.RunnerID, item.TaskID)
-			if err != nil {
-				return page, err
-			}
+			item.WaitingReason = m.queueReason(item.RunnerID)
 		}
 	}
 	return page, page.Bound()

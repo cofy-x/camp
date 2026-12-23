@@ -16,7 +16,7 @@ import (
 func TestSourcePublicationConflictSealsFailureAndReplaysReceipt(t *testing.T) {
 	h := newRemoteHarness(t, configuration.ModelInput{})
 	config := h.join(t, "source-collision", "fixture", nil, nativeexecutor.Config{})
-	_, err := h.store.ConnectRunner(h.ctx, config.RunnerID, storage.RunnerConnection{StorageID: config.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true}`), Sources: []storage.RunnerSource{{ID: "project", Alias: "Project", Revision: "source-v1", Available: true}}})
+	_, err := h.store.ConnectRunner(h.ctx, config.RunnerID, storage.RunnerConnection{StorageID: config.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true,"fingerprint":"v1"}`), Sources: []storage.RunnerSource{{ID: "project", Alias: "Project", Revision: "source-v1", Available: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}

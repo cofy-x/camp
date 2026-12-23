@@ -95,7 +95,7 @@ printf 'native remote delivery
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := h.join(t, "native-linux", "native", nil, nativeexecutor.Config{RuntimeDir: dshRuntime, LayerFSRuntimeDir: layerRuntime, DockerSocket: os.Getenv("CAMP_TEST_DOCKER_SOCKET"), SandboxHelper: helper, NodePath: node})
+	config := h.join(t, "native-linux", "native", nil, nativeexecutor.Config{RuntimeDir: dshRuntime, ProjectRuntimeDir: "../../../../runtime/project", LayerFSRuntimeDir: layerRuntime, DockerSocket: os.Getenv("CAMP_TEST_DOCKER_SOCKET"), SandboxHelper: helper, NodePath: node})
 	runner := h.start(t, config)
 	room, agent := h.room(t, "Native remote work", runner.config.RunnerID)
 	source := nativeDependencyProject(t)
@@ -197,7 +197,7 @@ printf 'native remote delivery
 func nativeDependencyProject(t *testing.T) string {
 	t.Helper()
 	source := t.TempDir()
-	lock, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "tools", "project-runtime", "pnpm-lock.yaml"))
+	lock, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "runtime", "project", "pnpm-lock.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func nativeDependencyProject(t *testing.T) string {
 		"pnpm-lock.yaml":               managerLock + "lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .:\n    dependencies:\n      inside:\n        specifier: workspace:*\n        version: link:packages/inside\n  packages/inside: {}\n",
 		"packages/inside/package.json": `{"name":"inside","version":"1.0.0","type":"module","exports":"./index.js"}`,
 		"packages/inside/index.js":     "export const value = 42;\n",
-		"source.test.mjs":              "import assert from 'node:assert/strict'; import fs from 'node:fs'; import {value} from 'inside'; assert.equal(value,42); assert.equal(fs.existsSync('should-not-exist'),false); assert.equal(process.env.DEEPSEEK_API_KEY,undefined); assert.equal(process.version,'v24.16.0');\n",
+		"source.test.mjs":              "import assert from 'node:assert/strict'; import fs from 'node:fs'; import {value} from 'inside'; assert.equal(value,42); assert.equal(fs.existsSync('should-not-exist'),false); assert.equal(process.env.DEEPSEEK_API_KEY,undefined); assert.equal(process.version,'v24.22.3');\n",
 	}
 	for name, content := range files {
 		target := filepath.Join(source, name)

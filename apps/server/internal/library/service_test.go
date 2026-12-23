@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
@@ -46,7 +47,7 @@ func fixture(t *testing.T) (context.Context, *Service, storage.Resource) {
 }
 func code(t *testing.T, err error, want string) {
 	t.Helper()
-	var p *storage.Error
+	var p *rejection.Error
 	if !errors.As(err, &p) || p.Code != want {
 		t.Fatalf("wanted %s, got %v", want, err)
 	}
@@ -61,7 +62,7 @@ func TestSharedEditsConflictRetryAndRestore(t *testing.T) {
 		wg.Go(func() {
 			v, err := s.Edit(ctx, r.ID, first)
 			if err != nil {
-				var problem *storage.Error
+				var problem *rejection.Error
 				if !errors.As(err, &problem) || problem.Code != "resource_busy" {
 					t.Error(err)
 				}

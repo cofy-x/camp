@@ -32,12 +32,7 @@ export function workActivityLabel(kind: string, fallback = 'Work updated') {
 
 type WorkQuestionSource = Pick<
   WorkItem,
-  | 'status'
-  | 'activeTaskId'
-  | 'question'
-  | 'questionKind'
-  | 'execution'
-  | 'currentDecision'
+  'status' | 'activeTaskId' | 'execution' | 'currentDecision'
 >;
 
 type PresentedWork = WorkQuestionSource &
@@ -95,37 +90,12 @@ export function workItemExecutionError(item: WorkQuestionSource) {
   return '';
 }
 
-// The current projection can explicitly report no decision. Only replies that
-// predate that field need the historical wire fields as a fallback.
 export function workItemQuestion(
   item: WorkQuestionSource,
 ): CurrentWorkDecision | undefined {
   if (['completed', 'cancelled', 'stopping'].includes(item.status))
     return undefined;
-  if (item.currentDecision !== undefined)
-    return item.currentDecision ?? undefined;
-  const execution = currentExecution(item);
-  if (
-    execution?.status === 'waiting_for_person' &&
-    !execution.activeRunId &&
-    execution.question?.text &&
-    !execution.question.answer
-  ) {
-    const { id, text, options } = execution.question;
-    return {
-      kind: 'task',
-      id,
-      text,
-      options,
-      taskId: execution.taskId,
-      taskRevision: execution.revision,
-    };
-  }
-  if (item.question)
-    return {
-      kind: item.questionKind === 'completion' ? 'completion' : 'judgment',
-      text: item.question,
-    };
+  return item.currentDecision ?? undefined;
 }
 
 export function workDeliveryActive(item: Pick<WorkItem, 'githubDelivery'>) {
@@ -170,12 +140,7 @@ export function workItemStatus(item: PresentedWork, delivery = true) {
     {
       queued: 'Queued',
       running: 'Working',
-      waiting_for_person:
-        item.currentDecision === null
-          ? execution.activeRunId
-            ? 'Working'
-            : 'Waiting'
-          : 'Needs your answer',
+      waiting_for_person: execution.activeRunId ? 'Working' : 'Waiting',
       needs_attention: 'Needs attention',
       interrupted: 'Interrupted',
       publishing: 'Saving to Room files',
@@ -191,8 +156,7 @@ export function workItemStatus(item: PresentedWork, delivery = true) {
     item.result.taskId === item.execution.taskId
   )
     return 'Result ready';
-  if (item.currentDecision === null && item.status === 'waiting_for_person')
-    return 'Waiting';
+  if (item.status === 'waiting_for_person') return 'Waiting';
   return workStatus[item.status] ?? item.status;
 }
 

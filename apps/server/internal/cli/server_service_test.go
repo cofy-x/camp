@@ -48,45 +48,6 @@ func TestServerServiceSettingsFreezePublicConfigurationWithoutCredentials(t *tes
 	}
 }
 
-func TestServerServiceIgnoresRetiredReaderSettingsWithoutRewritingHistory(t *testing.T) {
-	directory, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	config, err := serverServiceSettings(serveOptions{dataDir: directory}, func(key string) string {
-		if legacyDocumentEnvironment(key) {
-			return "missing-reader"
-		}
-		return ""
-	}, directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(config.Environment) != 0 {
-		t.Fatal("captured retired reader configuration", config.Environment)
-	}
-	config.Environment = map[string]string{"CAMP_DOCUMENT_NODE": "/retired/node", "CAMP_DOCUMENT_RUNTIME": "/retired/runtime", "CAMP_IMPORT_ROOTS": "/approved/source"}
-	if err := writeServerServiceConfig(directory, config); err != nil {
-		t.Fatal(err)
-	}
-	filename := filepath.Join(directory, "service", "server.json")
-	before, err := os.ReadFile(filename)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stored, err := readServerServiceConfig(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(stored.Environment) != 1 || stored.Environment["CAMP_IMPORT_ROOTS"] != "/approved/source" {
-		t.Fatal("legacy settings reached Server execution", stored.Environment)
-	}
-	after, err := os.ReadFile(filename)
-	if err != nil || !bytes.Equal(before, after) {
-		t.Fatal("read rewrote historical service metadata", err)
-	}
-}
-
 func TestServerServiceRefusesMovedConfigurationAndUnknownEnvironment(t *testing.T) {
 	for _, move := range []bool{false, true} {
 		t.Run(map[bool]string{true: "relocated", false: "ambient-environment"}[move], func(t *testing.T) {

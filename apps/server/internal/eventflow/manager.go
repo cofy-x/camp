@@ -1,5 +1,5 @@
 // Package eventflow owns scheduled follow-up, bounded assessment and delivery workers.
-// Storage alone applies policies, authorizes tasks and commits their effects.
+// Orchestration plans each decision using current facts from the committing transaction.
 package eventflow
 
 import (

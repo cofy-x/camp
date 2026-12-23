@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"fmt"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 	"strings"
 	"sync"
@@ -73,7 +74,7 @@ func TestTaskInputFinalPageCountsNullCursor(t *testing.T) {
 func TestTaskInputLogConcurrentAppendAndReceiptFrontier(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	task := startTask(t, s, actor, room, writer)
-	first := TaskOperation{RequestID: "lost-response", Content: "Keep the original constraint."}
+	first := orchestration.TaskOperation{RequestID: "lost-response", Content: "Keep the original constraint."}
 	receipt, err := s.OperateTask(actor, task.ID, "inputs", first)
 	if err != nil {
 		t.Fatal(err)
@@ -81,14 +82,14 @@ func TestTaskInputLogConcurrentAppendAndReceiptFrontier(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 24 {
 		wg.Go(func() {
-			_, err := s.OperateTask(actor, task.ID, "inputs", TaskOperation{RequestID: fmt.Sprintf("append-%d", i), Content: fmt.Sprintf("Input %d", i), PagedResponse: true})
+			_, err := s.OperateTask(actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: fmt.Sprintf("append-%d", i), Content: fmt.Sprintf("Input %d", i)})
 			if err != nil {
 				t.Error(err)
 			}
 		})
 	}
 	wg.Wait()
-	current, err := s.GetTaskState(ctx, task.ID)
+	current, err := s.GetTask(ctx, task.ID)
 	if err != nil || current.InputRevision != 25 || len(current.Inputs) != 0 {
 		t.Fatal(current, err)
 	}
@@ -96,7 +97,7 @@ func TestTaskInputLogConcurrentAppendAndReceiptFrontier(t *testing.T) {
 	if err := s.db.QueryRow("SELECT snapshot FROM collaboration_tasks WHERE id=?", task.ID).Scan(&snapshot); err != nil || strings.Contains(snapshot, first.Content) {
 		t.Fatal("originals remained embedded in task metadata", err)
 	}
-	inputs, err := s.TaskInputs(ctx, task.ID, 0, current.InputRevision)
+	inputs, err := s.TaskBatchInputs(ctx, task.ID, 0, current.InputRevision)
 	if err != nil || len(inputs) != 25 {
 		t.Fatal(inputs, err)
 	}
@@ -107,13 +108,8 @@ func TestTaskInputLogConcurrentAppendAndReceiptFrontier(t *testing.T) {
 		}
 	}
 	replayed, err := s.OperateTask(actor, task.ID, "inputs", first)
-	if err != nil || replayed.InputRevision != 1 || replayed.Revision != receipt.Revision || len(replayed.Inputs) != 1 || replayed.Inputs[0] != receipt.Inputs[0] {
+	if err != nil || replayed.InputRevision != 1 || replayed.Revision != receipt.Revision || replayed.Inputs != nil {
 		t.Fatal("receipt was reconstructed from today's frontier", replayed, err)
-	}
-	first.PagedResponse = true // Presentation is not part of the request hash.
-	summary, err := s.OperateTask(actor, task.ID, "inputs", first)
-	if err != nil || summary.InputRevision != 1 || summary.Inputs != nil {
-		t.Fatal(summary, err)
 	}
 	first.Content = "A different constraint."
 	if _, err := s.OperateTask(actor, task.ID, "inputs", first); err == nil {
@@ -126,7 +122,7 @@ func TestTaskInputPagesFreezeBoundsAndCountEncodedBytes(t *testing.T) {
 	task := startTask(t, s, actor, room, writer)
 	// JSON escaping makes each stored input much larger on the wire.
 	for i := range 8 {
-		if _, err := s.OperateTask(actor, task.ID, "inputs", TaskOperation{RequestID: fmt.Sprint(i), Content: strings.Repeat("<", 8192), PagedResponse: true}); err != nil {
+		if _, err := s.OperateTask(actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: fmt.Sprint(i), Content: strings.Repeat("<", 8192)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -168,9 +164,6 @@ func TestTaskInputPagesFreezeBoundsAndCountEncodedBytes(t *testing.T) {
 	}
 	if _, err := s.TaskInputsPage(ctx, task.ID, 0, nil, 21); err == nil {
 		t.Fatal("accepted an oversized page")
-	}
-	if _, err := s.OperateTask(actor, task.ID, "inputs", TaskOperation{RequestID: "over-budget", Content: "more", PagedResponse: true}); err == nil {
-		t.Fatal("the additive protocol lifted lifetime admission limits")
 	}
 	assertScalar(t, s, "SELECT count(*) FROM task_inputs", 8)
 }
@@ -226,7 +219,7 @@ func TestTaskRunPagesUseScopedKeysetAndBoundedSummaries(t *testing.T) {
 func TestTaskFailedRoundDoesNotCoverInputs(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	task := startTask(t, s, actor, room, writer)
-	if _, err := s.OperateTask(actor, task.ID, "inputs", TaskOperation{RequestID: "constraint", Content: "Must survive a failed round."}); err != nil {
+	if _, err := s.OperateTask(actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: "constraint", Content: "Must survive a failed round."}); err != nil {
 		t.Fatal(err)
 	}
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
@@ -236,43 +229,17 @@ func TestTaskFailedRoundDoesNotCoverInputs(t *testing.T) {
 	if _, err := s.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, "failed-receipt", strings.Repeat("e", 64), run, "", false, true); err != nil {
 		t.Fatal(err)
 	}
-	stopped, err := s.GetTaskState(ctx, task.ID)
+	stopped, err := s.GetTask(ctx, task.ID)
 	if err != nil || stopped.CoveredInputRevision != 0 || stopped.InputRevision != 1 || stopped.ProcessedInputRevision != 1 {
 		t.Fatal(stopped, err)
 	}
-	continued, err := s.OperateTask(actor, task.ID, "continue", TaskOperation{RequestID: "continue", Revision: stopped.Revision})
+	continued, err := s.OperateTask(actor, task.ID, "continue", orchestration.TaskOperation{RequestID: "continue", Revision: stopped.Revision})
 	if err != nil {
 		t.Fatal(err)
 	}
-	finishTaskTestRound(t, s, continued, continued.CheckpointCommit, CoordinationIntent{CallID: "accepted", Kind: "ask_person", Question: "Is this checkpoint acceptable?"})
-	covered, err := s.GetTaskState(ctx, task.ID)
+	finishTaskTestRound(t, s, continued, continued.CheckpointCommit, orchestration.CoordinationIntent{CallID: "accepted", Kind: "ask_person", Question: "Is this checkpoint acceptable?"})
+	covered, err := s.GetTask(ctx, task.ID)
 	if err != nil || covered.CoveredInputRevision != 1 {
 		t.Fatal(covered, err)
 	}
-}
-
-func TestLegacyTaskMutationPreflightFollowsReceiptResolution(t *testing.T) {
-	s, actor, _, room, writer, _ := taskFixture(t)
-	task := startTask(t, s, actor, room, writer)
-	in := TaskOperation{RequestID: "accepted", Content: "Original."}
-	accepted, err := s.OperateTask(actor, task.ID, "inputs", in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Simulate a task admitted by a later large-history protocol. Old clients
-	// must fail before mutation, while accepted old receipts stay recoverable.
-	if _, err := s.db.Exec("UPDATE collaboration_tasks SET snapshot=json_set(snapshot,'$.inputRevision',129) WHERE id=?", task.ID); err != nil {
-		t.Fatal(err)
-	}
-	replayed, err := s.OperateTask(actor, task.ID, "inputs", in)
-	if err != nil || replayed.Revision != accepted.Revision || len(replayed.Inputs) != 1 {
-		t.Fatal(replayed, err)
-	}
-	_, err = s.OperateTask(actor, task.ID, "cancel", TaskOperation{RequestID: "new-action", Revision: accepted.Revision})
-	requireCode(t, err, "task_pagination_required")
-	current, _ := s.GetTaskState(ctx, task.ID)
-	if current.Status != task.Status || current.Revision != accepted.Revision {
-		t.Fatal("legacy preflight changed task", current)
-	}
-	assertScalar(t, s, "SELECT count(*) FROM task_requests WHERE request_id='new-action'", 0)
 }

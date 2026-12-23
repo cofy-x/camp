@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"path"
 	"sort"
@@ -40,16 +41,19 @@ type fileEdit struct {
 }
 
 type fileRequest struct {
-	Operation string      `json:"operation"`
-	Path      string      `json:"path,omitempty"`
-	Cwd       string      `json:"cwd,omitempty"`
-	Target    *fileTarget `json:"target,omitempty"`
-	Content   *string     `json:"content,omitempty"`
-	Expected  *fileIntent `json:"expected,omitempty"`
-	Edit      *fileEdit   `json:"edit,omitempty"`
-	MaxBytes  *int64      `json:"maxBytes,omitempty"`
-	Offset    *int64      `json:"offset,omitempty"`
-	Length    *int64      `json:"length,omitempty"`
+	Operation     string      `json:"operation"`
+	Recursive     bool        `json:"recursive,omitempty"`
+	Query         string      `json:"query,omitempty"`
+	CaseSensitive bool        `json:"caseSensitive,omitempty"`
+	Path          string      `json:"path,omitempty"`
+	Cwd           string      `json:"cwd,omitempty"`
+	Target        *fileTarget `json:"target,omitempty"`
+	Content       *string     `json:"content,omitempty"`
+	Expected      *fileIntent `json:"expected,omitempty"`
+	Edit          *fileEdit   `json:"edit,omitempty"`
+	MaxBytes      *int64      `json:"maxBytes,omitempty"`
+	Offset        *int64      `json:"offset,omitempty"`
+	Length        *int64      `json:"length,omitempty"`
 }
 
 type fileMetadata struct {
@@ -185,6 +189,9 @@ func (t *Tools) fileOperation(ctx context.Context, input json.RawMessage) (any, 
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if request.Operation == "listFiles" || request.Operation == "searchFiles" {
+		return t.discover(ctx, request)
 	}
 	if request.Operation == "resolve" || request.Operation == "lstat" {
 		name, err := t.virtualFilePath(request.Path, request.Cwd)
@@ -415,4 +422,75 @@ func (t *Tools) changeText(ctx context.Context, name string, request fileRequest
 		}
 	}
 	return fileWriteOutcome{Operation: operation, Version: written.Info.Version, Before: before, After: normalizeText(content)}, nil
+}
+
+type discoveryResult struct {
+	Text      string `json:"text"`
+	Truncated bool   `json:"truncated"`
+}
+
+// One tool call holds the file lease for one bounded helper traversal. Search
+// never grants a shell, file versions or write authority.
+func (t *Tools) discover(ctx context.Context, request fileRequest) (discoveryResult, error) {
+	name, err := t.virtualFilePath(request.Path, request.Cwd)
+	if err != nil {
+		return discoveryResult{}, err
+	}
+	op := sandboxexec.Request{Operation: "discover", Path: name, Recursive: request.Recursive}
+	if request.Operation == "searchFiles" {
+		op.Operation = "search"
+		op.Pattern = request.Query
+		op.CaseSensitive = request.CaseSensitive
+	}
+	frame, err := t.fileCall(ctx, op)
+	if err != nil {
+		return discoveryResult{}, err
+	}
+	var text strings.Builder
+	truncated := frame.Truncated
+	appendLine := func(line string) bool {
+		if text.Len()+len(line)+1 > 32<<10 {
+			truncated = true
+			return false
+		}
+		if text.Len() > 0 {
+			text.WriteByte('\n')
+		}
+		text.WriteString(line)
+		return true
+	}
+	valid := func(p string) bool { return allowedFilePath(p) && strings.HasPrefix(p, name+"/") }
+	if op.Operation == "search" {
+		for _, match := range frame.Matches {
+			if !valid(match.Path) || match.Line < 1 {
+				return discoveryResult{}, fileProblem("FS_IO_ERROR", "Invalid search result.")
+			}
+			if !appendLine(fmt.Sprintf("%s:%d: %s", t.displayPath(match.Path), match.Line, match.Text)) {
+				break
+			}
+		}
+		if text.Len() == 0 && !truncated {
+			appendLine("No matching lines.")
+		}
+		if frame.Skipped > 0 {
+			appendLine(fmt.Sprintf("%d binary or large files skipped.", frame.Skipped))
+		}
+	} else {
+		for _, entry := range frame.Entries {
+			if !valid(entry.Path) || (!request.Recursive && path.Dir(entry.Path) != name) {
+				return discoveryResult{}, fileProblem("FS_IO_ERROR", "Invalid discovery result.")
+			}
+			line := t.displayPath(entry.Path)
+			if entry.Kind == "directory" {
+				line += "/"
+			}
+			if !appendLine(line) {
+				break
+			}
+		}
+		if text.Len() == 0 && !truncated {
+			appendLine("No entries.")
+		}
+	}
+	return discoveryResult{Text: text.String(), Truncated: truncated}, nil
 }

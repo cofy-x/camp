@@ -15,7 +15,7 @@ import (
 
 func historyWorkItem(t *testing.T, s *Store, actor context.Context, room Room) orchestration.WorkItem {
 	t.Helper()
-	w, err := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Follow the request", CompletionCriteria: "The requester confirms the result"})
+	w, err := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Follow the request", CompletionCriteria: "The requester confirms the result"}, orchestration.ExecutionBudget{})
 	if err != nil {
 		t.Fatal(err)
 	}

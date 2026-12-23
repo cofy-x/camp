@@ -73,7 +73,6 @@ func New(store *storage.Store, logger *slog.Logger, rooms RoomService, remote *r
 	a.githubRoutes(mux)
 	a.githubDeliveryRoutes(mux)
 	a.feishuRoutes(mux)
-	a.runnerInstallationRoutes(mux)
 	a.authRoutes(mux)
 	a.avatarRoutes(mux)
 	a.teamRoutes(mux)

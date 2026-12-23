@@ -14,7 +14,7 @@ import (
 
 func createIntentWork(t *testing.T, s *Store, actor context.Context, room Room, writer Agent, start bool) orchestration.WorkItem {
 	t.Helper()
-	w, e := s.CreateWorkItemWithBudget(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Follow the release request", Start: start, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
+	w, e := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Follow the release request", Start: start, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -40,14 +40,14 @@ func TestWorkIntentAtomicMessageStartAndFollowUsesFiniteDefaults(t *testing.T) {
 		t.Fatal(e)
 	}
 	input := orchestration.WorkItemInput{RequestID: "atomic-message-start", Goal: "Follow the saved result", MessageID: message.ID, Start: true, Follow: true, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID, DueAt: "2026-01-01", ExpiresAt: defaults.ExpiresAt}
-	w, e := s.CreateWorkItemWithBudget(actor, room.ID, input, roomBudget)
+	w, e := s.CreateWorkItem(actor, room.ID, input, roomBudget)
 	if e != nil || w.Status != "running" || w.CompletionMode != "human" || w.CompletionCriteria != "" || w.ExpiresAt != defaults.ExpiresAt || w.DueAt != "2026-01-01" {
 		t.Fatal(w, e)
 	}
 	if len(w.Watches) != 1 || w.Watches[0].ThreadKey != room.ID+":"+message.ID || len(w.Evidence) != 1 {
 		t.Fatal("message follow broadened to Room discussion", w)
 	}
-	task, e := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, e := s.GetTask(ctx, w.ActiveTaskID)
 	if e != nil || task.MaxTurns != defaults.Execution.MaxTurns || task.MaxModelRequests != defaults.Execution.MaxModelRequests || task.InputRevision != 1 {
 		t.Fatal(task, e)
 	}
@@ -74,7 +74,7 @@ func TestWorkIntentAtomicMessageStartAndFollowUsesFiniteDefaults(t *testing.T) {
 	if len(current.Evidence) != len(w.Evidence)+1 {
 		t.Fatal("follow did not associate its replies", current)
 	}
-	replay, e := s.CreateWorkItemWithBudget(actor, room.ID, input, orchestration.ExecutionBudget{})
+	replay, e := s.CreateWorkItem(actor, room.ID, input, orchestration.ExecutionBudget{})
 	if e != nil || replay.ID != w.ID || replay.ActiveTaskID != w.ActiveTaskID {
 		t.Fatal("lost response admitted a second execution", replay, e)
 	}
@@ -89,7 +89,7 @@ func TestWorkIntentFailedAtomicStartLeavesNoMatterOrSourceMutation(t *testing.T)
 	if _, e := s.db.Exec("CREATE TRIGGER reject_first_work_run BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT,'reject first Run'); END"); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := s.CreateWorkItemWithBudget(actor, room.ID, input, roomBudget); e == nil {
+	if _, e := s.CreateWorkItem(actor, room.ID, input, roomBudget); e == nil {
 		t.Fatal("partial start succeeded")
 	}
 	for _, table := range []string{"work_items", "collaboration_tasks", "work_item_watches", "work_item_requests"} {
@@ -103,7 +103,7 @@ func TestWorkIntentFailedAtomicStartLeavesNoMatterOrSourceMutation(t *testing.T)
 	if _, e = s.db.Exec("DROP TRIGGER reject_first_work_run"); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.CreateWorkItemWithBudget(actor, room.ID, input, roomBudget); e != nil {
+	if _, e = s.CreateWorkItem(actor, room.ID, input, roomBudget); e != nil {
 		t.Fatal(e)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 1)
@@ -115,13 +115,15 @@ func TestWorkIntentMissingCriteriaRequiresHumanCompletion(t *testing.T) {
 	if w.CompletionMode != "human" || w.CompletionCriteria != "" {
 		t.Fatal("invented completion criteria", w)
 	}
-	if e := s.transaction(ctx, func(tx *sql.Tx) error {
+	// A signed-in caller can trigger reconciliation. That caller's identity
+	// does not turn a system proposal into human acceptance.
+	if e := s.transaction(actor, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		completed, e := completeWorkItem(ctx, q, &w, "A model proposes completion.")
+		outcome, e := completeWorkItem(actor, q, &w, orchestration.WorkDecision{Kind: "complete", ActorKind: "system", Reason: "A model proposes completion."})
 		if e != nil {
 			return e
 		}
-		if completed {
+		if outcome.Completed() {
 			t.Fatal("model completed a human-confirmed matter")
 		}
 		return saveWorkItem(ctx, q, &w)
@@ -151,13 +153,12 @@ func TestWorkIntentMissingCriteriaRequiresHumanCompletion(t *testing.T) {
 func TestWorkIntentAnswerTargetsExactActiveQuestionWithoutGrantExpansion(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	w := createIntentWork(t, s, actor, room, writer, true)
-	task, e := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, e := s.GetTask(ctx, w.ActiveTaskID)
 	if e != nil {
 		t.Fatal(e)
 	}
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
-	finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: "question", Kind: "ask_person", Question: "Which audience?"})
-	task, e = s.GetTaskState(ctx, task.ID)
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: "question", Kind: "ask_person", Question: "Which audience?"})
+	task, e = s.GetTask(ctx, task.ID)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -176,7 +177,7 @@ func TestWorkIntentAnswerTargetsExactActiveQuestionWithoutGrantExpansion(t *test
 	if e != nil || answered.Execution == nil || answered.Execution.Status != "queued" {
 		t.Fatal(answered, e)
 	}
-	current, e := s.GetTaskState(ctx, task.ID)
+	current, e := s.GetTask(ctx, task.ID)
 	if e != nil || current.Question.Answer != input.Content || current.MaxTurns != task.MaxTurns || current.MaxModelRequests != task.MaxModelRequests || answered.Usage.Tasks != 1 || answered.Usage.ReservedModelRequests != task.MaxModelRequests {
 		t.Fatal("answer expanded or lost finite authorization", current, answered, e)
 	}
@@ -196,7 +197,7 @@ func TestWorkIntentOneStepStopPersistsUntilActiveCleanupAndNeverReopens(t *testi
 		t.Run(map[bool]string{false: "queued", true: "running"}[running], func(t *testing.T) {
 			s, actor, _, room, writer, _ := taskFixture(t)
 			w := createIntentWork(t, s, actor, room, writer, true)
-			task, e := s.GetTaskState(ctx, w.ActiveTaskID)
+			task, e := s.GetTask(ctx, w.ActiveTaskID)
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -206,7 +207,6 @@ func TestWorkIntentOneStepStopPersistsUntilActiveCleanupAndNeverReopens(t *testi
 			}
 			var attempt Attempt
 			if running {
-				enableTaskInputs(t, s, run.RunnerID)
 				run, attempt = prepareTestAttempt(t, s, run)
 			}
 			w, e = s.GetWorkItem(actor, w.ID)
@@ -271,7 +271,7 @@ func TestWorkIntentLaterDelegationAndAnswerContinueAreExplicit(t *testing.T) {
 	if e != nil || w.Status != "running" || w.Usage.Tasks != 1 {
 		t.Fatal(w, e)
 	}
-	task, e := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, e := s.GetTask(ctx, w.ActiveTaskID)
 	if e != nil || task.InputRevision < 1 {
 		t.Fatal("explicit answer was not frozen before execution", task, e)
 	}
@@ -287,8 +287,8 @@ func TestWorkIntentDefaultsBusinessDueAndAuthorizationExpiryAreSeparate(t *testi
 	if e != nil || expiry.Before(time.Now().Add(29*24*time.Hour)) {
 		t.Fatal(defaults, e)
 	}
-	w, e := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: "business-due", Goal: "Handle an overdue delivery", DueAt: "2020-01-01"})
-	if e != nil || workExpired(w) || w.DueAt != "2020-01-01" || w.ExpiresAt != w.Deadline {
+	w, e := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: "business-due", Goal: "Handle an overdue delivery", DueAt: "2020-01-01"}, orchestration.ExecutionBudget{})
+	if e != nil || w.Expired(time.Now()) || w.DueAt != "2020-01-01" {
 		t.Fatal(w, e)
 	}
 	// A default proposal grants no task/model work and carries no execution secret.
@@ -302,7 +302,7 @@ func TestWorkIntentDefaultsBusinessDueAndAuthorizationExpiryAreSeparate(t *testi
 
 func TestWorkIntentOwnerCanStopChildStartedByAdministrator(t *testing.T) {
 	s, admin, owner, room, writer, _ := taskFixture(t)
-	w, e := s.CreateWorkItem(owner, room.ID, orchestration.WorkItemInput{RequestID: "owner-record", Goal: "Handle my request"})
+	w, e := s.CreateWorkItem(owner, room.ID, orchestration.WorkItemInput{RequestID: "owner-record", Goal: "Handle my request"}, orchestration.ExecutionBudget{})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -310,7 +310,7 @@ func TestWorkIntentOwnerCanStopChildStartedByAdministrator(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	task, e := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, e := s.GetTask(ctx, w.ActiveTaskID)
 	if e != nil || task.RequestedByUserID != actorID(admin) {
 		t.Fatal(task, e)
 	}
@@ -318,7 +318,7 @@ func TestWorkIntentOwnerCanStopChildStartedByAdministrator(t *testing.T) {
 	if e != nil || stopped.Status != "cancelled" {
 		t.Fatal("parent owner could not revoke their own matter", stopped, e)
 	}
-	child, e := s.GetTaskState(ctx, task.ID)
+	child, e := s.GetTask(ctx, task.ID)
 	if e != nil || child.Status != "cancelled" || child.RequestedByUserID != actorID(admin) {
 		t.Fatal("stop changed attribution or retained child execution", child, e)
 	}
@@ -404,11 +404,11 @@ func TestWorkIntentTypedCompletionConfirmationRetainsExternalEffectGate(t *testi
 	s, actor, w, _, _ := workActionFixture(t, "")
 	if e := s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		ok, e := completeWorkItem(ctx, q, &w, "The model proposes completion.")
+		outcome, e := completeWorkItem(ctx, q, &w, orchestration.WorkDecision{Kind: "complete", ActorKind: "system", Reason: "The model proposes completion."})
 		if e != nil {
 			return e
 		}
-		if ok {
+		if outcome.Completed() {
 			t.Fatal("model bypassed human confirmation")
 		}
 		return saveWorkItem(ctx, q, &w)
@@ -466,7 +466,7 @@ func TestWorkIntentAutomaticSourceCannotReplaceTypedHumanQuestion(t *testing.T) 
 	s, actor, _, room, writer, _ := taskFixture(t)
 	policy := testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	message := sendAutomationDiscussion(t, s, actor, room, "Original request").Message
-	w, e := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: "human-question-matter", Goal: "Follow the request", PolicyID: policy.ID, EvidenceIDs: []string{"room:" + message.ID}})
+	w, e := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: "human-question-matter", Goal: "Follow the request", PolicyID: policy.ID, PolicyRevision: policy.Revision, EvidenceIDs: []string{"room:" + message.ID}}, orchestration.ExecutionBudget{})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -474,15 +474,9 @@ func TestWorkIntentAutomaticSourceCannotReplaceTypedHumanQuestion(t *testing.T) 
 	if e != nil {
 		t.Fatal(e)
 	}
-	var rejected error
-	if e = s.readTransaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		a := orchestration.Assessment{Outcome: "wait", WorkItemID: w.ID, WaitCondition: "New context", Reason: "Incoming event"}
-		_, rejected = selectAssessmentWorkItem(ctx, q, orchestration.Candidate{Policy: policy, Events: []orchestration.SourceEvent{{ID: "new-context", Seq: w.DelegationStartAfter + 1}}, WorkItems: []orchestration.WorkItemSummary{workSummary(w)}}, &a)
-		return nil
-	}); e != nil {
-		t.Fatal(e)
-	}
+	c := orchestration.Candidate{Policy: policy, Events: []orchestration.SourceEvent{{ID: "new-context", Seq: w.DelegationStartAfter + 1}}, WorkItems: []orchestration.WorkItemSummary{workSummary(w)}}
+	plan := orchestration.AssessmentPlan{Action: orchestration.WaitForWork, TargetID: w.ID, Proposal: orchestration.Assessment{Outcome: "wait", WorkItemID: w.ID, WaitCondition: "New context", Reason: "Incoming event"}}
+	_, rejected := plan.PlanWork(c, w, time.Now())
 	requireCode(t, rejected, "invalid_work_item")
 	current, e := s.GetWorkItem(actor, w.ID)
 	if e != nil || current.Question != w.Question || current.QuestionKind != orchestration.WorkQuestionJudgment {

@@ -13,28 +13,11 @@ import (
 	"sort"
 
 	"github.com/cofy-x/camp/apps/server/internal/daemon"
-	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
-
-type installedRunnerStatus struct {
-	State        string          `json:"state"`
-	Installation *p.Installation `json:"installation,omitempty"`
-	Reason       string          `json:"reason,omitempty"`
-	VerifiedAt   string          `json:"verifiedAt,omitempty"`
-}
 
 type runnerStatusReport struct {
 	daemon.StatusReport
-	Installed installedRunnerStatus `json:"installed"`
-	Service   serviceStatus         `json:"service"`
-}
-
-func installationFromPin(pin runtimePin) *p.Installation {
-	value := &p.Installation{Version: pin.ReleaseVersion, SourceCommit: pin.SourceCommit, RuntimeSHA256: pin.SHA256}
-	if p.ValidateInstallation(value) != nil {
-		return nil
-	}
-	return value
+	Service serviceStatus `json:"service"`
 }
 
 func runRunnerStatus(ctx context.Context, directory string, output io.Writer, jsonOutput bool) error {
@@ -42,27 +25,15 @@ func runRunnerStatus(ctx context.Context, directory string, output io.Writer, js
 	if err != nil {
 		return err
 	}
-	report := runnerStatusReport{StatusReport: value, Installed: readInstalledRunnerStatus(ctx, directory), Service: readMacServiceStatus(ctx, directory, "runner")}
-	if report.Installed.State == "invalid" || report.Installed.State == "unavailable" {
-		report.ReadinessState = "historical"
-	}
+	report := runnerStatusReport{StatusReport: value, Service: readMacServiceStatus(ctx, directory, "runner")}
 	if jsonOutput {
 		return json.NewEncoder(output).Encode(report)
 	}
 	destination := output
 	var formatted bytes.Buffer
 	output = &formatted
-	if _, err = fmt.Fprintf(output, "Runner: %s\nServer: %s\nConnection: %s\nConfigured workspace: %s\nInstalled runtime: %s\n", report.Name, report.Server, report.Connection, report.Configured.WorkspaceBackend, report.Installed.State); err != nil {
+	if _, err = fmt.Fprintf(output, "Runner: %s\nServer: %s\nConnection: %s\nConfigured workspace: %s\n", report.Name, report.Server, report.Connection, report.Configured.Workspace); err != nil {
 		return err
-	}
-	if report.Installed.VerifiedAt != "" {
-		fmt.Fprintf(output, "Package verified: %s (recorded; status does not recheck every runtime file)\n", report.Installed.VerifiedAt)
-	}
-	if installed := report.Installed.Installation; installed != nil {
-		fmt.Fprintf(output, "Package: %s · source %s\n", installed.Version, installed.SourceCommit)
-	}
-	if report.Installed.Reason != "" {
-		fmt.Fprintln(output, report.Installed.Reason)
 	}
 	if report.Observed != nil {
 		facts := report.Observed.Capabilities
@@ -128,23 +99,16 @@ func runRunnerConfig(args []string, output io.Writer) error {
 		return err
 	}
 	// This is an explicit local-operator view. Never marshal Config itself: its
-	// credentials, pending enrollment token and private installation internals
+	// credentials, pending enrollment token and private runtime paths
 	// must stay out of machine-readable output.
 	value := struct {
-		Schema           int               `json:"schema"`
-		RunnerID         string            `json:"runnerId"`
-		Name             string            `json:"name"`
-		WorkspaceBackend string            `json:"workspaceBackend"`
-		Sources          map[string]string `json:"sources"`
-		ToolRoots        []string          `json:"toolRoots"`
-	}{1, config.RunnerID, config.Name, config.WorkspaceBackend, config.Sources, config.ToolRoots}
-	if value.WorkspaceBackend == "" {
-		status, e := daemon.ReadStatus(directory)
-		if e != nil {
-			return e
-		}
-		value.WorkspaceBackend = status.Configured.WorkspaceBackend
-	}
+		Schema    int               `json:"schema"`
+		RunnerID  string            `json:"runnerId"`
+		Name      string            `json:"name"`
+		Workspace string            `json:"workspace"`
+		Sources   map[string]string `json:"sources"`
+		ToolRoots []string          `json:"toolRoots"`
+	}{1, config.RunnerID, config.Name, config.Workspace(), config.Sources, config.ToolRoots}
 	if value.Sources == nil {
 		value.Sources = map[string]string{}
 	}
@@ -157,7 +121,7 @@ func runRunnerConfig(args []string, output io.Writer) error {
 	destination := output
 	var formatted bytes.Buffer
 	output = &formatted
-	fmt.Fprintf(output, "Runner: %s\nWorkspace: %s\n", value.Name, value.WorkspaceBackend)
+	fmt.Fprintf(output, "Runner: %s\nWorkspace: %s\n", value.Name, value.Workspace)
 	aliases := make([]string, 0, len(value.Sources))
 	for alias := range value.Sources {
 		aliases = append(aliases, alias)

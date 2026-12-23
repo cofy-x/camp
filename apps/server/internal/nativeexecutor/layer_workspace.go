@@ -2,7 +2,6 @@ package nativeexecutor
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -18,8 +17,8 @@ type layerWorkspace struct {
 	sandbox  *layerfs.Sandbox
 }
 
-func (*layerRuntime) Facts() workspace.Facts {
-	return workspace.Facts{Workspace: "layerfs", Sandbox: "linux-container", Checkpoint: "layerfs", LayerFSVersion: "1.1.0"}
+func (m *layerRuntime) Facts() workspace.Facts {
+	return workspace.Facts{Workspace: "layerfs", Sandbox: "linux-container", Checkpoint: "layerfs", LayerFSVersion: m.layer.Version()}
 }
 
 func (m *layerRuntime) Prepare(ctx context.Context, spec workspace.Spec) (workspace.Instance, error) {
@@ -29,17 +28,9 @@ func (m *layerRuntime) Prepare(ctx context.Context, spec workspace.Spec) (worksp
 	if err != nil {
 		return w, err
 	}
-	w.mounted, err = m.bridge.Create(ctx, layerfs.CreateRequest{ProjectID: w.prepared.ProjectID, RunID: spec.AttemptID})
+	w.mounted, err = m.layer.Create(ctx, layerfs.CreateRequest{ProjectID: w.prepared.ProjectID, RunID: spec.AttemptID})
 	if err != nil {
-		var known *layerfs.BridgeError
-		var partial struct {
-			Workspace layerfs.Workspace `json:"workspace"`
-		}
-		if errors.As(err, &known) && json.Unmarshal(known.Details, &partial) == nil && partial.Workspace.ProjectID == w.prepared.ProjectID && partial.Workspace.RunID == spec.AttemptID && partial.Workspace.WorkspaceID != "" {
-			w.mounted = partial.Workspace
-		} else {
-			m.unsafe(err)
-		}
+		m.unsafe(err)
 		return w, err
 	}
 	w.sandbox, err = m.installSandbox(ctx, w.mounted, spec.References)
@@ -60,19 +51,19 @@ func (w *layerWorkspace) Call(ctx context.Context, request sandboxexec.Request, 
 	return w.sandbox.Call(ctx, request, emit)
 }
 func (w *layerWorkspace) Capture(ctx context.Context, target, message string, excluded []string) (workspace.Archive, error) {
-	if _, err := w.provider.bridge.Checkpoint(ctx, w.mounted.WorkspaceID, message); err != nil {
+	if _, err := w.provider.layer.Checkpoint(ctx, w.mounted.WorkspaceID, message); err != nil {
 		return workspace.Archive{}, err
 	}
-	return w.provider.bridge.ExportWithPolicy(ctx, w.mounted.WorkspaceID, target, excluded)
+	return w.provider.layer.ExportWithPolicy(ctx, w.mounted.WorkspaceID, target, excluded)
 }
 func (w *layerWorkspace) Close(ctx context.Context) error {
 	var err error
 	if w.mounted.WorkspaceID != "" {
-		err = w.provider.bridge.CloseWorkspace(ctx, w.mounted.WorkspaceID, true)
+		err = w.provider.layer.CloseWorkspace(ctx, w.mounted.WorkspaceID, true)
 	}
 	if err != nil && w.sandbox != nil {
 		killCtx, stop := context.WithTimeout(context.Background(), 12*time.Second)
-		err = errors.Join(err, w.provider.docker.Stop(killCtx, w.sandbox.ContainerID, 2*time.Second))
+		err = errors.Join(err, w.provider.layer.Docker.Stop(killCtx, w.sandbox.ContainerID, 2*time.Second))
 		stop()
 	}
 	if err == nil && w.prepared.ProjectID != "" && w.provider.Ready() == nil {

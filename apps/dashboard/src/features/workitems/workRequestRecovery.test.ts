@@ -6,7 +6,6 @@ import {
   submitRetainedWorkRequest,
 } from './workRequestRecovery';
 import {
-  restoreWorkActionDraft,
   workActionDraftPreview,
   workManagementForIntent,
 } from './workActionDraft';
@@ -14,7 +13,7 @@ import {
 afterEach(() => vi.restoreAllMocks());
 
 describe('retained Work requests', () => {
-  it('replays an older creation without silently adding automatic completion', async () => {
+  it('replays the exact creation without adding automatic completion', async () => {
     const request = {
       kind: 'create' as const,
       roomId: 'room',
@@ -29,48 +28,38 @@ describe('retained Work requests', () => {
     expect(create.mock.calls[0][1]).not.toHaveProperty('completionMode');
   });
 
-  it('keeps the original decision route, request ID, revision and authored reason', async () => {
+  it('keeps the original action, request ID, revision and authored comment', async () => {
     const request = {
-      kind: 'decision' as const,
+      kind: 'action' as const,
+      action: 'complete' as const,
       itemId: 'matter',
       body: {
         requestId: 'lost-reply',
         revision: 7,
-        kind: 'complete',
-        reason: 'The customer confirmed it.',
+        comment: 'The customer confirmed it.',
       },
     };
-    const decide = vi
-      .spyOn(workItemsApi, 'decide')
+    const act = vi
+      .spyOn(workItemsApi, 'act')
       .mockResolvedValue({ item: {} as never });
     expect(isPending(request)).toBe(true);
     await submitRetainedWorkRequest(request);
-    expect(decide).toHaveBeenCalledWith('matter', request.body);
+    expect(act).toHaveBeenCalledWith('matter', 'complete', request.body);
     expect(confirmedWorkAction(request)).toBe('complete');
   });
 
   it('previews the completion note when an earlier private answer is still saved', () => {
     const saved = {
       revision: 3,
-      kind: 'complete',
-      reason: 'I checked the appendix.',
+      intent: 'complete' as const,
+      comment: 'I checked the appendix.',
       content: 'Previous answer',
     };
-    expect(workActionDraftPreview(saved)).toBe(saved.reason);
-    expect(
-      workActionDraftPreview({ ...saved, intent: 'complete', comment: '' }),
-    ).toBe('');
+    expect(workActionDraftPreview(saved)).toBe(saved.comment);
+    expect(workActionDraftPreview({ ...saved, comment: '' })).toBe('');
   });
 
-  it('retains authored input in older private drafts without promoting execution', () => {
-    const saved = { revision: 3, kind: 'answer', reason: 'Use Thursday.' };
-    const draft = restoreWorkActionDraft(saved);
-    expect(draft).toMatchObject({
-      ...saved,
-      intent: 'answer',
-      content: 'Use Thursday.',
-    });
-    expect(saved).not.toHaveProperty('intent');
+  it('maps active decisions to their management sections', () => {
     expect(workManagementForIntent('completion')).toBe('completion');
     expect(workManagementForIntent('wait')).toBe('reminder');
   });

@@ -44,7 +44,7 @@ func TestAutomationOwnOutputUsesProtocolTailAfterManyQuotedMarkers(t *testing.T)
 	if err != nil || event.Status != "ignored" || event.Reason != "own_output" || event.EvaluationID != "" {
 		t.Fatal("quoted marker data caused a frozen Camp comment to enter intake again", event, err)
 	}
-	unchanged, err := s.GetTaskState(ctx, task.ID)
+	unchanged, err := s.GetTask(ctx, task.ID)
 	if err != nil || unchanged.InputRevision != task.InputRevision {
 		t.Fatal("the marker-rich own comment entered a subscribed task", unchanged.InputRevision, task.InputRevision, err)
 	}
@@ -96,7 +96,7 @@ func TestAutomationDelayedOwnOutputUsesFrozenActorAfterCredentialRotation(t *tes
 	if echo.Status != "ignored" || echo.Reason != "own_output" {
 		t.Fatal("rotated sender's exact output was not suppressed", echo)
 	}
-	unchanged, err := s.GetTaskState(ctx, task.ID)
+	unchanged, err := s.GetTask(ctx, task.ID)
 	if err != nil || unchanged.InputRevision != 0 {
 		t.Fatal("own output entered the subscribed task", unchanged, err)
 	}

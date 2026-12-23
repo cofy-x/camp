@@ -99,7 +99,7 @@ func (e *Executor) Execute(ctx context.Context, input Request, emit Emit) (resul
 			options := projectenv.Options{Profile: &profile, NodePath: e.config.NodePath, ProjectDir: filepath.Join(dir, "project"), CacheDir: filepath.Join(e.config.DataDir, "environments", digest(input.ResourceID)), Lock: e.config.Lock, Output: func(text string) error { return record("environment", text) }}
 			options.HelperPath, options.JobRoot = e.config.SandboxHelper, filepath.Join(dir, "native-dependency-jobs")
 			if profile.Kind == "node" && profile.PackageManager != "node" {
-				options.PnpmPath, err = projectenv.FindPnpm(e.config.RuntimeDir)
+				options.PnpmPath, err = projectenv.FindPnpm(e.config.ProjectRuntimeDir)
 			}
 			if err == nil {
 				environment, err = projectenv.Prepare(ctx, options)
@@ -113,12 +113,12 @@ func (e *Executor) Execute(ctx context.Context, input Request, emit Emit) (resul
 		err = record("environment", "[Camp] Checks: Not configured.\n")
 	}
 	if err == nil && environment != nil {
-		for _, mount := range environment.Mounts {
-			if !filepath.IsLocal(mount.Target) {
+		for _, dependency := range environment.Dependencies {
+			if !filepath.IsLocal(dependency.Target) {
 				err = errors.New("Invalid prepared dependency target")
 				break
 			}
-			if err = copyDependencies(ctx, mount.Source, filepath.Join(dir, "project", mount.Target), filepath.Join(dir, "project")); err != nil {
+			if err = copyDependencies(ctx, dependency.Source, filepath.Join(dir, "project", dependency.Target), filepath.Join(dir, "project")); err != nil {
 				break
 			}
 		}
@@ -172,13 +172,17 @@ func (e *Executor) Execute(ctx context.Context, input Request, emit Emit) (resul
 				references = "/references"
 			}
 			persona := input.Persona + executionGuidance(active.Directory(), references)
-			overlay, err = dsh.RemoteOverlayAt(persona, input.Access == "read", executionPaths(active.Directory(), stateDir, e.config.RuntimeDir), input.Task != nil, input.Task != nil && input.Task.Inputs != nil)
+			overlay, err = dsh.Overlay(dsh.OverlayConfig{
+				Persona: persona, ReadOnly: input.Access == "read",
+				Paths:         executionPaths(active.Directory(), stateDir, e.config.RuntimeDir),
+				Collaboration: input.Task != nil, TaskInputs: input.Task != nil && input.Task.Inputs != nil,
+			})
 		}
 		if err == nil {
 			err = os.WriteFile(filepath.Join(dir, "runtime.patch.yml"), overlay, 0600)
 		}
 		if err == nil {
-			config := execution.Config{RuntimeDir: e.config.RuntimeDir, NodePath: dsh.NodeBinary(e.config.RuntimeDir), APIKey: input.ModelToken, BaseURL: input.ModelURL, ReadOnlyProject: input.Access == "read", StateDir: stateDir, RemoteTools: true, ToolEndpoint: tools.Endpoint(), ToolToken: tools.Token(), CAFile: e.config.CAFile}
+			config := execution.Config{RuntimeDir: e.config.RuntimeDir, NodePath: e.config.NodePath, APIKey: input.ModelToken, BaseURL: input.ModelURL, StateDir: stateDir, ToolEndpoint: tools.Endpoint(), ToolToken: tools.Token(), CAFile: e.config.CAFile}
 			if coordinator != nil {
 				config.CoordinationEndpoint, config.CoordinationToken = coordinator.endpoint(), coordinator.token
 			}

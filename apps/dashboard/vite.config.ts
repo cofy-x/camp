@@ -1,8 +1,18 @@
 import { defineConfig } from 'vite';
+import { compressDashboardAssets } from './compress.ts';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'camp-precompress',
+      apply: 'build',
+      async writeBundle({ dir }) {
+        if (dir) await compressDashboardAssets(dir);
+      },
+    },
+  ],
   build: {
     manifest: true,
     rolldownOptions: {

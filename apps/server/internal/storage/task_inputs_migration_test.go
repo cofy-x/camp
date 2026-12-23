@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -51,7 +52,7 @@ func legacyTaskInputs(t *testing.T) (*Store, context.Context, CollaborationTask,
 	if _, err := s.db.Exec("UPDATE collaboration_tasks SET snapshot=? WHERE id=?", string(raw), task.ID); err != nil {
 		t.Fatal(err)
 	}
-	in := TaskOperation{RequestID: "legacy-receipt", Content: "Original input two."}
+	in := orchestration.TaskOperation{RequestID: "legacy-receipt", Content: "Original input two."}
 	body, _ := json.Marshal(in)
 	if err := s.queries().SaveTaskRequest(ctx, sqlgen.SaveTaskRequestParams{UserID: user.ID, Scope: "inputs:" + task.ID, RequestID: in.RequestID, RequestHash: remoteHash(body), Result: string(raw)}); err != nil {
 		t.Fatal(err)
@@ -72,7 +73,7 @@ func TestTaskInputMigrationPreservesOriginalsAndHistoricalReceipt(t *testing.T) 
 			if succeeded {
 				run.Status = "succeeded"
 			}
-			run.Intent = &CoordinationIntent{Kind: "finish", CallID: "historical", Summary: "Accepted historical checkpoint."}
+			run.Intent = &orchestration.CoordinationIntent{Kind: "finish", CallID: "historical", Summary: "Accepted historical checkpoint."}
 			if err := saveLegacyRun(ctx, s.queries(), run); err != nil {
 				t.Fatal(err)
 			}
@@ -80,6 +81,9 @@ func TestTaskInputMigrationPreservesOriginalsAndHistoricalReceipt(t *testing.T) 
 				t.Fatal(err)
 			}
 			migrated, err := s.GetTask(ctx, task.ID)
+			if err == nil {
+				migrated.Inputs, err = s.TaskBatchInputs(ctx, task.ID, 0, migrated.InputRevision)
+			}
 			wantCoverage := int64(0)
 			if succeeded {
 				wantCoverage = 1
@@ -97,8 +101,8 @@ func TestTaskInputMigrationPreservesOriginalsAndHistoricalReceipt(t *testing.T) 
 			if err := s.db.QueryRow("SELECT result FROM task_requests WHERE request_id='legacy-receipt'").Scan(&after); err != nil || after != receipt {
 				t.Fatal("rewrote a historical receipt", err)
 			}
-			replayed, err := s.OperateTask(actor, task.ID, "inputs", TaskOperation{RequestID: "legacy-receipt", Content: "Original input two."})
-			if err != nil || replayed.InputRevision != 2 || replayed.Inputs[0].ID != task.Inputs[0].ID {
+			replayed, err := s.OperateTask(actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: "legacy-receipt", Content: "Original input two."})
+			if err != nil || replayed.ID != task.ID || replayed.Inputs != nil {
 				t.Fatal(replayed, err)
 			}
 		})

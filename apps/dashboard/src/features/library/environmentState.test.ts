@@ -10,7 +10,7 @@ import {
 
 const node: Environment = {
   kind: 'node',
-  nodeVersion: '24.16.0',
+  nodeVersion: '24.22.3',
   packageManager: 'node',
   checks: [{ name: 'Tests', script: 'test' }],
 };

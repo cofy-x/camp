@@ -210,18 +210,18 @@ func TestSetupFollowupCommandsUseQuotedAbsoluteLauncher(t *testing.T) {
 	if err != nil {
 		t.Skip("Linux Runner instructions require a POSIX shell")
 	}
-	bundle := filepath.Join(t.TempDir(), "Runner's installation")
+	buildDir := filepath.Join(t.TempDir(), "Runner's build")
 	directory := filepath.Join(t.TempDir(), "private storage's data")
-	if err := os.MkdirAll(bundle, 0700); err != nil {
+	if err := os.MkdirAll(buildDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	launcher := filepath.Join(bundle, "camp")
+	launcher := filepath.Join(buildDir, "camp")
 	// The test launcher only reports arguments; it never runs a daemon or service.
 	if err := os.WriteFile(launcher, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	var output bytes.Buffer
-	if err := runnerNextSteps(&output, bundle, directory); err != nil {
+	if err := runnerNextSteps(&output, launcher, directory); err != nil {
 		t.Fatal(err)
 	}
 	startup, argument := "Boot startup is a separate choice: ", "runner\nservice\nenable-boot\n--data-dir\n"
@@ -248,13 +248,5 @@ func TestSetupFollowupCommandsUseQuotedAbsoluteLauncher(t *testing.T) {
 		if !found {
 			t.Fatal("Missing next step", step.label)
 		}
-	}
-	output.Reset()
-	if err := runnerNextSteps(&output, "", directory); err != nil {
-		t.Fatal(err)
-	}
-	executable, err := os.Executable()
-	if err != nil || !strings.Contains(output.String(), runnerShellArgument(executable)+" runner run") {
-		t.Fatal("Development instructions did not use the current executable", err)
 	}
 }

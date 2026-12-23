@@ -63,7 +63,7 @@ func TestAutomationSubscriptionsFanOutIndependentInputsAndFreezeHistory(t *testi
 		t.Fatal(err)
 	}
 	for _, task := range []CollaborationTask{first, second} {
-		state, _ := s.GetTaskState(ctx, task.ID)
+		state, _ := s.GetTask(ctx, task.ID)
 		if state.InputRevision != 1 || state.MaxTurns != task.MaxTurns || state.MaxModelRequests != task.MaxModelRequests || state.ActiveRunID != task.ActiveRunID {
 			t.Fatal("delivery replay scheduled work or expanded allowance", state)
 		}
@@ -100,17 +100,14 @@ func TestAutomationSubscriptionReceiptsScopeAndTerminalTask(t *testing.T) {
 	if _, err = s.SetTaskSubscription(admin, task.ID, invalid); err == nil {
 		t.Fatal("subscribed outside the task Room")
 	}
-	state, _ := s.GetTaskState(ctx, task.ID)
-	if state.InputProtocol != 1 {
-		t.Fatal("subscription did not opt into bounded input batches")
-	}
-	if _, err = s.OperateTask(admin, task.ID, "cancel", TaskOperation{RequestID: newID(), Revision: state.Revision, PagedResponse: true}); err != nil {
+	state, _ := s.GetTask(ctx, task.ID)
+	if _, err = s.OperateTask(admin, task.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: state.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: "Cancelled tasks cannot be resumed by subscribed discussion."}, roomExecution); err != nil {
 		t.Fatal(err)
 	}
-	state, _ = s.GetTaskState(ctx, task.ID)
+	state, _ = s.GetTask(ctx, task.ID)
 	if state.InputRevision != 0 || state.Status != "cancelled" {
 		t.Fatal("delivery revived or appended to a cancelled task", state)
 	}
@@ -193,9 +190,9 @@ func TestTaskInputIdentityMigrationPreservesBytesAndReceipts(t *testing.T) {
 	if err = s.db.QueryRow("SELECT result FROM task_requests WHERE request_id='legacy-receipt'").Scan(&after); err != nil || after != receipt {
 		t.Fatal("migration rewrote a historical receipt", err)
 	}
-	replay, err := s.OperateTask(actor, task.ID, "inputs", TaskOperation{RequestID: "legacy-receipt", Content: "Original input two."})
-	if err != nil || replay.Inputs[0].ID != task.Inputs[0].ID || replay.Inputs[0].MessageID != "" {
-		t.Fatal("historical replay changed wire input identity", replay, err)
+	replay, err := s.OperateTask(actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: "legacy-receipt", Content: "Original input two."})
+	if err != nil || replay.ID != task.ID || replay.Inputs != nil {
+		t.Fatal("unexpected receipt metadata", replay, err)
 	}
 }
 
@@ -209,15 +206,22 @@ func TestAutomationAnswerRequiresSentQuestionAndPreservesExternalAttribution(t *
 	}
 	task := startTask(t, s, admin, room, writer)
 	subscribeTaskTest(t, s, admin, task, source.ID, "123:3")
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
-	finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which title?"})
-	task, _ = s.GetTaskState(ctx, task.ID)
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which title?"})
+	task, _ = s.GetTask(ctx, task.ID)
 	answer := "A title  with\n  authored spacing."
 	event := orchestration.SourceEvent{ID: "github:" + newID(), RoomID: room.ID, SourceID: source.ID, ThreadKey: "123:3", Kind: "issue_comment.created", ActorID: "7", ActorLogin: "external-person", ActorKind: "user", Content: "/camp\tanswer\t" + task.Question.ID + "\n" + answer, OccurredAt: now()}
 	callAnswer := func() bool {
 		t.Helper()
 		handled := false
-		if err := s.transaction(ctx, func(tx *sql.Tx) (err error) { handled, err = answerAutomationEvent(ctx, tx, event, policy); return err }); err != nil {
+		event.Seq = policy.StartAfter + 1
+		plan := orchestration.PlanAutomationIntake(event, true, policy)
+		if plan.Route != orchestration.AnswerTaskQuestion {
+			return false
+		}
+		if err := s.transaction(ctx, func(tx *sql.Tx) (err error) {
+			handled, err = answerAutomationEvent(ctx, sqlgen.New(tx), event, policy.ID, plan.Reply)
+			return err
+		}); err != nil {
 			t.Fatal(err)
 		}
 		return handled
@@ -244,7 +248,7 @@ func TestAutomationAnswerRequiresSentQuestionAndPreservesExternalAttribution(t *
 	if !callAnswer() {
 		t.Fatal("valid external answer did not continue the task")
 	}
-	answered, _ := s.GetTaskState(ctx, task.ID)
+	answered, _ := s.GetTask(ctx, task.ID)
 	if answered.Status != "queued" || answered.Question.Answer != answer || answered.Question.AnsweredByUserID != "" || answered.Question.AnsweredByExternalActorID != "7" || answered.Question.AnswerSourceEventID != event.ID || answered.MaxTurns != task.MaxTurns || answered.MaxModelRequests != task.MaxModelRequests {
 		t.Fatal("answer lost authorship, spacing or finite grant", answered)
 	}
@@ -272,8 +276,17 @@ func TestAutomationTaskCreationUsesSponsorAndFiniteGrantWithoutHumanAuthorship(t
 	candidate := orchestration.Candidate{ID: newID(), Policy: policy, Events: []orchestration.SourceEvent{event}, Budget: roomBudget}
 	var task CollaborationTask
 	if err = s.transaction(ctx, func(tx *sql.Tx) (err error) {
-		task, err = createAutomationTask(ctx, sqlgen.New(tx), candidate, orchestration.Assessment{Outcome: "accept", Goal: "Prepare a useful document."})
-		return err
+		q := sqlgen.New(tx)
+		a := orchestration.Assessment{Outcome: "execute", Goal: "Prepare a useful document."}
+		w, err := insertWorkItem(ctx, q, room.ID, policy.OwnerUserID, orchestration.WorkItemInput{Goal: a.Goal, PolicyID: policy.ID, PolicyRevision: policy.Revision})
+		if err != nil {
+			return err
+		}
+		task, err = createAutomationTask(ctx, q, candidate, a, &w)
+		if err != nil {
+			return err
+		}
+		return saveWorkItem(ctx, q, &w)
 	}); err != nil {
 		t.Fatal(err)
 	}

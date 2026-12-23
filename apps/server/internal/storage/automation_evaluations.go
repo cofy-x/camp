@@ -5,19 +5,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
 func automationTasks(ctx context.Context, q *sqlgen.Queries, room, source, thread string, events []orchestration.SourceEvent) ([]orchestration.TaskSummary, string, error) {
-	ids := make([]string, 0, len(events))
-	for _, event := range events {
-		ids = append(ids, event.ID)
-	}
-	eventIDs, err := json.Marshal(ids)
+	eventIDs, err := json.Marshal(orchestration.Candidate{Events: events}.EvidenceIDs())
 	if err != nil {
 		return nil, "", err
 	}
@@ -56,55 +52,64 @@ func automationTasks(ctx context.Context, q *sqlgen.Queries, room, source, threa
 }
 func automationDay() string { return time.Now().UTC().Format("2006-01-02") }
 
-const automationAssessmentContextBytes = 128 << 10
+func automationUsage(ctx context.Context, q *sqlgen.Queries, policyID, day string) (sqlgen.AutomationUsage, error) {
+	if err := q.EnsureAutomationUsage(ctx, sqlgen.EnsureAutomationUsageParams{PolicyID: policyID, Day: day}); err != nil {
+		return sqlgen.AutomationUsage{}, err
+	}
+	return q.GetAutomationUsage(ctx, sqlgen.GetAutomationUsageParams{PolicyID: policyID, Day: day})
+}
 
-// Oversized context is an unavailable assessment, never a shortened model
-// request. Retain bounded references and whole task summaries for its audit view.
-func unavailableAutomationCandidate(c orchestration.Candidate) (orchestration.Candidate, []byte, error) {
-	originalTasks := c.Tasks
-	c.ContextLimited, c.TotalTaskCount = true, len(originalTasks)
-	c.Events = slices.Clone(c.Events)
-	c.Memories = nil
-	c.WorkItems = slices.Clone(c.WorkItems)
-	for i := range c.WorkItems {
-		c.WorkItems[i].Goal = ""
-		c.WorkItems[i].CompletionCriteria = ""
-		c.WorkItems[i].WaitCondition = ""
-		c.WorkItems[i].Question = ""
-		if len(c.WorkItems[i].Actions) > 0 {
-			c.WorkItems[i].ActionsLimited = true
+func rejectIntake(ctx context.Context, q *sqlgen.Queries, events []orchestration.SourceEvent, reason string) error {
+	for _, v := range events {
+		if err := recordWorkIntakeAttention(ctx, q, v, reason); err != nil {
+			return err
 		}
-		c.WorkItems[i].Actions = nil
-		c.WorkItems[i].RecentTasks = nil
-		c.WorkItems[i].RecentDecisions = nil
-		c.WorkItems[i].ContextLimited = true
+		v.Status, v.Reason = "needs_attention", reason
+		if reason == "policy_not_applicable" {
+			v.Status = "context"
+		}
+		if err := updateAutomationEvent(ctx, q, v); err != nil {
+			return err
+		}
 	}
-	for index := range c.Events {
-		c.Events[index].Content = ""
+	return nil
+}
+
+// Resolve the head's policy once. Authenticated Work facts in its batch must
+// independently point to the same current delegation.
+func automationBatch(ctx context.Context, q *sqlgen.Queries, head orchestration.SourceEvent, p orchestration.Policy) ([]orchestration.SourceEvent, error) {
+	batch, err := q.AutomationThreadBatch(ctx, sqlgen.AutomationThreadBatchParams{RoomID: head.RoomID, SourceID: head.SourceID, ThreadKey: head.ThreadKey})
+	if err != nil {
+		return nil, err
 	}
-	c.Tasks = []orchestration.TaskSummary{}
-	raw, err := json.Marshal(c)
-	if err != nil || len(raw) > automationAssessmentContextBytes {
-		return c, nil, problem("invalid_source", "The assessment reference metadata exceeds its bounded context.")
-	}
-	for _, task := range originalTasks {
-		c.Tasks = append(c.Tasks, task)
-		next, err := json.Marshal(c)
+	events := make([]orchestration.SourceEvent, 0, len(batch))
+	for _, row := range batch {
+		v, err := automationEvent(row)
 		if err != nil {
-			return c, nil, err
+			return nil, err
 		}
-		if len(next) > automationAssessmentContextBytes {
-			c.Tasks = c.Tasks[:len(c.Tasks)-1]
-			break
+		if !p.AdmitsAssessment(v) {
+			continue
 		}
-		raw = next
+		if v.WorkItemID != "" && v.ID != head.ID {
+			policy, err := workEventPolicy(ctx, q, v)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if policy.ID != p.ID {
+				continue
+			}
+		}
+		events = append(events, v)
 	}
-	return c, raw, nil
+	return events, nil
 }
 
 // Claim reserves the charge and records the frozen candidate before a provider
-// call. The write transaction claims at most one candidate per Room because
-// different sources or threads can refer to the same matter.
+// call. Different sources and threads in a Room can refer to the same matter.
 func (s *Store) ClaimAutomationEvaluation(ctx context.Context, modelRevision string, b orchestration.ExecutionBudget) (out *orchestration.Candidate, err error) {
 	ready, err := s.queries().ClaimableAutomationEventIDs(ctx, 1)
 	if err != nil || len(ready) == 0 {
@@ -112,350 +117,295 @@ func (s *Store) ClaimAutomationEvaluation(ctx context.Context, modelRevision str
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		ids, e := q.ClaimableAutomationEventIDs(ctx, 100)
-		if e != nil {
-			return e
+		ids, err := q.ClaimableAutomationEventIDs(ctx, 100)
+		if err != nil {
+			return err
 		}
 		for _, id := range ids {
-			row, e := q.GetAutomationEvent(ctx, id)
-			if e != nil {
-				return e
+			var recorded bool
+			out, recorded, err = claimAutomationBatch(ctx, q, id, modelRevision, b)
+			if err != nil || recorded {
+				return err
 			}
-			evt, e := automationEvent(row)
-			if e != nil {
-				return e
-			}
-			pRow, e := workEventPolicy(ctx, q, evt)
-			var p orchestration.Policy
-			if e == nil {
-				p, e = automationPolicy(pRow)
-			}
-			if e != nil && !errors.Is(e, sql.ErrNoRows) {
-				return e
-			}
-			if e != nil || !p.Enabled || evt.Seq <= p.StartAfter || !workEventEligible(ctx, q, evt, p) {
-				if e = recordWorkIntakeAttention(ctx, q, evt, "policy_not_applicable"); e != nil {
-					return e
-				}
-				evt.Status = "context"
-				evt.Reason = "policy_not_applicable"
-				if e = updateAutomationEvent(ctx, q, evt); e != nil {
-					return e
-				}
-				continue
-			}
-			if e = automationAuthority(ctx, q, p); e != nil {
-				if e = recordWorkIntakeAttention(ctx, q, evt, "authorization_unavailable"); e != nil {
-					return e
-				}
-				evt.Status = "needs_attention"
-				evt.Reason = "authorization_unavailable"
-				if e = updateAutomationEvent(ctx, q, evt); e != nil {
-					return e
-				}
-				continue
-			}
-			day := automationDay()
-			if e = q.EnsureAutomationUsage(ctx, sqlgen.EnsureAutomationUsageParams{PolicyID: p.ID, Day: day}); e != nil {
-				return e
-			}
-			usage, e := q.GetAutomationUsage(ctx, sqlgen.GetAutomationUsageParams{PolicyID: p.ID, Day: day})
-			if e != nil {
-				return e
-			}
-			if usage.Evaluations >= int64(p.DailyEvaluations) {
-				if e = recordWorkIntakeAttention(ctx, q, evt, "daily_evaluation_limit"); e != nil {
-					return e
-				}
-				evt.Status = "needs_attention"
-				evt.Reason = "daily_evaluation_limit"
-				if e = updateAutomationEvent(ctx, q, evt); e != nil {
-					return e
-				}
-				continue
-			}
-			batch, e := q.AutomationThreadBatch(ctx, sqlgen.AutomationThreadBatchParams{RoomID: evt.RoomID, SourceID: evt.SourceID, ThreadKey: evt.ThreadKey})
-			if e != nil {
-				return e
-			}
-			c := orchestration.Candidate{ID: newID(), Policy: p, Events: []orchestration.SourceEvent{}, ModelRevision: modelRevision, Budget: b}
-			for _, r := range batch {
-				v, e := automationEvent(r)
-				if e != nil {
-					return e
-				}
-				if v.Seq > p.StartAfter && workEventEligible(ctx, q, v, p) {
-					c.Events = append(c.Events, v)
-				}
-			}
-			c.Tasks, c.TaskFrontier, e = automationTasks(ctx, q, p.RoomID, p.SourceID, evt.ThreadKey, c.Events)
-			if e != nil {
-				return e
-			}
-			c.WorkItems, e = candidateWorkItems(ctx, q, c.Events)
-			relatedLimit := false
-			if e != nil {
-				var known *Error
-				if !errors.As(e, &known) || known.Code != "invalid_work_item" {
-					return e
-				}
-				relatedLimit = true
-			}
-			c.Memories, e = SnapshotMemories(ctx, q, p.RoomID, "", 5)
-			if e != nil {
-				return e
-			}
-			c.EventFrontier, e = q.AutomationFrontier(ctx, p.RoomID)
-			if e != nil {
-				return e
-			}
-			if !relatedLimit {
-				if e = chargeWorkEvaluation(ctx, q, &c); e != nil {
-					for _, v := range c.Events {
-						if e = recordWorkIntakeAttention(ctx, q, v, "work_budget_exhausted"); e != nil {
-							return e
-						}
-						v.Status, v.Reason = "needs_attention", "work_budget_exhausted"
-						if e = updateAutomationEvent(ctx, q, v); e != nil {
-							return e
-						}
-					}
-					continue
-				}
-			}
-			raw, e := json.Marshal(c)
-			if e != nil {
-				return e
-			}
-			oversized := relatedLimit || len(raw) > automationAssessmentContextBytes
-			if oversized {
-				c, raw, e = unavailableAutomationCandidate(c)
-				if e != nil {
-					var known *Error
-					if !errors.As(e, &known) || known.Code != "invalid_source" {
-						return e
-					}
-					// Even a valid policy's escaped reference metadata can exceed
-					// the audit envelope. Retire this lane rather than poisoning
-					// the global queue or issuing a shortened model request.
-					for _, v := range c.Events {
-						v.Status, v.Reason = "needs_attention", "assessment_reference_limit"
-						if e = updateAutomationEvent(ctx, q, v); e != nil {
-							return e
-						}
-					}
-					attention := c
-					attention.ID = ""
-					attention.WorkItems = nil
-					if e = recordAssessmentAttention(ctx, q, attention, orchestration.Assessment{Outcome: "unavailable", Reason: "The policy and reference metadata exceed the bounded assessment envelope. No model request was sent."}, "assessment_reference_limit"); e != nil {
-						return e
-					}
-					continue
-				}
-			}
-			if e = q.InsertAutomationEvaluation(ctx, sqlgen.InsertAutomationEvaluationParams{ID: c.ID, SourceID: evt.SourceID, ThreadKey: evt.ThreadKey, Candidate: string(raw), CreatedAt: now()}); e != nil {
-				return e
-			}
-			if oversized {
-				assessment := orchestration.Assessment{Outcome: "unavailable", Reason: "The frozen assessment context exceeds its bounded input limit. No model request was sent; the source originals remain available."}
-				if relatedLimit {
-					assessment.Reason = "Too many related matters for one bounded assessment. No model request was sent; evidence links remain available in Work Item history."
-				}
-				result, _ := json.Marshal(assessment)
-				if e = q.FinishAutomationEvaluation(ctx, sqlgen.FinishAutomationEvaluationParams{ID: c.ID, Status: "needs_attention", Assessment: string(result)}); e != nil {
-					return e
-				}
-				for _, v := range c.Events {
-					v.Status, v.Reason, v.EvaluationID, v.PolicyRevision = "needs_attention", "assessment_context_limit", c.ID, p.Revision
-					if relatedLimit {
-						v.Reason = "assessment_related_work_limit"
-					}
-					if e = updateAutomationEvent(ctx, q, v); e != nil {
-						return e
-					}
-				}
-				attention := c
-				attention.WorkItems = nil
-				if e = recordAssessmentAttention(ctx, q, attention, assessment, "assessment_context_limit"); e != nil {
-					return e
-				}
-				return event(ctx, q, "automation.evaluation.updated", c.Policy.RoomID, c.ID)
-			}
-			if e = q.ChargeAutomationEvaluation(ctx, sqlgen.ChargeAutomationEvaluationParams{PolicyID: p.ID, Day: day}); e != nil {
-				return e
-			}
-			for _, v := range c.Events {
-				v.Status = "evaluating"
-				v.EvaluationID = c.ID
-				v.PolicyRevision = p.Revision
-				if e = updateAutomationEvent(ctx, q, v); e != nil {
-					return e
-				}
-			}
-			out = &c
-			return nil
 		}
 		return nil
 	})
-	return
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// A transaction records at most one assessment. A bounded, unavailable audit
+// consumes that transaction without returning a candidate to the provider.
+func claimAutomationBatch(ctx context.Context, q *sqlgen.Queries, id, modelRevision string, b orchestration.ExecutionBudget) (candidate *orchestration.Candidate, recorded bool, err error) {
+	row, err := q.GetAutomationEvent(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	// A previously retired batch in this transaction may include this row.
+	if row.Status != "pending" {
+		return nil, false, nil
+	}
+	head, err := automationEvent(row)
+	if err != nil {
+		return nil, false, err
+	}
+	current, err := workEventPolicy(ctx, q, head)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, err
+	}
+	var p orchestration.Policy
+	if err == nil {
+		p, err = automationPolicy(current)
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	if !p.AdmitsAssessment(head) {
+		return nil, false, rejectIntake(ctx, q, []orchestration.SourceEvent{head}, "policy_not_applicable")
+	}
+	if err = automationAuthority(ctx, q, p); err != nil {
+		return nil, false, rejectIntake(ctx, q, []orchestration.SourceEvent{head}, "authorization_unavailable")
+	}
+	usage, err := automationUsage(ctx, q, p.ID, automationDay())
+	if err != nil {
+		return nil, false, err
+	}
+	if usage.Evaluations >= int64(p.DailyEvaluations) {
+		return nil, false, rejectIntake(ctx, q, []orchestration.SourceEvent{head}, "daily_evaluation_limit")
+	}
+	c := orchestration.Candidate{ID: newID(), Policy: p, ModelRevision: modelRevision, Budget: b}
+	c.Events, err = automationBatch(ctx, q, head, p)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(c.Events) == 0 {
+		return nil, false, nil
+	}
+	c.Tasks, c.TaskFrontier, err = automationTasks(ctx, q, p.RoomID, p.SourceID, head.ThreadKey, c.Events)
+	if err != nil {
+		return nil, false, err
+	}
+	c.WorkItems, err = candidateWorkItems(ctx, q, c.Events)
+	relatedLimit := err != nil
+	if relatedLimit {
+		var known *rejection.Error
+		if !errors.As(err, &known) || known.Code != "invalid_work_item" {
+			return nil, false, err
+		}
+	}
+	c.Memories, err = SnapshotMemories(ctx, q, p.RoomID, "", 5)
+	if err != nil {
+		return nil, false, err
+	}
+	c.EventFrontier, err = q.AutomationFrontier(ctx, p.RoomID)
+	if err != nil {
+		return nil, false, err
+	}
+	if !relatedLimit {
+		if err = chargeWorkEvaluation(ctx, q, &c); err != nil {
+			var known *rejection.Error
+			if !errors.As(err, &known) || known.Code != "work_budget_exhausted" {
+				return nil, false, err
+			}
+			return nil, false, rejectIntake(ctx, q, c.Events, known.Code)
+		}
+	}
+
+	envelope, err := orchestration.FreezeAssessment(c, relatedLimit)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(envelope.JSON) > 0 {
+		if err = q.InsertAutomationEvaluation(ctx, sqlgen.InsertAutomationEvaluationParams{ID: c.ID, SourceID: head.SourceID, ThreadKey: head.ThreadKey, Candidate: string(envelope.JSON), CreatedAt: now()}); err != nil {
+			return nil, false, err
+		}
+	} else {
+		// No audit record can be created if even its references exceed the bound.
+		c.ID = ""
+	}
+	if envelope.BlockedReason != "" {
+		return nil, c.ID != "", recordBlockedAssessment(ctx, q, c, envelope)
+	}
+	if err = q.ChargeAutomationEvaluation(ctx, sqlgen.ChargeAutomationEvaluationParams{PolicyID: p.ID, Day: usage.Day}); err != nil {
+		return nil, false, err
+	}
+	for _, v := range c.Events {
+		v.Status, v.EvaluationID, v.PolicyRevision = "evaluating", c.ID, p.Revision
+		if err = updateAutomationEvent(ctx, q, v); err != nil {
+			return nil, false, err
+		}
+	}
+	return &c, true, nil
+}
+
+func recordBlockedAssessment(ctx context.Context, q *sqlgen.Queries, c orchestration.Candidate, envelope orchestration.AssessmentEnvelope) error {
+	for _, v := range c.Events {
+		v.Status, v.Reason = "needs_attention", envelope.BlockedReason
+		if c.ID != "" {
+			v.EvaluationID, v.PolicyRevision = c.ID, c.Policy.Revision
+		}
+		if err := updateAutomationEvent(ctx, q, v); err != nil {
+			return err
+		}
+	}
+	// Partial context must not change the state of any related matter.
+	c.WorkItems = nil
+	plan := orchestration.AssessmentPlan{Proposal: envelope.Unavailable}.Rejected(envelope.BlockedReason)
+	if err := recordAssessmentAttention(ctx, q, c, plan); err != nil {
+		return err
+	}
+	if c.ID == "" {
+		return nil
+	}
+	return finishAssessment(ctx, q, c, "needs_attention", envelope.Unavailable)
+}
+
+// Read every live fact in the same transaction that applies the assessment.
+// The check includes independently decided external observations.
+func assessmentFacts(ctx context.Context, q *sqlgen.Queries, c orchestration.Candidate) (orchestration.AssessmentFacts, error) {
+	var facts orchestration.AssessmentFacts
+	row, err := q.GetAutomationPolicyID(ctx, c.Policy.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return facts, err
+	}
+	if err == nil {
+		facts.Policy, err = automationPolicy(row)
+		if err != nil {
+			return facts, err
+		}
+		facts.Authorized = facts.Policy.Enabled && automationAuthority(ctx, q, facts.Policy) == nil
+	}
+	_, facts.TaskFrontier, err = automationTasks(ctx, q, c.Policy.RoomID, c.Policy.SourceID, c.Events[0].ThreadKey, c.Events)
+	if err != nil {
+		return facts, err
+	}
+	facts.WorkChanged, err = workCandidateStale(ctx, q, c)
+	if err != nil {
+		return facts, err
+	}
+	facts.Events = make(map[string]orchestration.EventClaim, len(c.Events))
+	for _, v := range c.Events {
+		current, err := q.GetAutomationEvent(ctx, v.ID)
+		if err != nil {
+			return facts, err
+		}
+		claim := orchestration.EventClaim{Status: current.Status, Reason: current.Reason, EvaluationID: current.EvaluationID}
+		if v.ExternalEventID != "" {
+			g, err := githubEvent(ctx, q, v.ExternalEventID)
+			if err != nil {
+				return facts, err
+			}
+			claim.ExternalStatus = g.Status
+		}
+		facts.Events[v.ID] = claim
+	}
+	return facts, nil
 }
 
 func (s *Store) CompleteAutomationEvaluation(ctx context.Context, id string, a orchestration.Assessment) error {
 	return s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		row, e := q.GetAutomationEvaluation(ctx, id)
-		if e != nil {
-			return e
+		row, err := q.GetAutomationEvaluation(ctx, id)
+		if err != nil {
+			return err
 		}
 		if row.Status != "running" {
 			return nil
 		}
 		var c orchestration.Candidate
-		if e = json.Unmarshal([]byte(row.Candidate), &c); e != nil {
-			return e
+		if err = json.Unmarshal([]byte(row.Candidate), &c); err != nil {
+			return err
 		}
-		if !validAssessment(a) {
-			a = orchestration.Assessment{Outcome: "unavailable", Reason: "invalid_assessment"}
+		if c.ID != id || len(c.Events) == 0 || c.ContextLimited {
+			return problem("invalid_source", "The frozen assessment does not match a complete candidate.")
 		}
-		if a.Outcome == "execute" {
-			a.Outcome = "accept"
+		facts, err := assessmentFacts(ctx, q, c)
+		if err != nil {
+			return err
 		}
-		status, reason, taskID := "ignored", a.Reason, ""
-		pRow, pErr := q.GetAutomationPolicyID(ctx, c.Policy.ID)
-		var p orchestration.Policy
-		if pErr == nil {
-			p, pErr = automationPolicy(pRow)
-		}
-		if len(c.Events) == 0 {
-			return problem("invalid_source", "The frozen assessment has no source evidence.")
-		}
-		_, frontier, e := automationTasks(ctx, q, c.Policy.RoomID, c.Policy.SourceID, c.Events[0].ThreadKey, c.Events)
-		if e != nil {
-			return e
-		}
-		stale := pErr != nil || !p.Enabled || p.Revision != c.Policy.Revision || frontier != c.TaskFrontier
-		workStale, e := workCandidateStale(ctx, q, c)
-		if e != nil {
-			return e
-		}
-		stale = stale || workStale
-		if !stale {
-			stale = automationAuthority(ctx, q, p) != nil
-		}
-		replaced := true
-		for _, v := range c.Events {
-			current, e := q.GetAutomationEvent(ctx, v.ID)
-			if e != nil {
-				return e
+		day := automationDay()
+		if a.Outcome == "execute" && facts.CurrentPolicy(c) && facts.Policy.Mode == "auto" {
+			usage, err := automationUsage(ctx, q, c.Policy.ID, day)
+			if err != nil {
+				return err
 			}
-			replaced = replaced && current.Status == "context" && current.Reason == replacedWorkFollowUp && current.EvaluationID == id
-			if current.Status != "evaluating" || current.EvaluationID != id {
-				stale = true
-			}
-			if v.ExternalEventID != "" {
-				g, e := githubEvent(ctx, q, v.ExternalEventID)
-				if e != nil {
-					return e
+			facts.TasksToday = usage.Tasks
+		}
+		plan := orchestration.PlanAssessment(c, a, facts)
+		result, taskID := plan.Proposal, ""
+		if plan.Action != "" {
+			result, taskID, err = applyAutomationWorkDecision(ctx, tx, c, plan)
+			if err != nil {
+				var known *rejection.Error
+				if !errors.As(err, &known) {
+					return err
 				}
-				if g.Status != "pending" {
-					stale = true
-				}
+				plan = plan.Rejected(known.Code)
 			}
 		}
-		switch {
-		case replaced:
-			status = "superseded"
-		case stale:
-			status, reason = "needs_attention", "stale_assessment"
-		case a.Outcome == "unavailable":
-			status = "needs_attention"
-		case p.Mode == "observe":
-			status = "observed"
-		case a.Outcome == "accept":
-			day := automationDay()
-			if e = q.EnsureAutomationUsage(ctx, sqlgen.EnsureAutomationUsageParams{PolicyID: p.ID, Day: day}); e != nil {
-				return e
-			}
-			usage, e := q.GetAutomationUsage(ctx, sqlgen.GetAutomationUsageParams{PolicyID: p.ID, Day: day})
-			if e != nil {
-				return e
-			}
-			if usage.Tasks >= int64(p.DailyTasks) {
-				status, reason = "needs_attention", "daily_task_limit"
-				break
-			}
-			var applyErr error
-			taskID, applyErr = applyAutomationWorkDecision(ctx, tx, c, &a)
-			if applyErr != nil {
-				var known *Error
-				if errors.As(applyErr, &known) {
-					status, reason = "needs_attention", known.Code
-					break
-				}
-				return applyErr
-			}
-			status = "accepted"
-			if e = q.ChargeAutomationTask(ctx, sqlgen.ChargeAutomationTaskParams{PolicyID: p.ID, Day: day}); e != nil {
-				return e
-			}
-			// The old GitHub endpoint is a compatibility projection of this decision.
-			for _, v := range c.Events {
-				if v.ExternalEventID != "" {
-					if e = q.DecideGitHubEvent(ctx, sqlgen.DecideGitHubEventParams{EventID: v.ExternalEventID, Outcome: "accepted", ActorID: p.OwnerUserID, TaskID: sql.NullString{String: taskID, Valid: true}, Reason: "Automation policy " + p.ID + ": " + a.Reason, CreatedAt: now()}); e != nil {
-						return e
-					}
-					if e = event(ctx, q, "github.event.decided", c.Policy.RoomID, v.ExternalEventID); e != nil {
-						return e
-					}
-				}
-			}
-		case a.Outcome == "wait" || a.Outcome == "request_judgment" || a.Outcome == "complete" || a.Outcome == "ignore":
-			targeted := false
-			for _, ev := range c.Events {
-				targeted = targeted || ev.WorkItemID != ""
-			}
-			if a.Outcome == "ignore" && a.WorkItemID == "" && !targeted {
-				break
-			}
-			if _, applyErr := applyAutomationWorkDecision(ctx, tx, c, &a); applyErr != nil {
-				var known *Error
-				if errors.As(applyErr, &known) {
-					status, reason = "needs_attention", known.Code
-				} else {
-					return applyErr
-				}
-			} else {
-				status = a.Outcome
+		if plan.Action == orchestration.ExecuteWork {
+			if err = recordAutomatedTask(ctx, q, c, taskID, day, result.Reason); err != nil {
+				return err
 			}
 		}
-		if status == "needs_attention" {
-			if e = recordAssessmentAttention(ctx, q, c, a, reason); e != nil {
-				return e
+		if plan.Status == "needs_attention" {
+			if err = recordAssessmentAttention(ctx, q, c, plan); err != nil {
+				return err
 			}
-		}
-		raw, _ := json.Marshal(a)
-		if e = q.FinishAutomationEvaluation(ctx, sqlgen.FinishAutomationEvaluationParams{ID: id, Status: status, Assessment: string(raw)}); e != nil {
-			return e
 		}
 		for _, v := range c.Events {
-			current, e := q.GetAutomationEvent(ctx, v.ID)
-			if e != nil {
-				return e
+			// A manual decision or replaced timer retains its own final status.
+			current, err := q.GetAutomationEvent(ctx, v.ID)
+			if err != nil {
+				return err
 			}
 			if current.Status != "evaluating" || current.EvaluationID != id {
 				continue
 			}
-			v.Status = status
-			v.Reason = reason
-			v.TaskID = taskID
-			v.EvaluationID = id
-			v.PolicyRevision = c.Policy.Revision
-			if e = updateAutomationEvent(ctx, q, v); e != nil {
-				return e
+			v.Status, v.Reason, v.TaskID = plan.Status, plan.Reason, taskID
+			v.EvaluationID, v.PolicyRevision = id, c.Policy.Revision
+			if err = updateAutomationEvent(ctx, q, v); err != nil {
+				return err
 			}
 		}
-		return event(ctx, q, "automation.evaluation.updated", c.Policy.RoomID, id)
+		return finishAssessment(ctx, q, c, plan.Status, result)
 	})
+}
+
+// The task, daily charge and external observation decisions commit together.
+func recordAutomatedTask(ctx context.Context, q *sqlgen.Queries, c orchestration.Candidate, taskID, day, reason string) error {
+	p := c.Policy
+	if err := q.ChargeAutomationTask(ctx, sqlgen.ChargeAutomationTaskParams{PolicyID: p.ID, Day: day}); err != nil {
+		return err
+	}
+	for _, v := range c.Events {
+		if v.ExternalEventID == "" {
+			continue
+		}
+		if err := q.DecideGitHubEvent(ctx, sqlgen.DecideGitHubEventParams{
+			EventID: v.ExternalEventID, Outcome: "accepted", ActorID: p.OwnerUserID,
+			TaskID: sql.NullString{String: taskID, Valid: true}, Reason: "Automation policy " + p.ID + ": " + reason, CreatedAt: now(),
+		}); err != nil {
+			return err
+		}
+		if err := event(ctx, q, "github.event.decided", p.RoomID, v.ExternalEventID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func finishAssessment(ctx context.Context, q *sqlgen.Queries, c orchestration.Candidate, status string, a orchestration.Assessment) error {
+	raw, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	if err = q.FinishAutomationEvaluation(ctx, sqlgen.FinishAutomationEvaluationParams{ID: c.ID, Status: status, Assessment: string(raw)}); err != nil {
+		return err
+	}
+	return event(ctx, q, "automation.evaluation.updated", c.Policy.RoomID, c.ID)
 }
 
 func (s *Store) RecoverAutomationWork(ctx context.Context) error {

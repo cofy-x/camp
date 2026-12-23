@@ -12,8 +12,8 @@ import (
 const expiredWorkItems = `-- name: ExpiredWorkItems :many
 SELECT seq, id, room_id, owner_user_id, policy_id, status, revision, value, created_at, updated_at FROM work_items INDEXED BY work_item_expiry_due
 WHERE status NOT IN ('completed','cancelled') AND coalesce(json_extract(value,'$.stopRequested'),0)=0
- AND julianday(json_extract(value,'$.deadline'))<=julianday(?1)
- AND coalesce(json_extract(value,'$.observedAuthorizationExpiry'),'')<>json_extract(value,'$.deadline')
+ AND julianday(json_extract(value,'$.expiresAt'))<=julianday(?1)
+ AND coalesce(json_extract(value,'$.observedAuthorizationExpiry'),'')<>json_extract(value,'$.expiresAt')
  AND (status<>'needs_attention' OR coalesce(json_extract(value,'$.workRecovery.kind'),'')<>'renew_authorization')
 ORDER BY seq LIMIT 100
 `

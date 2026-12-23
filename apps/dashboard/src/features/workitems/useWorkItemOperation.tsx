@@ -31,7 +31,6 @@ export function useWorkItemOperation(
     request: Pending,
     creationRoom?: string,
   ) => void,
-  recoveryScopes: string[] = [],
   beforeConfirmed?: (
     item: WorkItem,
     context: { draftSnapshot?: string },
@@ -41,24 +40,10 @@ export function useWorkItemOperation(
   const { user } = useAccount();
   const team = useTeam();
   const key = receiptKey(user.id, 'work-item-operation', scope);
-  const keys = [
-    key,
-    ...recoveryScopes.map((scope) =>
-      receiptKey(user.id, 'work-item-operation', scope),
-    ),
-  ];
-
-  function readRetained() {
-    for (const storageKey of keys) {
-      const value = readSessionReceipt(storageKey, isPending);
-      if (value) return { storageKey, value };
-    }
-    return null;
-  }
-
-  const [recovery, setRecovery] = useState(readRetained);
-  const pending = recovery?.value ?? null;
-  const retained = useRef(recovery);
+  const [pending, setPending] = useState(() =>
+    readSessionReceipt(key, isPending),
+  );
+  const retained = useRef(pending);
   const active = useRef(false);
   const mounted = useRef(true);
   const callback = useRef(onConfirmed);
@@ -77,19 +62,23 @@ export function useWorkItemOperation(
     };
   }, []);
 
+  function clearPending() {
+    clearSessionReceipt(key);
+    retained.current = null;
+    if (mounted.current) setPending(null);
+  }
+
   async function confirmed(item: WorkItem) {
     const original = retained.current;
     team.refresh();
     if (!original || !mounted.current) return false;
-    setRecorded(original.value.body.requestId);
+    setRecorded(original.body.requestId);
     setError('');
     if (preparation.current) {
       try {
         const saved = await preparation.current(item, {
           draftSnapshot:
-            original.value.kind === 'create'
-              ? original.value.draftSnapshot
-              : undefined,
+            original.kind === 'create' ? original.draftSnapshot : undefined,
         });
         if (!saved) return false;
       } catch (error) {
@@ -105,16 +94,13 @@ export function useWorkItemOperation(
     // A committed request remains recoverable until its mounted owner has
     // persisted completion cleanup. Leaving cannot release a second create.
     if (!mounted.current || retained.current !== original) return false;
-    clearSessionReceipt(original.storageKey);
-    const next = readRetained();
-    retained.current = next;
-    setRecovery(next);
-    setConfirmation(original.value);
+    clearPending();
+    setConfirmation(original);
     setRecorded('');
     setMissing(false);
     // A direct submission or explicit recovery keeps the Room from the
     // interaction that started it, even if the global form stays mounted.
-    callback.current(item, original.value, creationRoom);
+    callback.current(item, original, creationRoom);
     return true;
   }
 
@@ -126,20 +112,17 @@ export function useWorkItemOperation(
     setMissing(false);
     let saved = retry;
     try {
-      const storageKey = retry ? (retained.current?.storageKey ?? key) : key;
-      writeSessionReceipt(storageKey, value);
+      writeSessionReceipt(key, value);
       saved = true;
-      retained.current = { storageKey, value };
-      setRecovery(retained.current);
+      retained.current = value;
+      setPending(value);
       const response = await submitRetainedWorkRequest(value);
       return await confirmed(response.item);
     } catch (error) {
       const uncertain =
         !(error instanceof APIError) || !error.status || error.status >= 500;
       if (saved && !uncertain) {
-        clearSessionReceipt(retained.current?.storageKey ?? key);
-        retained.current = readRetained();
-        if (mounted.current) setRecovery(retained.current);
+        clearPending();
       }
       if (error instanceof APIError && error.status === 409) team.refresh();
       if (mounted.current)
@@ -156,7 +139,7 @@ export function useWorkItemOperation(
   }
 
   async function check() {
-    const value = retained.current?.value;
+    const value = retained.current;
     if (!value || active.current) return;
     active.current = true;
     setBusy(true);
@@ -164,10 +147,8 @@ export function useWorkItemOperation(
       await confirmed((await workItemsApi.receipt(value.body.requestId)).item);
     } catch (error) {
       if (error instanceof APIError && error.code === 'request_cancelled') {
-        clearSessionReceipt(retained.current?.storageKey ?? key);
-        retained.current = readRetained();
+        clearPending();
         if (mounted.current) {
-          setRecovery(retained.current);
           setMissing(false);
           setError(
             'The retained request was cancelled. Your draft is preserved.',
@@ -192,17 +173,15 @@ export function useWorkItemOperation(
   }
 
   async function cancel() {
-    const value = retained.current?.value;
+    const value = retained.current;
     if (!value || active.current) return;
     active.current = true;
     setBusy(true);
     try {
       const result = await workItemsApi.cancelReceipt(value.body.requestId);
       if (result.cancelled) {
-        clearSessionReceipt(retained.current?.storageKey ?? key);
-        retained.current = readRetained();
+        clearPending();
         if (mounted.current) {
-          setRecovery(retained.current);
           setError('Unconfirmed request cancelled. Your draft is preserved.');
           setMissing(false);
         }

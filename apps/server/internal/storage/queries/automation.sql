@@ -195,3 +195,17 @@ WHERE e.room_id=sqlc.arg(room_id) AND e.seq<=sqlc.arg(through_seq)
  AND e.source_id=sqlc.arg(source_id)
  AND e.seq<=sqlc.arg(before_seq)
 ORDER BY e.seq DESC LIMIT sqlc.arg(page_limit);
+
+-- name: DeliveredTaskQuestion :one
+SELECT t.snapshot
+FROM collaboration_tasks t
+JOIN automation_subscriptions s ON s.task_id=t.id
+WHERE t.room_id = sqlc.arg(room_id) AND t.status = 'waiting_for_person'
+ AND s.enabled=1 AND s.source_id = sqlc.arg(source_id) AND s.thread_key = sqlc.arg(thread_key)
+ AND json_extract(t.snapshot,'$.question.id') = CAST(sqlc.arg(question_id) AS TEXT)
+ AND EXISTS (
+  SELECT 1 FROM automation_deliveries d
+  WHERE d.task_id=t.id AND d.source_id=s.source_id AND d.policy_id=sqlc.arg(policy_id)
+   AND d.status='sent' AND json_extract(d.value,'$.questionId')=CAST(sqlc.arg(question_id) AS TEXT)
+   AND CAST(json_extract(d.value,'$.repositoryId') AS TEXT)||':'||CAST(json_extract(d.value,'$.number') AS TEXT)=s.thread_key
+ );

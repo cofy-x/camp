@@ -13,15 +13,7 @@ func (m *Manager) OperateWorkItem(ctx context.Context, id string, in orchestrati
 		return old, err
 	}
 	var budget orchestration.ExecutionBudget
-	needsGrant := in.Kind == "execute" || in.Kind == "answer_continue" || in.Kind == "repair_delivery"
-	if in.Kind == "answer_continue" {
-		taskID, err := m.store.WorkItemActiveTask(ctx, id)
-		if err != nil {
-			return orchestration.WorkItem{}, err
-		}
-		needsGrant = taskID == ""
-	}
-	if needsGrant {
+	if in.RequiresNewTask() {
 		var err error
 		budget, err = m.executionBudget()
 		if err != nil {
@@ -40,13 +32,13 @@ func (m *Manager) CreateWorkItem(ctx context.Context, room string, in orchestrat
 		return old, err
 	}
 	if !in.Start {
-		return m.store.CreateWorkItem(ctx, room, in)
+		return m.store.CreateWorkItem(ctx, room, in, orchestration.ExecutionBudget{})
 	}
 	budget, err := m.executionBudget()
 	if err != nil {
 		return orchestration.WorkItem{}, err
 	}
-	w, err := m.store.CreateWorkItemWithBudget(ctx, room, in, budget)
+	w, err := m.store.CreateWorkItem(ctx, room, in, budget)
 	if err == nil {
 		m.Wake()
 	}

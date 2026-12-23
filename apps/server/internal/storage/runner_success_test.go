@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 )
 
 func reportNativeRunner(t *testing.T, s *Store, id string) {
@@ -12,7 +14,7 @@ func reportNativeRunner(t *testing.T, s *Store, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.ConnectRunner(ctx, id, RunnerConnection{StorageID: runner.StorageID, Runtime: "native", Slots: 1, Capabilities: json.RawMessage(`{"executor":"native","ready":true}`)})
+	_, err = s.ConnectRunner(ctx, id, RunnerConnection{StorageID: runner.StorageID, Runtime: "native", Slots: 1, Capabilities: json.RawMessage(`{"executor":"native","ready":true,"fingerprint":"v1"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,23 +95,7 @@ func TestFirstRunnerSuccessNeverInfersHistoricalExecutorFromCurrentRunner(t *tes
 	if id, _, err := s.FirstRunnerSuccess(ctx, runner.ID); err != nil || id != "" {
 		t.Fatal("current native Runner relabeled earlier fixture work", id, err)
 	}
-	if id, _, err := s.FirstRunnerUnrecordedSuccess(ctx, runner.ID); err != nil || id != "" {
-		t.Fatal("known fixture execution became unrecorded success", id, err)
-	}
-	// Model an old database receipt without runtime provenance. It is readable
-	// history, never native validation; no production backfill is permitted.
-	if _, err = s.db.Exec(`UPDATE runs SET snapshot=json_remove(snapshot,'$.executor') WHERE id=?`, run.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE run_attempts SET result=json_remove(result,'$.cleanupConfirmed') WHERE id=?`, attempt.ID); err != nil {
-		t.Fatal(err)
-	}
-	if id, _, err := s.FirstRunnerSuccess(ctx, runner.ID); err != nil || id != "" {
-		t.Fatal("unknown historical executor became native validation", id, err)
-	}
-	if id, stamp, err := s.FirstRunnerUnrecordedSuccess(ctx, runner.ID); err != nil || id != run.ID || stamp == "" {
-		t.Fatal("historical success was hidden", id, stamp, err)
-	}
+
 }
 
 func TestFirstRunnerSuccessIncludesDurableCollaborationCheckpoint(t *testing.T) {
@@ -120,7 +106,7 @@ func TestFirstRunnerSuccessIncludesDurableCollaborationCheckpoint(t *testing.T) 
 	}
 	reportNativeRunner(t, s, runner.ID)
 	task := startTask(t, s, admin, room, writer, reviewer)
-	run, attempt := finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: "handoff", Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: "Review the draft."})
+	run, attempt := finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "handoff", Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: "Review the draft."})
 	if run.Published {
 		t.Fatal("checkpoint was published prematurely")
 	}

@@ -8,18 +8,19 @@ import (
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
 func TestWorkDecisionRecoveryFailureCannotBecomeRecoverableRejection(t *testing.T) {
-	rejection := problem("invalid_work_item", "The proposal is invalid")
-	var known *Error
-	if !errors.As(workDecisionRejection(rejection, nil, nil), &known) {
+	denied := problem("invalid_work_item", "The proposal is invalid")
+	var known *rejection.Error
+	if !errors.As(workDecisionRejection(denied, nil, nil), &known) {
 		t.Fatal("successful rollback lost advisory rejection")
 	}
 	rollback, release := errors.New("rollback failed"), errors.New("release failed")
 	for _, pair := range [][2]error{{rollback, nil}, {nil, release}, {rollback, release}} {
-		err := workDecisionRejection(rejection, pair[0], pair[1])
+		err := workDecisionRejection(denied, pair[0], pair[1])
 		if errors.As(err, &known) {
 			t.Fatal("failed rollback was classified as recoverable", err)
 		}
@@ -39,7 +40,7 @@ func TestWorkActionBudgetChargesOnlyDispatchAndNeverReadOnlyRecovery(t *testing.
 	w := historyWorkItem(t, s, actor, room)
 	if err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if err := attachWorkTask(ctx, q, &w, &task, 24); err != nil {
+		if err := attachWorkTask(ctx, q, &w, &task); err != nil {
 			return err
 		}
 		if err := saveTask(ctx, q, &task); err != nil {

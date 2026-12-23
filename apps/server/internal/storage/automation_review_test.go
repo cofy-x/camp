@@ -72,8 +72,7 @@ func TestAutomationFanOutCopiesCannotLeakPendingInputThroughSharedThreadHistory(
 	pendingText := "PENDING-INPUT-MUST-NOT-LEAK"
 	body := strings.Repeat("<", 10000) + pendingText + strings.Repeat("<", 10000)
 	receiveTestGitHub(t, s, source, testGitHubPayload("Large input", body))
-	first, _ = s.GetTaskState(ctx, first.ID)
-	enableTaskInputs(t, s, first.Participants[0].RunnerID)
+	first, _ = s.GetTask(ctx, first.ID)
 	run, err := s.GetRun(ctx, first.ActiveRunID)
 	if err != nil {
 		t.Fatal(err)
@@ -108,8 +107,17 @@ func TestAutomationTaskScopeDistinguishesSourceReplacement(t *testing.T) {
 	}
 	candidate := orchestration.Candidate{ID: newID(), Policy: policy, Events: []orchestration.SourceEvent{{ID: "github:" + original.ID, ExternalEventID: original.ID, RoomID: room.ID, SourceID: oldSource.ID, ThreadKey: "123:3", Content: original.Context(), ActorID: "7", ActorKind: "user", OccurredAt: now()}}, Budget: roomBudget}
 	if err = s.transaction(ctx, func(tx *sql.Tx) error {
-		_, err := createAutomationTask(ctx, sqlgen.New(tx), candidate, orchestration.Assessment{Outcome: "accept", Goal: "Handle the original request."})
-		return err
+		q := sqlgen.New(tx)
+		a := orchestration.Assessment{Outcome: "execute", Goal: "Handle the original request."}
+		w, err := insertWorkItem(ctx, q, room.ID, policy.OwnerUserID, orchestration.WorkItemInput{Goal: a.Goal, PolicyID: policy.ID, PolicyRevision: policy.Revision})
+		if err != nil {
+			return err
+		}
+		_, err = createAutomationTask(ctx, q, candidate, a, &w)
+		if err != nil {
+			return err
+		}
+		return saveWorkItem(ctx, q, &w)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +139,7 @@ func TestAutomationTaskRoutingFactsFreezeOnlyCurrentBatchReceipts(t *testing.T) 
 	s, actor, _, room, writer, _ := taskFixture(t)
 	source := testGitHubSource(t, s, actor, room)
 	original := receiveTestGitHub(t, s, source, testGitHubPayload("Initial issue", "Original manually accepted goal."))
-	task, err := s.CreateTask(actor, room.ID, CreateTaskInput{InputProtocol: 1, PagedResponse: true, RequestID: newID(), SourceEventID: original.ID, Goal: "Handle the initial issue.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
+	task, err := s.CreateTask(actor, room.ID, CreateTaskInput{RequestID: newID(), SourceEventID: original.ID, Goal: "Handle the initial issue.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +152,7 @@ func TestAutomationTaskRoutingFactsFreezeOnlyCurrentBatchReceipts(t *testing.T) 
 		t.Fatal("manual source relation implied delivery or was omitted", unsubscribed.Tasks)
 	}
 	subscribeTaskTest(t, s, actor, task, source.ID, "123:3")
-	if err = s.CompleteAutomationEvaluation(ctx, unsubscribed.ID, orchestration.Assessment{Outcome: "accept", Goal: "A second goal.", Reason: "A new request."}); err != nil {
+	if err = s.CompleteAutomationEvaluation(ctx, unsubscribed.ID, orchestration.Assessment{Outcome: "execute", Goal: "A second goal.", Reason: "A new request."}); err != nil {
 		t.Fatal(err)
 	}
 	row, _ := s.queries().GetAutomationEvaluation(ctx, unsubscribed.ID)
@@ -182,7 +190,7 @@ func TestAutomationOversizedContextPersistsOnlyUnavailableBoundedEvidence(t *tes
 	assertScalar(t, s, "SELECT sum(evaluations) FROM automation_usage", 0)
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 0)
 	var id, raw string
-	if err = s.db.QueryRow("SELECT id,candidate FROM automation_evaluations").Scan(&id, &raw); err != nil || len(raw) > automationAssessmentContextBytes {
+	if err = s.db.QueryRow("SELECT id,candidate FROM automation_evaluations").Scan(&id, &raw); err != nil || len(raw) > orchestration.AssessmentContextBytes {
 		t.Fatal("unbounded candidate was persisted", len(raw), err)
 	}
 	if strings.Contains(raw, strings.Repeat("<", 32)) || strings.Contains(raw, strings.Repeat(`\u003c`, 32)) {
@@ -198,7 +206,7 @@ func TestAutomationOversizedContextPersistsOnlyUnavailableBoundedEvidence(t *tes
 	}
 	// Recovery must not reinterpret the bounded audit candidate as an approved
 	// model response or claim it again.
-	if err = s.CompleteAutomationEvaluation(ctx, id, orchestration.Assessment{Outcome: "accept", Goal: "An invented result", Reason: "Delayed callback"}); err != nil {
+	if err = s.CompleteAutomationEvaluation(ctx, id, orchestration.Assessment{Outcome: "execute", Goal: "An invented result", Reason: "Delayed callback"}); err != nil {
 		t.Fatal(err)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 0)
@@ -208,7 +216,7 @@ func TestAutomationOversizedTaskContextRetainsHonestOmissionMetadata(t *testing.
 	s, actor, member, room, writer, _ := taskFixture(t)
 	testRoomAutomationPolicy(t, s, actor, room, writer, "observe")
 	for index := range 5 {
-		task, err := s.CreateTask(actor, room.ID, CreateTaskInput{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Goal: fmt.Sprintf("%d %s", index, strings.Repeat("<", 8000)), ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
+		task, err := s.CreateTask(actor, room.ID, CreateTaskInput{RequestID: newID(), Goal: fmt.Sprintf("%d %s", index, strings.Repeat("<", 8000)), ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -220,7 +228,7 @@ func TestAutomationOversizedTaskContextRetainsHonestOmissionMetadata(t *testing.
 		t.Fatal(candidate, err)
 	}
 	var id, raw string
-	if err = s.db.QueryRow("SELECT id,candidate FROM automation_evaluations").Scan(&id, &raw); err != nil || len(raw) > automationAssessmentContextBytes {
+	if err = s.db.QueryRow("SELECT id,candidate FROM automation_evaluations").Scan(&id, &raw); err != nil || len(raw) > orchestration.AssessmentContextBytes {
 		t.Fatal(len(raw), err)
 	}
 	view, err := s.GetAutomationEvaluation(member, id)

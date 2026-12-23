@@ -20,11 +20,6 @@ func workActionFixture(t *testing.T, criteria ...string) (*Store, context.Contex
 func workActionFixtureWithMode(t *testing.T, mode string, criteria ...string) (*Store, context.Context, orchestration.WorkItem, CollaborationTask, []orchestration.Delivery) {
 	t.Helper()
 	s, task, policy := automationDeliveryFixture(t)
-	if mode == "automatic" {
-		if _, err := s.db.Exec("UPDATE runners SET capabilities=json_set(capabilities,'$.workItemCompletionVersion',1)"); err != nil {
-			t.Fatal(err)
-		}
-	}
 	actor := WithUser(ctx, User{ID: policy.OwnerUserID})
 	room, err := s.GetRoom(ctx, task.RoomID)
 	if err != nil {
@@ -35,13 +30,13 @@ func workActionFixtureWithMode(t *testing.T, mode string, criteria ...string) (*
 	if len(criteria) > 0 {
 		completionCriteria = criteria[0]
 	}
-	w, err := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{CompletionMode: mode, RequestID: newID(), Goal: "Deliver the document", CompletionCriteria: completionCriteria, PolicyID: policy.ID, EvidenceIDs: []string{"room:" + message.ID}})
+	w, err := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{CompletionMode: mode, RequestID: newID(), Goal: "Deliver the document", CompletionCriteria: completionCriteria, PolicyID: policy.ID, PolicyRevision: policy.Revision, EvidenceIDs: []string{"room:" + message.ID}}, orchestration.ExecutionBudget{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if err := attachWorkTask(ctx, q, &w, &task, 24); err != nil {
+		if err := attachWorkTask(ctx, q, &w, &task); err != nil {
 			return err
 		}
 		if err := saveTask(ctx, q, &task); err != nil {
@@ -53,9 +48,9 @@ func workActionFixtureWithMode(t *testing.T, mode string, criteria ...string) (*
 		// Exercise the durable terminal-task owner without a native/model call.
 		task.ActiveRunID, task.ActiveAttemptID, task.Summary = "", "", "The document is ready."
 		if mode == "automatic" {
-			task.WorkItemCompletion = &WorkItemCompletion{CriteriaMet: true, Reason: "The saved document meets the criteria; its configured delivery receipts must settle."}
+			task.WorkItemCompletion = &orchestration.WorkItemCompletion{CriteriaMet: true, Reason: "The saved document meets the criteria; its configured delivery receipts must settle."}
 		}
-		if err := finishTask(ctx, q, &task, "completed"); err != nil {
+		if err := commitTaskTransition(ctx, q, &task, task.Complete()); err != nil {
 			return err
 		}
 		// This test begins after the task-result assessment and follows Actions.
@@ -112,6 +107,11 @@ func completeTestWorkAction(t *testing.T, s *Store, d *orchestration.Delivery, s
 
 func TestWorkActionResultsFreezeReceiptsAndReassessBeforeCompletion(t *testing.T) {
 	s, actor, w, _, _ := workActionFixture(t)
+	// The finished Task had no authority to accept the result. The owner
+	// authorizes the next assessment to judge the two delivery receipts.
+	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{
+		Kind: "completion", CompletionMode: "automatic", CompletionCriteria: w.CompletionCriteria,
+	})
 	first, err := s.ClaimAutomationDelivery(ctx)
 	if err != nil || first == nil {
 		t.Fatal(first, err)
@@ -209,7 +209,7 @@ func TestWorkActionUnknownRequiresAttentionAndReadOnlyRecovery(t *testing.T) {
 	if err != nil || current.Status != "open" {
 		t.Fatal("delivery overrode lifecycle state", current, err)
 	}
-	current = decideTestWork(t, s, actor, current, orchestration.WorkItemOperation{Kind: "complete", Reason: "Try to finish after the execution result."})
+	current = decideTestWork(t, s, actor, current, orchestration.WorkItemOperation{Kind: "complete", Comment: "Try to finish after the execution result."})
 	if current.Status != "waiting" || !strings.Contains(current.WaitCondition, "action") {
 		t.Fatal("uncertain effect completed matter", current)
 	}
@@ -250,7 +250,7 @@ func TestWorkActionUnknownRequiresAttentionAndReadOnlyRecovery(t *testing.T) {
 }
 
 func TestWorkActionLateReceiptPreservesHumanJudgmentAndTerminalState(t *testing.T) {
-	for _, kind := range []string{"request_judgment", "cancel"} {
+	for _, kind := range []string{"request_judgment", "stop"} {
 		t.Run(kind, func(t *testing.T) {
 			s, actor, w, _, _ := workActionFixture(t)
 			claim, err := s.ClaimAutomationDelivery(ctx)
@@ -261,7 +261,7 @@ func TestWorkActionLateReceiptPreservesHumanJudgmentAndTerminalState(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			current = decideTestWork(t, s, actor, current, orchestration.WorkItemOperation{Kind: kind, Reason: "A current operator decision", Question: "Wait for my judgment."})
+			current = decideTestWork(t, s, actor, current, orchestration.WorkItemOperation{Kind: kind, Comment: "A current operator decision", Question: "Wait for my judgment."})
 			completeTestWorkAction(t, s, claim, "sent", 304)
 			after, err := s.GetWorkItem(actor, w.ID)
 			if err != nil || after.Status != current.Status || after.Question != current.Question {

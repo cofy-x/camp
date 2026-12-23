@@ -25,19 +25,12 @@ export interface Runner {
   lastSeenAt: string;
   firstTaskRunId?: string;
   firstTaskSucceededAt?: string;
-  earlierTaskRunId?: string;
-  earlierTaskSucceededAt?: string;
   modelConfigured?: boolean;
   modelCheckedAt?: string;
-  modelUpgradeRequired?: boolean;
+
   slots?: number;
   runtime: 'native' | 'fixture' | '';
   capabilities: {
-    installation?: {
-      version?: string;
-      sourceCommit?: string;
-      runtimeSHA256?: string;
-    };
     storage?: RunnerStorageHealth;
     platform?: string;
     workspace?: string;
@@ -54,8 +47,6 @@ export interface Runner {
     slots?: number;
     dshVersion?: string;
     layerfsVersion?: string;
-    taskInputsVersion?: number;
-    reasoningEffortVersion?: number;
   };
 }
 
@@ -116,29 +107,6 @@ export interface SourceImport {
   error?: string;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface RunnerInstallation {
-  target: string;
-  platforms: { id: string; name: string }[];
-  platform: string;
-  version?: string;
-  source?: 'github' | 'server';
-  available: boolean;
-  downloadUrl: string;
-  filename: string;
-  sha256?: string;
-  checksumUrl?: string;
-  bytes?: number;
-  runtime?: { bytes: number; unpackedBytes: number };
-  offline?: {
-    available: boolean;
-    filename: string;
-    downloadUrl: string;
-    checksumUrl: string;
-    sha256: string;
-    bytes: number;
-  };
 }
 
 const id = encodeURIComponent;

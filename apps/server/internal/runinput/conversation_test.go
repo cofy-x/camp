@@ -19,6 +19,10 @@ type conversationReader struct {
 func (r conversationReader) GetMessage(context.Context, string) (storage.Message, error) {
 	return r.origin, nil
 }
+func (r conversationReader) TaskContextMessages(ctx context.Context, room, thread string, after, through int64, task string, revision int64) ([]storage.Message, error) {
+	return r.ContextMessages(ctx, room, thread, after, through)
+}
+
 func (r conversationReader) ContextMessages(_ context.Context, room, thread string, after, through int64) ([]storage.Message, error) {
 	return r.read(room, thread, after, through), nil
 }

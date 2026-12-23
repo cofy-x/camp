@@ -58,10 +58,7 @@ SELECT CAST(page.id AS TEXT) AS id,page.source,page.entity_id,page.room_id,page.
  page.created_at,CAST(page.updated_at AS TEXT) AS updated_at,page.target_app,page.work_item_id,page.review_id,page.task_id,
  CAST(coalesce(json_extract(w.value,'$.workRecovery'),'') AS TEXT) AS work_recovery,
  CAST(coalesce(json_extract(w.value,'$.question'),'') AS TEXT) AS work_question,
- CAST(coalesce(json_extract(w.value,'$.deadline'),'') AS TEXT) AS work_deadline,
- CAST(coalesce(d.value,'') AS TEXT) AS legacy_recovery_decision,
- CAST(coalesce(t.status,'') AS TEXT) AS legacy_recovery_task_status,
- CAST(coalesce(p.source_id,'') AS TEXT) AS legacy_recovery_source_id,
+ CAST(coalesce(json_extract(w.value,'$.expiresAt'),'') AS TEXT) AS work_deadline,
  CAST(coalesce(json_extract(j.value,'$.question'),'') AS TEXT) AS decision_question,
  CAST(coalesce(json_extract(j.value,'$.questionKind'),'') AS TEXT) AS decision_question_kind,
  CAST(coalesce(json_extract(j.value,'$.activeTaskId'),'') AS TEXT) AS decision_active_task_id,
@@ -78,13 +75,6 @@ LEFT JOIN work_items w ON page.source='work_item' AND page.kind='exception' AND 
  AND coalesce(json_extract(w.value,'$.stopRequested'),0)=0
  AND NOT EXISTS(SELECT 1 FROM github_publications g WHERE g.work_item_id=w.id
   AND (g.status IN ('unknown','blocked') OR coalesce(json_extract(g.value,'$.reconcile'),0)=1))
-LEFT JOIN work_item_decisions d ON w.id IS NOT NULL AND json_type(w.value,'$.workRecovery') IS NULL AND d.seq=(
- SELECT latest.seq FROM work_item_decisions latest WHERE latest.work_item_id=w.id
-  AND json_extract(latest.value,'$.kind') IN ('request_judgment','result','wait','execute','accept','complete','cancel','stop','answer','answer_continue','create','delegate')
- ORDER BY latest.seq DESC LIMIT 1)
-LEFT JOIN work_item_tasks linked ON linked.work_item_id=w.id AND linked.task_id=json_extract(d.value,'$.taskId')
-LEFT JOIN collaboration_tasks t ON t.id=linked.task_id
-LEFT JOIN automation_policies p ON d.seq IS NOT NULL AND p.id=w.policy_id AND p.room_id=w.room_id AND p.owner_user_id=w.owner_user_id
 ORDER BY page.priority,page.created_at DESC,page.id
 `
 
@@ -99,33 +89,30 @@ type AttentionPageParams struct {
 }
 
 type AttentionPageRow struct {
-	ID                       string
-	Source                   string
-	EntityID                 string
-	RoomID                   string
-	RoomName                 string
-	Kind                     string
-	Priority                 int64
-	Title                    string
-	Summary                  string
-	Status                   string
-	Reason                   string
-	CreatedAt                string
-	UpdatedAt                string
-	TargetApp                string
-	WorkItemID               string
-	ReviewID                 string
-	TaskID                   string
-	WorkRecovery             string
-	WorkQuestion             string
-	WorkDeadline             string
-	LegacyRecoveryDecision   string
-	LegacyRecoveryTaskStatus string
-	LegacyRecoverySourceID   string
-	DecisionQuestion         string
-	DecisionQuestionKind     string
-	DecisionActiveTaskID     string
-	DecisionExecution        string
+	ID                   string
+	Source               string
+	EntityID             string
+	RoomID               string
+	RoomName             string
+	Kind                 string
+	Priority             int64
+	Title                string
+	Summary              string
+	Status               string
+	Reason               string
+	CreatedAt            string
+	UpdatedAt            string
+	TargetApp            string
+	WorkItemID           string
+	ReviewID             string
+	TaskID               string
+	WorkRecovery         string
+	WorkQuestion         string
+	WorkDeadline         string
+	DecisionQuestion     string
+	DecisionQuestionKind string
+	DecisionActiveTaskID string
+	DecisionExecution    string
 }
 
 func (q *Queries) AttentionPage(ctx context.Context, arg AttentionPageParams) ([]AttentionPageRow, error) {
@@ -166,9 +153,6 @@ func (q *Queries) AttentionPage(ctx context.Context, arg AttentionPageParams) ([
 			&i.WorkRecovery,
 			&i.WorkQuestion,
 			&i.WorkDeadline,
-			&i.LegacyRecoveryDecision,
-			&i.LegacyRecoveryTaskStatus,
-			&i.LegacyRecoverySourceID,
 			&i.DecisionQuestion,
 			&i.DecisionQuestionKind,
 			&i.DecisionActiveTaskID,

@@ -13,14 +13,9 @@ import (
 	"strings"
 )
 
-// NodeBinary is the private interpreter for the DSH process.
-func NodeBinary(directory string) string {
-	return filepath.Join(directory, "node", "bin", "node")
-}
-
 // RuntimeIdentity checks the installed versions and binds native resume to the
 // dependency lock and the Camp providers that supply the tool catalog.
-func RuntimeIdentity(ctx context.Context, directory string) (string, error) {
+func RuntimeIdentity(ctx context.Context, directory, nodePath string) (string, error) {
 	manifest, err := os.ReadFile(filepath.Join(directory, "node_modules", "@deepseek-ai", "dsh", "package.json"))
 	var installed struct {
 		Version string `json:"version"`
@@ -28,23 +23,32 @@ func RuntimeIdentity(ctx context.Context, directory string) (string, error) {
 	if err != nil || json.Unmarshal(manifest, &installed) != nil || installed.Version != Version {
 		return "", errors.New("Install the pinned DSH " + Version + " runtime")
 	}
-	binary := exec.CommandContext(ctx, NodeBinary(directory), "--version")
+	toolPackage, err := os.ReadFile(filepath.Join(directory, "package.json"))
+	var tools struct {
+		Engines struct {
+			Node string `json:"node"`
+		} `json:"engines"`
+	}
+	if err != nil || json.Unmarshal(toolPackage, &tools) != nil || tools.Engines.Node == "" {
+		return "", errors.New("Install the Camp DSH tools package")
+	}
+	binary := exec.CommandContext(ctx, nodePath, "--version")
 	binary.Env = []string{}
 	output, err := binary.Output()
-	if err != nil || strings.TrimSpace(string(output)) != "v"+NodeVersion {
-		return "", errors.New("Install the private DSH Node " + NodeVersion + " runtime")
+	if err != nil || strings.TrimSpace(string(output)) != "v"+tools.Engines.Node {
+		return "", errors.New("Use Node " + tools.Engines.Node + " runtime")
 	}
 	fingerprint := sha256.New()
-	_, _ = io.WriteString(fingerprint, NodeVersion+"\x00")
+	_, _ = io.WriteString(fingerprint, tools.Engines.Node+"\x00")
 	_, _ = fingerprint.Write(manifest)
 	for _, name := range []string{
 		"pnpm-lock.yaml",
-		"camp-tools/coordination.mjs",
-		"camp-tools/discovery.mjs",
-		"camp-tools/filesystem.mjs",
-		"camp-tools/shell.mjs",
-		"camp-tools/task-inputs.mjs",
-		"camp-tools/transport.mjs",
+		"dist/coordination.js",
+		"dist/discovery.js",
+		"dist/filesystem.js",
+		"dist/shell.js",
+		"dist/task-inputs.js",
+		"dist/transport.js",
 	} {
 		content, err := os.ReadFile(filepath.Join(directory, name))
 		if err != nil {

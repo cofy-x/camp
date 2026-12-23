@@ -31,7 +31,7 @@ func TestTaskModelRefreshIsExplicitAndRetainsEarlierRunsAndReceipts(t *testing.T
 		t.Fatal("task did not retain a recoverable failed execution", err)
 	}
 	fresh := orchestration.ExecutionBudget{Model: "current-model", RuntimeKey: "current-private-revision", MaxTokens: 2048, MaxSteps: 16, TimeoutSeconds: 600}
-	plain := TaskOperation{RequestID: newID(), Revision: paused.Revision}
+	plain := orchestration.TaskOperation{RequestID: newID(), Revision: paused.Revision}
 	kept, err := s.OperateTaskWithModel(admin, paused.ID, "continue", plain, fresh)
 	if err != nil || !reflect.DeepEqual(kept.Budget, paused.Budget) {
 		t.Fatal("ordinary Continue silently changed model settings", err)
@@ -48,7 +48,7 @@ func TestTaskModelRefreshIsExplicitAndRetainsEarlierRunsAndReceipts(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := TaskOperation{RequestID: newID(), Revision: paused.Revision, RefreshModelSettings: true}
+	in := orchestration.TaskOperation{RequestID: newID(), Revision: paused.Revision, RefreshModelSettings: true}
 	_, err = s.OperateTaskWithModel(member, task.ID, "continue", in, fresh)
 	requireCode(t, err, "forbidden")
 	_, err = s.OperateTask(admin, task.ID, "continue", in)
@@ -93,7 +93,7 @@ func TestTaskModelRefreshIsExplicitAndRetainsEarlierRunsAndReceipts(t *testing.T
 }
 
 func TestLegacyTaskOperationsOmitModelRefreshFromCanonicalBody(t *testing.T) {
-	data, err := json.Marshal(TaskOperation{RequestID: "legacy"})
+	data, err := json.Marshal(orchestration.TaskOperation{RequestID: "legacy"})
 	if err != nil || strings.Contains(string(data), "refreshModelSettings") || strings.Contains(string(data), "fromRunId") {
 		t.Fatal("legacy receipts changed their canonical request body", err)
 	}

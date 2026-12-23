@@ -118,9 +118,6 @@ func authorizeRunExecution(ctx context.Context, q *sqlgen.Queries, run Run) erro
 	if run.AgentSnapshot.Access == "write" && agent.Access != "write" {
 		return problem("forbidden", "The Agent no longer has write access.")
 	}
-	if run.RunnerID == "" {
-		return nil
-	} // Historical local execution has no fabricated Runner.
 	runner, err := availableRunner(ctx, q, run.RunnerID)
 	if err != nil {
 		return err

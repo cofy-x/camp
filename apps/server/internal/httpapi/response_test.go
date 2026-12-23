@@ -10,7 +10,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/cofy-x/camp/apps/server/internal/storage"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 )
 
 func TestCancelledBrowserReadDoesNotReportServerFailure(t *testing.T) {
@@ -47,7 +47,7 @@ func TestGitHubDeliveryRecoveryReportsCurrentStateConflict(t *testing.T) {
 			api := &API{logger: slog.New(slog.NewTextHandler(&logs, nil))}
 			r := httptest.NewRequest(http.MethodPost, "/api/work-items/work/actions/"+tt.action, nil)
 			w := httptest.NewRecorder()
-			err := &storage.Error{Code: tt.code, Message: "Review the current delivery authorization."}
+			err := rejection.New(tt.code, "Review the current delivery authorization.")
 			api.fail(w, r, err)
 			var body map[string]string
 			if decodeErr := json.Unmarshal(w.Body.Bytes(), &body); decodeErr != nil {

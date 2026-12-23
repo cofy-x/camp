@@ -8,7 +8,7 @@ import (
 )
 
 func TestStoppedSourceChangesPreserveOtherSettings(t *testing.T) {
-	config := Config{DataDir: t.TempDir(), ServerURL: "https://camp.example", RunnerID: "runner", StorageID: "storage", RegistrationID: "registration", Executor: "fixture", Credential: "private-credential", PendingToken: "private-token", BundleDir: "/private/runtime", Slots: 2, ToolRoots: []string{"/private/tool"}, Sources: map[string]string{"old": "/private/old"}}
+	config := Config{DataDir: t.TempDir(), ServerURL: "https://camp.example", RunnerID: "runner", StorageID: "storage", RegistrationID: "registration", Executor: "fixture", Credential: "private-credential", PendingToken: "private-token", SourceRoot: "/private/runtime", Slots: 2, ToolRoots: []string{"/private/tool"}, Sources: map[string]string{"old": "/private/old"}}
 	if err := saveConfig(config); err != nil {
 		t.Fatal(err)
 	}

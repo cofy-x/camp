@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -70,7 +72,7 @@ func (s *Store) TaskRecoveryCandidate(ctx context.Context, id string) (*TaskReco
 		return nil, err
 	}
 	run, err := recoverableTaskRun(ctx, s.queries(), task, runID)
-	var problem *Error
+	var problem *rejection.Error
 	if errors.As(err, &problem) && (problem.Code == "invalid_task_recovery" || problem.Code == "not_found") {
 		return nil, nil
 	}
@@ -96,13 +98,10 @@ func (s *Store) RecoveryRunFiles(ctx context.Context, id, runID string) (Run, er
 	return recoverableTaskRun(ctx, s.queries(), task, runID)
 }
 
-func (s *Store) FindTaskOperation(ctx context.Context, id, action string, in TaskOperation) (CollaborationTask, bool, error) {
+func (s *Store) FindTaskOperation(ctx context.Context, id, action string, in orchestration.TaskOperation) (CollaborationTask, bool, error) {
 	if err := requireActor(ctx, s.queries(), false); err != nil {
 		return CollaborationTask{}, false, err
 	}
 	task, found, _, err := taskReceipt(ctx, s.queries(), action+":"+id, in.RequestID, in)
-	if found && err == nil {
-		task, err = taskOutput(ctx, s.queries(), task, nil, in.PagedResponse)
-	}
 	return task, found, err
 }

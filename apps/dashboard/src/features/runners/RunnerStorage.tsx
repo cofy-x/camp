@@ -34,9 +34,9 @@ export function RunnerStorage({
   return (
     <section
       className={details ? 'camp-runner-section' : 'camp-runner-next-step'}
-      aria-label="Checkpoint storage"
+      aria-label="Recovery storage"
     >
-      <h3>Checkpoint storage</h3>
+      <h3>Recovery storage</h3>
       {storage.warnings.length > 0 && (
         <p>
           {storage.warnings
@@ -81,8 +81,8 @@ export function RunnerStorage({
       )}
       {details && (
         <p>
-          On the Runner host:{' '}
-          <code>camp runner checkpoint storage --data-dir PATH</code>
+          Check the Runner data directory with{' '}
+          <code>./dist/camp runner status --data-dir PATH --json</code>
         </p>
       )}
     </section>

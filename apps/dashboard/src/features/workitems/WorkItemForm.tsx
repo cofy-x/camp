@@ -24,7 +24,6 @@ import { utcDateTime } from './workSettings';
 import './new-work.css';
 
 type CreateDraft = Omit<WorkItemInput, 'requestId'> & {
-  deadline?: string;
   expiryEdited?: boolean;
   projectDefaultsPending?: boolean;
   customDefaults?: WorkDefaultsFields;
@@ -132,7 +131,6 @@ export function WorkItemForm({
   const operation = useWorkItemOperation(
     `create:${draftRoom}:${scope}`,
     (item, _request, fromRoom) => onCreated(item, fromRoom ?? item.roomId),
-    [],
     async (item, { draftSnapshot }) => {
       if (!draft.loaded) return false;
       // Only clear the private draft that supplied this request. A newer draft
@@ -256,7 +254,6 @@ export function WorkItemForm({
     if (!(start ? canStart : canRecord)) return;
     const {
       expiryEdited,
-      deadline,
       customDefaults: _customDefaults,
       projectDefaultsPending: _projectDefaultsPending,
       ...input
@@ -271,8 +268,7 @@ export function WorkItemForm({
         budget: values.budget ?? defaults?.budget,
         expiresAt: expiryEdited
           ? utcDateTime(values.expiresAt ?? '')
-          : (values.expiresAt ??
-            (deadline ? utcDateTime(deadline) : defaults?.expiresAt)),
+          : (values.expiresAt ?? defaults?.expiresAt),
         sourceEventId: sourceEvent?.id,
         messageId: sourceMessage?.id,
         participantAgentIds: start ? participants : undefined,
@@ -384,11 +380,7 @@ export function WorkItemForm({
               onFirstChange={(firstAgentId) => edit({ firstAgentId })}
             />
             {values.completionMode !== 'automatic' && (
-              <p className="work-grant-limits">
-                {values.completionMode === 'human'
-                  ? "You'll confirm completion"
-                  : 'Saved completion criteria apply'}
-              </p>
+              <p className="work-grant-limits">You'll confirm completion</p>
             )}
             {blockedStart && (
               <div

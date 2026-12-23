@@ -128,7 +128,7 @@ func TestWorkExpiryTakesPrecedenceAndPreservesUnresolvedAllowance(t *testing.T) 
 	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "authorize", Budget: &budget})
 	reviewFireWorkTimer(t, s, w)
 	w = assertCurrentWorkRecovery(t, s, actor, w.ID, orchestration.WorkRecoveryIncreaseAllowance)
-	if _, err := s.db.Exec("UPDATE work_items SET value=json_set(value,'$.deadline','2020-01-01T00:00:00Z','$.expiresAt','2020-01-01T00:00:00Z') WHERE id=?", w.ID); err != nil {
+	if _, err := s.db.Exec("UPDATE work_items SET value=json_set(value,'$.expiresAt','2020-01-01T00:00:00Z') WHERE id=?", w.ID); err != nil {
 		t.Fatal(err)
 	}
 	assertCurrentWorkRecovery(t, s, actor, w.ID, orchestration.WorkRecoveryRenewAuthorization)
@@ -169,13 +169,13 @@ func TestStableTaskReconciliationDoesNotWakeReadersButExpiryDoes(t *testing.T) {
 		t.Fatal("an unchanged task woke live readers")
 	default:
 	}
-	if _, err := s.db.Exec("UPDATE work_items SET value=json_set(value,'$.deadline','2020-01-01T00:00:00Z','$.expiresAt','2020-01-01T00:00:00Z') WHERE id=?", w.ID); err != nil {
+	if _, err := s.db.Exec("UPDATE work_items SET value=json_set(value,'$.expiresAt','2020-01-01T00:00:00Z') WHERE id=?", w.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ReconcileTask(ctx, w.ActiveTaskID); err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, err := s.GetTask(ctx, w.ActiveTaskID)
 	if err != nil || task.ActiveRunID != "" || task.Status == "queued" {
 		t.Fatal("expired Task retained its execution", task.Status, err)
 	}
@@ -186,7 +186,7 @@ func TestStableTaskReconciliationDoesNotWakeReadersButExpiryDoes(t *testing.T) {
 	}
 }
 
-func TestRetainedWorkRecoveryUsesMatchingSystemDecisionAndKeepsReceipts(t *testing.T) {
+func TestWorkRecoveryUsesRecordedCauseAndKeepsReceipts(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	w, _ := reviewWaitingWork(t, s, actor, room, writer, true)
 	reviewFireWorkTimer(t, s, w)
@@ -211,14 +211,8 @@ func TestRetainedWorkRecoveryUsesMatchingSystemDecisionAndKeepsReceipts(t *testi
 		if err != nil {
 			return err
 		}
-		var timerEventID string
-		if err := tx.QueryRowContext(ctx, "SELECT event_id FROM work_item_timers WHERE work_item_id=? AND status='fired'", w.ID).Scan(&timerEventID); err != nil {
-			return err
-		}
-		current.Status = "needs_attention"
-		current.Question = "Review the follow-up before further autonomous work: policy_not_applicable"
 		current.PolicyID = policy.ID
-		if err := appendWorkDecision(ctx, q, current, orchestration.WorkDecision{Kind: "request_judgment", Reason: "policy_not_applicable", ActorID: "intake", ActorKind: "system", EvidenceIDs: []string{timerEventID}}); err != nil {
+		if err := markWorkFailure(ctx, q, &current, "policy_not_applicable", ""); err != nil {
 			return err
 		}
 		return saveWorkItem(ctx, q, &current)
@@ -231,7 +225,7 @@ func TestRetainedWorkRecoveryUsesMatchingSystemDecisionAndKeepsReceipts(t *testi
 	}
 	current := assertCurrentWorkRecovery(t, s, actor, w.ID, orchestration.WorkRecoveryReviewRule)
 	if current.WorkRecovery.SourceID != source.ID {
-		t.Fatal("the retained system decision lost its saved GitHub rule", current.WorkRecovery)
+		t.Fatal("the recorded recovery lost its saved GitHub rule", current.WorkRecovery)
 	}
 	_, err = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: current.Revision, Kind: "answer", Content: "Cannot clear a rule failure."}, roomBudget)
 	requireCode(t, err, "question_answered")
@@ -246,72 +240,45 @@ func TestRetainedWorkRecoveryUsesMatchingSystemDecisionAndKeepsReceipts(t *testi
 	if err != nil || strings.Contains(string(raw), "recoveryLimit") {
 		t.Fatal("private recovery metadata entered the public Work record", err)
 	}
-	// The same wording can be an authored question. Its latest human
-	// decision always wins over a historical synthetic question.
+	// A human question supersedes the recorded intervention regardless of wording.
 	w = decideTestWork(t, s, actor, current, orchestration.WorkItemOperation{Kind: "request_judgment", Question: "Review the follow-up before further autonomous work: policy_not_applicable"})
 	if w.WorkRecovery != nil || w.QuestionKind != orchestration.WorkQuestionJudgment || w.Question == "" {
 		t.Fatal("the genuine human question was reclassified", w)
 	}
 }
 
-func TestRetainedAllowanceRecoveryUsesKnownProducerAndSavedAssessment(t *testing.T) {
+func TestAllowanceRecoveryUsesRecordedLimit(t *testing.T) {
 	for _, tc := range []struct {
 		name, producer, outcome, limit string
 		targeted                       bool
 	}{
-		{"intake evaluation", "intake", "", recoveryEvaluations, false},
-		{"assessment evaluation", "assessment", "wait", recoveryEvaluations, false},
-		{"targeted execution", "assessment", "accept", recoveryExecution, true},
-		{"targeted follow-up", "assessment", "wait", recoveryFollowUps, true},
+		{"intake evaluation", "intake", "", orchestration.RecoveryEvaluations, false},
+		{"assessment evaluation", "assessment", "wait", orchestration.RecoveryEvaluations, false},
+		{"targeted execution", "assessment", "execute", orchestration.RecoveryExecution, true},
+		{"targeted follow-up", "assessment", "wait", orchestration.RecoveryFollowUps, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, actor, _, room, writer, _ := taskFixture(t)
-			w, policy := reviewWaitingWork(t, s, actor, room, writer, true)
+			w, _ := reviewWaitingWork(t, s, actor, room, writer, true)
 			if err := s.transaction(ctx, func(tx *sql.Tx) error {
 				q := sqlgen.New(tx)
 				current, err := getWorkItem(ctx, q, w.ID)
 				if err != nil {
 					return err
 				}
-				d := orchestration.WorkDecision{
-					Kind: "request_judgment", ActorKind: "system", ActorID: tc.producer,
-					Reason: "work_budget_exhausted", EvidenceIDs: []string{w.Evidence[0].EventID},
-				}
-				current.Status = "needs_attention"
 				current.Usage.Evaluations = current.Budget.MaxEvaluations
-				if tc.producer == "intake" {
-					current.Question = "Review the follow-up before further autonomous work: " + d.Reason
-				} else {
-					current.Question = "Review the recorded event assessment: " + d.Reason
-					current.QuestionKind = orchestration.WorkQuestionJudgment
-					d.EvaluationID = newID()
-					event := orchestration.SourceEvent{ID: w.Evidence[0].EventID, RoomID: room.ID, SourceID: policy.SourceID}
-					if tc.targeted {
-						event.WorkItemID = w.ID
-					}
-					candidate, err := json.Marshal(orchestration.Candidate{ID: d.EvaluationID, Policy: policy, Events: []orchestration.SourceEvent{event}})
-					if err != nil {
-						return err
-					}
-					assessment, err := json.Marshal(orchestration.Assessment{Outcome: tc.outcome, WorkItemID: w.ID})
-					if err != nil {
-						return err
-					}
-					if err := q.InsertAutomationEvaluation(ctx, sqlgen.InsertAutomationEvaluationParams{ID: d.EvaluationID, SourceID: policy.SourceID, ThreadKey: "workitem:" + w.ID, Candidate: string(candidate), CreatedAt: now()}); err != nil {
-						return err
-					}
-					if err := q.FinishAutomationEvaluation(ctx, sqlgen.FinishAutomationEvaluationParams{ID: d.EvaluationID, Status: "needs_attention", Assessment: string(assessment)}); err != nil {
-						return err
-					}
+				limit := orchestration.RecoveryEvaluations
+				if tc.producer == "assessment" {
+					limit = orchestration.AssessmentRecoveryLimit(current, tc.targeted, tc.outcome)
+				}
+				if err := markWorkFailure(ctx, q, &current, "work_budget_exhausted", limit); err != nil {
+					return err
 				}
 				switch tc.limit {
-				case recoveryExecution:
+				case orchestration.RecoveryExecution:
 					current.Usage.ReservedModelRequests = current.Budget.MaxModelRequests
-				case recoveryFollowUps:
+				case orchestration.RecoveryFollowUps:
 					current.Usage.FollowUps = current.Budget.MaxFollowUps
-				}
-				if err := appendWorkDecision(ctx, q, current, d); err != nil {
-					return err
 				}
 				return saveWorkItem(ctx, q, &current)
 			}); err != nil {
@@ -325,11 +292,11 @@ func TestRetainedAllowanceRecoveryUsesKnownProducerAndSavedAssessment(t *testing
 				t.Fatal("an unrelated allowance closed retained recovery", w)
 			}
 			switch tc.limit {
-			case recoveryEvaluations:
+			case orchestration.RecoveryEvaluations:
 				budget.MaxEvaluations++
-			case recoveryExecution:
+			case orchestration.RecoveryExecution:
 				budget.MaxModelRequests++
-			case recoveryFollowUps:
+			case orchestration.RecoveryFollowUps:
 				budget.MaxFollowUps++
 			}
 			w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "authorize", Budget: &budget})

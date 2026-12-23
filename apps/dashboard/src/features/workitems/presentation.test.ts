@@ -11,6 +11,7 @@ import {
 type PresentedWork = Parameters<typeof workItemStatus>[0];
 
 const ready: PresentedWork = {
+  currentDecision: null,
   status: 'open',
   execution: {
     taskId: 'latest-task',
@@ -97,7 +98,7 @@ describe('work result status', () => {
     ...[
       ['queued', 'Queued'],
       ['needs_attention', 'Needs attention'],
-      ['waiting_for_person', 'Needs your answer'],
+      ['waiting_for_person', 'Waiting'],
       ['interrupted', 'Interrupted'],
       ['publishing', 'Saving to Room files'],
       ['cancelling', 'Stopping'],
@@ -157,38 +158,13 @@ describe('work result status', () => {
     },
     {
       name: 'matter question takes precedence over a ready result',
-      changes: { question: 'Should we change the release date?' },
+      changes: {
+        currentDecision: {
+          kind: 'judgment',
+          text: 'Should we change the release date?',
+        },
+      },
       expected: 'Needs your judgment',
-    },
-    {
-      name: 'a historical unanswered question does not hide the accepted result',
-      changes: {
-        execution: {
-          ...ready.execution!,
-          question: {
-            id: 'question',
-            text: 'Which date?',
-            options: [],
-            answer: '',
-          },
-        },
-      },
-      expected: 'Result ready',
-    },
-    {
-      name: 'answered task question does not hide the completed result',
-      changes: {
-        execution: {
-          ...ready.execution!,
-          question: {
-            id: 'question',
-            text: 'Which date?',
-            options: [],
-            answer: 'Monday',
-          },
-        },
-      },
-      expected: 'Result ready',
     },
     {
       name: 'waiting matter',
@@ -197,7 +173,10 @@ describe('work result status', () => {
     },
     {
       name: 'matter awaiting a person',
-      changes: { status: 'waiting_for_person' },
+      changes: {
+        status: 'waiting_for_person',
+        currentDecision: { kind: 'judgment', text: 'Approve the plan?' },
+      },
       expected: 'Needs your judgment',
     },
     {
@@ -233,11 +212,19 @@ describe('current work question', () => {
     execution: {
       ...ready.execution!,
       status: 'waiting_for_person',
-      question: { id: 'q', text: 'Which date?', options: [], answer: '' },
+    },
+    currentDecision: {
+      kind: 'task',
+      id: 'q',
+      text: 'Which date?',
+      options: [],
+      taskId: 'latest-task',
+      taskRevision: ready.execution!.revision,
     },
   };
 
   it('shows the unanswered question from the matching current task', () => {
+    expect(workItemStatus(waiting)).toBe('Needs your answer');
     expect(workItemQuestion(waiting)).toEqual({
       kind: 'task',
       id: 'q',
@@ -248,26 +235,9 @@ describe('current work question', () => {
     });
   });
 
-  it('retains the current task question ahead of a matter judgment', () => {
-    expect(
-      workItemQuestion({ ...waiting, question: 'Which customer?' })?.text,
-    ).toBe('Which date?');
-  });
-
-  it('shows a matter judgment when no current task question applies', () => {
-    expect(
-      workItemQuestion({
-        ...waiting,
-        activeTaskId: undefined,
-        question: 'Which customer?',
-      }),
-    ).toEqual({ kind: 'judgment', text: 'Which customer?' });
-  });
-
-  it('uses the recorded decision ahead of historical question and execution fields', () => {
+  it('uses the recorded decision ahead of the execution status', () => {
     const item: PresentedWork = {
       ...waiting,
-      question: 'A prior Work question',
       currentDecision: {
         kind: 'completion',
         text: 'Confirm the saved result.',
@@ -281,7 +251,6 @@ describe('current work question', () => {
   it('does not revive questions when the current projection reports no decision', () => {
     const item: PresentedWork = {
       ...waiting,
-      question: 'A prior Work question',
       currentDecision: null,
     };
     expect(workItemQuestion(item)).toBeUndefined();
@@ -313,16 +282,6 @@ describe('current work question', () => {
   });
 
   it.each<Partial<PresentedWork>>([
-    { activeTaskId: undefined },
-    { activeTaskId: 'different-task' },
-    { execution: { ...waiting.execution!, status: 'running' } },
-    { execution: { ...waiting.execution!, activeRunId: 'finishing-round' } },
-    {
-      execution: {
-        ...waiting.execution!,
-        question: { ...waiting.execution!.question!, answer: 'Tuesday' },
-      },
-    },
     { status: 'completed' },
     { status: 'cancelled' },
     { status: 'stopping' },
@@ -360,7 +319,9 @@ describe('current execution error', () => {
     { status: 'completed' },
     { status: 'cancelled' },
     { status: 'stopping', activeTaskId: 'latest-task' },
-    { question: 'Is another session needed?' },
+    {
+      currentDecision: { kind: 'judgment', text: 'Is another session needed?' },
+    },
     { status: 'running', activeTaskId: 'newer-task' },
   ])('keeps historical errors out of the current overview: %j', (change) => {
     expect(workItemExecutionError({ ...interrupted, ...change })).toBe('');
@@ -383,7 +344,10 @@ describe('current Work recovery', () => {
       workItemRecovery({ ...blocked, status: 'completed' }),
     ).toBeUndefined();
     expect(
-      workItemRecovery({ ...blocked, question: 'Which customer?' }),
+      workItemRecovery({
+        ...blocked,
+        currentDecision: { kind: 'judgment', text: 'Which customer?' },
+      }),
     ).toBeUndefined();
     expect(
       workItemRecovery({
@@ -392,12 +356,14 @@ describe('current Work recovery', () => {
         execution: {
           ...ready.execution!,
           status: 'waiting_for_person',
-          question: {
-            id: 'q',
-            text: 'Which customer?',
-            options: [],
-            answer: '',
-          },
+        },
+        currentDecision: {
+          kind: 'task',
+          id: 'q',
+          taskId: 'latest-task',
+          taskRevision: ready.execution!.revision,
+          text: 'Which customer?',
+          options: [],
         },
       }),
     ).toBeUndefined();
@@ -424,6 +390,7 @@ describe('current Work recovery', () => {
 
 describe('empty work overview', () => {
   const closed: Parameters<typeof workItemOverviewFallback>[0] = {
+    currentDecision: null,
     status: 'completed',
     decisions: [
       {
@@ -504,12 +471,11 @@ describe('empty work overview', () => {
     ).toBe('Marked complete');
   });
 
-  it('shows the recorded closure when only an earlier question and error remain', () => {
+  it('shows the recorded closure when only an earlier error remains', () => {
     const execution = {
       ...ready.execution!,
       summary: '',
       error: 'Runner disconnected.',
-      question: { id: 'q', text: 'Which customer?', options: [], answer: '' },
     };
     expect(
       workItemOverviewFallback({ ...closed, execution }, true)?.label,

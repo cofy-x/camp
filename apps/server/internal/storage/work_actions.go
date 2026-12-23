@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
@@ -43,7 +44,7 @@ func workActionUncertain(d orchestration.Delivery) bool {
 }
 
 func workActionReassessmentAllowed(ctx context.Context, q *sqlgen.Queries, w orchestration.WorkItem) bool {
-	if workTerminal(w) || workExpired(w) || w.ActiveTaskID != "" || w.PolicyID == "" || w.Status == "waiting_for_person" || w.Status == "needs_attention" {
+	if !w.CanAssess(time.Now()) || w.PolicyID == "" {
 		return false
 	}
 	p, err := workPolicyForItem(ctx, q, w)

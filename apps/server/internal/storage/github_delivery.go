@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -270,7 +271,7 @@ func (s *Store) ClaimGitHubDelivery(ctx context.Context) (out *GitHubDeliveryCla
 					continue
 				}
 				if authority := githubDeliveryConnection(repo, w, d); authority != nil {
-					var domain *Error
+					var domain *rejection.Error
 					if !errors.As(authority, &domain) {
 						return authority
 					}
@@ -281,8 +282,8 @@ func (s *Store) ClaimGitHubDelivery(ctx context.Context) (out *GitHubDeliveryCla
 					continue
 				}
 			}
-			stopped := w.StopRequested || workTerminal(w)
-			expired := workExpired(w)
+			stopped := w.StopRequested || w.Terminal()
+			expired := w.Expired(time.Now())
 			if !owner.Enabled || ((repo.Enabled == 0 || expired) && !d.Reconcile) {
 				if receiptOnly {
 					d.Status, d.Reconcile = "unknown", true
@@ -428,7 +429,7 @@ func (s *Store) CompleteGitHubDelivery(ctx context.Context, id string, revision 
 					_, e = tx.ExecContext(ctx, "RELEASE delivery_repair")
 					return e
 				}
-				var domain *Error
+				var domain *rejection.Error
 				if !errors.As(repairErr, &domain) {
 					return repairErr
 				}
@@ -501,7 +502,7 @@ func (s *Store) CheckGitHubDelivery(ctx context.Context, workID string, revision
 		if (d.Status != "unknown" && d.Status != "blocked") || !d.Reconcile || !d.VisibleWriteStage() {
 			return problem("invalid_delivery", "Only an unconfirmed external action needs a receipt check.")
 		}
-		if w.PendingCompletion != nil && !w.StopRequested && !workTerminal(w) {
+		if w.PendingCompletion != nil && !w.StopRequested && !w.Terminal() {
 			originalStatus := w.Status
 			w.Status = "waiting"
 			current, e := validatePendingWorkCompletion(ctx, q, &w)
@@ -565,7 +566,7 @@ func retryGitHubDelivery(ctx context.Context, q *sqlgen.Queries, w *orchestratio
 	if d.Status != "blocked" || d.Reconcile || d.Stage == "result" {
 		return problem("invalid_delivery", "Only a known failed action can be resumed. Check unconfirmed receipts without resending.")
 	}
-	if workExpired(*w) {
+	if w.Expired(time.Now()) {
 		return problem("work_expired", "The Work allowance expired. Review its allowance before continuing.")
 	}
 	if e = githubProjectAuthority(ctx, q, *w, d); e != nil {

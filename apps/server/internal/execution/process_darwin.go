@@ -14,8 +14,8 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/seatbelt"
 )
 
-func Command(c Config, dir string, lock *os.File, test bool) (*exec.Cmd, error) {
-	if test || !c.RemoteTools || c.ToolToken == "" || c.ToolEndpoint == "" {
+func Command(c Config, dir string, _ *os.File) (*exec.Cmd, error) {
+	if c.ToolToken == "" || c.ToolEndpoint == "" {
 		return nil, errors.New("Native DSH requires authenticated remote tools")
 	}
 	if !filepath.IsAbs(c.HelperPath) || !filepath.IsAbs(c.JobRoot) || !filepath.IsAbs(c.Cwd) || !filepath.IsAbs(c.StateDir) {
@@ -78,10 +78,6 @@ func prepareDSHStateScope(directory string) error {
 	return errors.Join(writeErr, file.Sync(), file.Close())
 }
 
-func ProjectCommand(ProjectConfig, *os.File) (*exec.Cmd, error) {
-	return nil, errors.New("Native dependency preparation is not configured")
-}
-
-func Available(ctx context.Context, c Config, dir string, lock *os.File) error {
+func Available(context.Context, string, *os.File) error {
 	return errors.New("Native readiness requires the workspace self-test")
 }

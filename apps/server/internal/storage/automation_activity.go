@@ -181,7 +181,7 @@ func automationActivityEvent(row sqlgen.AutomationActivityDescendingRow) (item A
 	item.Content = ""
 	item.Preview = automationTextPreview(preview, 320)
 	switch row.AssessmentOutcome {
-	case "accept", "execute", "wait", "request_judgment", "complete", "ignore", "unavailable":
+	case "execute", "wait", "request_judgment", "complete", "ignore", "unavailable":
 		item.AssessmentOutcome = row.AssessmentOutcome
 		item.AssessmentReason = automationTextPreview(row.AssessmentReason, 512)
 	}

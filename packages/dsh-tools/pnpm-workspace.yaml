@@ -1,0 +1,17 @@
+packages:
+  - .
+
+allowBuilds:
+  '@deepseek-ai/dsh-subprocess-local': true
+  '@google/genai': false
+  koffi: true
+  node-pty: true
+  protobufjs: false
+
+# sdk-minimal never launches the desktop Office renderer.
+ignoredOptionalDependencies:
+  - '@deepseek-ai/libreoffice-kit-*'
+
+# Match the DSH release lock and its telemetry SDK's <1.10 peer range.
+overrides:
+  '@opentelemetry/api': 1.9.1

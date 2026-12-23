@@ -58,10 +58,10 @@ func TestCollaborationStatusQueries(t *testing.T) {
 				t.Fatalf("subscription routing for %s: %+v, %v", tc.status, summaries, err)
 			}
 			task.Status = tc.status
-			if isOpen := !task.finished(); isOpen != tc.open {
+			if isOpen := !task.Finished(); isOpen != tc.open {
 				t.Errorf("task is open=%v, want %v", isOpen, tc.open)
 			}
-			if canReconcile := !task.stoppingOrFinished(); canReconcile != tc.reconcile {
+			if canReconcile := !task.StoppingOrFinished(); canReconcile != tc.reconcile {
 				t.Errorf("task can reconcile=%v, want %v", canReconcile, tc.reconcile)
 			}
 		})

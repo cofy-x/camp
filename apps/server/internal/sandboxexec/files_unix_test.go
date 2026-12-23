@@ -189,3 +189,32 @@ func TestSymlinkReplacementCannotRedirectReads(t *testing.T) {
 	close(stop)
 	worker.Wait()
 }
+
+func TestSearchBudgetAndCase(t *testing.T) {
+	roots := Roots{Workspace: t.TempDir()}
+	for name, content := range map[string]string{
+		"01-large":  strings.Repeat("x", searchFileBytes+1),
+		"02-binary": "[Ab]\n\x00",
+		"03-text":   "not regex\n[Ab] notation\r\n",
+	} {
+		if err := os.WriteFile(filepath.Join(roots.Workspace, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := Request{Operation: "search", Path: "/workspace", Pattern: "[ab]"}
+	result := fileRequest(t, roots, req)
+	if result.Truncated || result.Skipped != 2 || len(result.Matches) != 1 || result.Matches[0].Text != "[Ab] notation" || result.Matches[0].Line != 2 {
+		t.Fatalf("Incorrect text search results: %+v", result)
+	}
+	req.CaseSensitive = true
+	if result := fileRequest(t, roots, req); len(result.Matches) != 0 {
+		t.Fatalf("Unexpected case-sensitive result: %+v", result)
+	}
+	if err := os.WriteFile(filepath.Join(roots.Workspace, "04-many"), []byte(strings.Repeat("[ab]\n", MaxMatches+1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result = fileRequest(t, roots, req)
+	if !result.Truncated || len(result.Matches) != MaxMatches {
+		t.Fatalf("Unbounded results: %d, truncated=%v", len(result.Matches), result.Truncated)
+	}
+}

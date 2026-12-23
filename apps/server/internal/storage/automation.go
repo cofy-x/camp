@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -23,7 +22,7 @@ type AutomationReceipt struct {
 
 func automationPolicy(row sqlgen.AutomationPolicy) (p orchestration.Policy, err error) {
 	err = json.Unmarshal([]byte(row.Value), &p)
-	p.ItemBudget = defaultWorkBudget(p.ItemBudget)
+	p.ItemBudget = p.ItemBudget.WithDefaults()
 	p.ID, p.RoomID, p.SourceID, p.Revision, p.OwnerUserID = row.ID, row.RoomID, row.SourceID, row.Revision, row.OwnerUserID
 	p.Enabled, p.Mode, p.CredentialRef, p.StartAfter = row.Enabled != 0, row.Mode, row.CredentialRef, row.StartAfter
 	p.CredentialConfigured = p.CredentialRef != ""
@@ -121,45 +120,6 @@ func (s *Store) AutomationPolicies(ctx context.Context, room string) ([]orchestr
 	return out, nil
 }
 
-func validateAutomationPolicy(in *orchestration.PolicyInput) error {
-	if in.ItemBudget != nil {
-		if e := validateWorkBudget(*in.ItemBudget); e != nil {
-			return e
-		}
-	}
-	in.Rules = strings.TrimSpace(in.Rules)
-	if in.Mode != "observe" && in.Mode != "auto" {
-		return problem("invalid_source", "Choose observation or automatic execution.")
-	}
-	if !validText(in.Rules, 8192, true) || len(in.AllowedActorIDs) > 128 || len(in.ParticipantAgentIDs) > 8 {
-		return problem("invalid_source", "The automation policy exceeds its limits.")
-	}
-	participants := map[string]bool{}
-	for _, id := range in.ParticipantAgentIDs {
-		if !validText(id, 128, false) || participants[id] {
-			return problem("invalid_source", "Choose up to eight distinct collaboration participants.")
-		}
-		participants[id] = true
-	}
-	for _, id := range in.AllowedActorIDs {
-		if !validText(id, 256, false) {
-			return problem("invalid_source", "Use bounded, nonempty allowed sender IDs.")
-		}
-	}
-	if in.MaxTurns == 0 {
-		in.MaxTurns = 6
-	}
-	if in.MaxModelRequests == 0 {
-		in.MaxModelRequests = 24
-	}
-	if in.MaxTurns < 1 || in.MaxTurns > 24 || in.MaxModelRequests < 1 || in.MaxModelRequests > 96 || in.DailyEvaluations < 0 || in.DailyEvaluations > 1000 || in.DailyTasks < 0 || in.DailyTasks > 100 {
-		return problem("invalid_source", "Use finite automation and execution limits.")
-	}
-	if in.Enabled && (in.Rules == "" || len(in.AllowedActorIDs) == 0 || len(in.ParticipantAgentIDs) == 0 || in.DailyEvaluations < 1 || in.DailyTasks < 1) {
-		return problem("invalid_source", "Enabled policies need rules, allowed senders, participants and daily limits.")
-	}
-	return nil
-}
 func automationSourceAvailable(ctx context.Context, q *sqlgen.Queries, p orchestration.Policy) error {
 	_, err := automationSourceKind(ctx, q, p.RoomID, p.SourceID, true)
 	return err
@@ -194,15 +154,8 @@ func automationSourceKind(ctx context.Context, q *sqlgen.Queries, room, source s
 	return "", problem("source_unavailable", "Choose an available event source in this Room.")
 }
 func automationAuthority(ctx context.Context, q *sqlgen.Queries, p orchestration.Policy) error {
-	if len(p.ParticipantAgentIDs) < 1 || len(p.ParticipantAgentIDs) > 8 {
-		return problem("invalid_agent", "An automation policy requires one to eight distinct participants.")
-	}
-	seen := map[string]bool{}
-	for _, id := range p.ParticipantAgentIDs {
-		if seen[id] {
-			return problem("invalid_agent", "An automation participant may appear only once.")
-		}
-		seen[id] = true
+	if !p.HasValidParticipants() {
+		return problem("invalid_agent", "Choose the first Agent from one to eight distinct approved participants.")
 	}
 	owner, e := q.GetUser(ctx, p.OwnerUserID)
 	if e != nil || !owner.Enabled {
@@ -237,15 +190,7 @@ func automationAuthority(ctx context.Context, q *sqlgen.Queries, p orchestration
 	return nil
 }
 func (s *Store) SaveAutomationPolicy(ctx context.Context, room, source string, in orchestration.PolicyInput) (out orchestration.Policy, err error) {
-	// Preserve the canonical body used by existing receipts, then resolve an
-	// accepted request before applying today's admission validation.
-	in.Rules = strings.TrimSpace(in.Rules)
-	if in.MaxTurns == 0 {
-		in.MaxTurns = 6
-	}
-	if in.MaxModelRequests == 0 {
-		in.MaxModelRequests = 24
-	}
+	in = in.Normalized()
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		if e := requireActor(ctx, q, true); e != nil {
@@ -259,9 +204,6 @@ func (s *Store) SaveAutomationPolicy(ctx context.Context, room, source string, i
 			out = *old.Policy
 			return nil
 		}
-		if e = validateAutomationPolicy(&in); e != nil {
-			return e
-		}
 		if _, e = q.GetRoom(ctx, room); e != nil {
 			return missing(e, "The Room")
 		}
@@ -270,36 +212,17 @@ func (s *Store) SaveAutomationPolicy(ctx context.Context, room, source string, i
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
-		out = orchestration.Policy{ID: newID(), RoomID: room, SourceID: source, Revision: 1, OwnerUserID: actorID(ctx)}
+		out = orchestration.Policy{ID: newID(), RoomID: room, SourceID: source}
 		if exists {
 			out, e = automationPolicy(row)
 			if e != nil {
 				return e
 			}
 		}
-		if in.Revision != out.Revision && !(in.Revision == 0 && !exists) {
-			return problem("revision_conflict", "The automation policy changed. Reload it before saving.")
+		out, e = in.Update(out, actorID(ctx))
+		if e != nil {
+			return e
 		}
-		if exists {
-			out.Revision++
-		}
-		out.OwnerUserID = actorID(ctx)
-		out.Enabled = in.Enabled
-		out.Mode = in.Mode
-		out.Rules = in.Rules
-		out.AllowedActorIDs = slices.Clone(in.AllowedActorIDs)
-		out.ParticipantAgentIDs = slices.Clone(in.ParticipantAgentIDs)
-		out.FirstAgentID = in.FirstAgentID
-		out.MaxTurns = in.MaxTurns
-		out.MaxModelRequests = in.MaxModelRequests
-		out.ItemBudget = defaultWorkBudget(orchestration.WorkBudget{})
-		if in.ItemBudget != nil {
-			out.ItemBudget = *in.ItemBudget
-		}
-		out.DailyEvaluations = in.DailyEvaluations
-		out.DailyTasks = in.DailyTasks
-		out.AllowAnswers = in.AllowAnswers
-		out.AllowComments = in.AllowComments
 		sourceKind, sourceErr := automationSourceKind(ctx, q, room, source, out.Enabled)
 		if sourceErr != nil {
 			return sourceErr
@@ -324,9 +247,6 @@ func (s *Store) SaveAutomationPolicy(ctx context.Context, room, source string, i
 			}
 		}
 		if out.Enabled {
-			if !slices.Contains(out.ParticipantAgentIDs, out.FirstAgentID) {
-				return problem("invalid_agent", "Choose the first Agent from the approved participants.")
-			}
 			if e = automationAuthority(ctx, q, out); e != nil {
 				return e
 			}

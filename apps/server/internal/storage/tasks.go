@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
@@ -15,14 +16,10 @@ import (
 func taskSnapshot(raw string) (CollaborationTask, error) {
 	var t CollaborationTask
 	err := json.Unmarshal([]byte(raw), &t)
-	if t.InputRevision == 0 && len(t.Inputs) > 0 {
-		t.InputRevision = int64(len(t.Inputs))
-		for _, input := range t.Inputs {
-			t.InputBytes += int64(len(input.Content))
-		}
-	}
+	t.Inputs = nil
 	return t, err
 }
+
 func getTask(ctx context.Context, q *sqlgen.Queries, id string) (CollaborationTask, error) {
 	raw, err := q.GetTask(ctx, id)
 	if err != nil {
@@ -30,13 +27,9 @@ func getTask(ctx context.Context, q *sqlgen.Queries, id string) (CollaborationTa
 	}
 	return taskSnapshot(raw)
 }
-func (s *Store) GetTask(ctx context.Context, id string) (CollaborationTask, error) {
-	t, err := getTask(ctx, s.queries(), id)
-	return taskOutput(ctx, s.queries(), t, err, false)
-}
 
-// GetTaskState reads only bounded task metadata. Inputs belong to the log.
-func (s *Store) GetTaskState(ctx context.Context, id string) (CollaborationTask, error) {
+// GetTask reads only bounded task metadata. Inputs belong to the log.
+func (s *Store) GetTask(ctx context.Context, id string) (CollaborationTask, error) {
 	return getTask(ctx, s.queries(), id)
 }
 
@@ -54,33 +47,20 @@ func taskRows(rows []string, err error) ([]CollaborationTask, error) {
 	}
 	return out, nil
 }
+
 func (s *Store) ListRoomTasks(ctx context.Context, room string) ([]CollaborationTask, error) {
-	if _, err := s.GetRoom(ctx, room); err != nil {
-		return nil, err
-	}
-	tasks, err := s.ListRoomTaskStates(ctx, room)
-	if err != nil {
-		return nil, err
-	}
-	for i := range tasks {
-		tasks[i], err = taskOutput(ctx, s.queries(), tasks[i], nil, false)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return tasks, nil
-}
-func (s *Store) ListRoomTaskStates(ctx context.Context, room string) ([]CollaborationTask, error) {
 	if _, err := s.GetRoom(ctx, room); err != nil {
 		return nil, err
 	}
 	return taskRows(s.queries().ListRoomTasks(ctx, room))
 }
+
 func (s *Store) ListReconcileTaskIDs(ctx context.Context) ([]string, error) {
 	return s.queries().ListReconcileTaskIDs(ctx)
 }
+
 func (s *Store) ListTaskRuns(ctx context.Context, id string) ([]Run, error) {
-	if _, err := s.GetTaskState(ctx, id); err != nil {
+	if _, err := s.GetTask(ctx, id); err != nil {
 		return nil, err
 	}
 	rows, err := s.queries().ListTaskRuns(ctx, id)
@@ -89,6 +69,7 @@ func (s *Store) ListTaskRuns(ctx context.Context, id string) ([]Run, error) {
 	}
 	return runsFromSnapshots(rows)
 }
+
 func saveTask(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask) error {
 	t.Revision++
 	t.UpdatedAt = now()
@@ -103,6 +84,7 @@ func saveTask(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask) erro
 	}
 	return event(ctx, q, "task.updated", t.RoomID, t.ID)
 }
+
 func taskReceipt(ctx context.Context, q *sqlgen.Queries, scope, request string, in any) (CollaborationTask, bool, string, error) {
 	if !validText(request, 128, false) {
 		return CollaborationTask{}, false, "", problem("invalid_task", "A stable request ID is required.")
@@ -122,6 +104,7 @@ func taskReceipt(ctx context.Context, q *sqlgen.Queries, scope, request string, 
 	t, err := taskSnapshot(old.Result)
 	return t, true, hash, err
 }
+
 func saveTaskReceipt(ctx context.Context, q *sqlgen.Queries, scope, request, hash string, t CollaborationTask) error {
 	t.Inputs = nil
 	raw, err := json.Marshal(t)
@@ -130,17 +113,17 @@ func saveTaskReceipt(ctx context.Context, q *sqlgen.Queries, scope, request, has
 	}
 	return q.SaveTaskRequest(ctx, sqlgen.SaveTaskRequestParams{UserID: actorID(ctx), Scope: scope, RequestID: request, RequestHash: hash, Result: string(raw)})
 }
+
 func taskParticipants(ctx context.Context, q *sqlgen.Queries, room sqlgen.Room, ids []string) ([]TaskParticipant, error) {
-	if len(ids) < 1 || len(ids) > 8 {
-		return nil, problem("invalid_task", "Choose between one and eight room agents.")
+	if err := orchestration.ValidateTaskParticipants(ids); err != nil {
+		return nil, err
 	}
+	return resolveTaskParticipants(ctx, q, room, ids)
+}
+
+func resolveTaskParticipants(ctx context.Context, q *sqlgen.Queries, room sqlgen.Room, ids []string) ([]TaskParticipant, error) {
 	out := make([]TaskParticipant, 0, len(ids))
-	seen := map[string]bool{}
 	for _, id := range ids {
-		if seen[id] {
-			return nil, problem("invalid_task", "Each participant must be unique.")
-		}
-		seen[id] = true
 		a, err := q.GetAgent(ctx, id)
 		if err != nil || !a.Enabled {
 			return nil, problem("agent_unavailable", "A collaboration participant is unavailable.")
@@ -159,9 +142,9 @@ func taskParticipants(ctx context.Context, q *sqlgen.Queries, room sqlgen.Room, 
 }
 
 func taskRunnerError(agent string, err error) error {
-	var rejection *Error
-	if errors.As(err, &rejection) {
-		return problem(rejection.Code, agent+" — "+rejection.Message)
+	var denied *rejection.Error
+	if errors.As(err, &denied) {
+		return problem(denied.Code, agent+" — "+denied.Message)
 	}
 	return err
 }
@@ -174,13 +157,11 @@ func taskParticipant(t CollaborationTask, id string) (TaskParticipant, bool) {
 	}
 	return TaskParticipant{}, false
 }
+
 func (s *Store) CreateTask(ctx context.Context, roomID string, in CreateTaskInput, b orchestration.ExecutionBudget) (out CollaborationTask, err error) {
 	in.Goal = strings.TrimSpace(in.Goal)
-	if !validText(in.Goal, MaxRunPromptSize, false) {
-		return out, problem("invalid_task", "Provide a collaboration goal of at most 8192 bytes.")
-	}
-	if b.MaxTokens < 1 || b.MaxSteps < 1 || b.TimeoutSeconds < 1 {
-		return out, problem("invalid_task", "Configure a valid execution budget.")
+	if err := orchestration.ValidateTaskGoal(in.Goal, b); err != nil {
+		return out, err
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
@@ -196,16 +177,10 @@ func (s *Store) CreateTask(ctx context.Context, roomID string, in CreateTaskInpu
 			out = old
 			return nil
 		}
-		if e = validateInputProtocol(in.InputProtocol, in.PagedResponse); e != nil {
-			return e
-		}
 		var sourceEvent GitHubEvent
 		if in.SourceEventID != "" {
 			if e = githubActor(ctx, q, false); e != nil {
 				return e
-			}
-			if in.InputProtocol != 1 || !in.PagedResponse {
-				return problem("invalid_task", "GitHub event confirmation requires bounded task input protocol 1 and a summary response.")
 			}
 			sourceEvent, e = pendingGitHubEvent(ctx, q, roomID, in.SourceEventID)
 			if e != nil {
@@ -213,7 +188,7 @@ func (s *Store) CreateTask(ctx context.Context, roomID string, in CreateTaskInpu
 			}
 		}
 		user, _ := UserFromContext(ctx)
-		out, e = createTaskTx(ctx, q, roomID, in, b, taskCreation{RequesterUserID: user.ID, OriginAuthorKind: "user", OriginAuthorUserID: user.ID, OriginAuthorName: user.Name, MaxTurns: 6, MaxModelRequests: 24})
+		out, e = createTaskTx(ctx, q, roomID, in, b, taskCreation{RequesterUserID: user.ID, OriginAuthorKind: "user", OriginAuthorUserID: user.ID, OriginAuthorName: user.Name, MaxTurns: orchestration.DefaultTaskTurns, MaxModelRequests: orchestration.DefaultTaskRequests})
 		if e != nil {
 			return e
 		}
@@ -236,7 +211,7 @@ func (s *Store) CreateTask(ctx context.Context, roomID string, in CreateTaskInpu
 		}
 		return saveTaskReceipt(ctx, q, scope, in.RequestID, hash, out)
 	})
-	return taskOutput(ctx, s.queries(), out, err, in.PagedResponse)
+	return out, err
 }
 
 type taskCreation struct {
@@ -247,9 +222,6 @@ type taskCreation struct {
 // createTaskTx freezes the grant and creates its visible origin. Callers append
 // initial evidence and enqueue the first round in this same transaction.
 func createTaskTx(ctx context.Context, q *sqlgen.Queries, roomID string, in CreateTaskInput, b orchestration.ExecutionBudget, grant taskCreation) (out CollaborationTask, err error) {
-	if !validText(in.Goal, MaxRunPromptSize, false) || b.MaxTokens < 1 || b.MaxSteps < 1 || b.TimeoutSeconds < 1 || grant.MaxTurns < 1 || grant.MaxModelRequests < 1 {
-		return out, problem("invalid_task", "Provide a goal and finite execution allowance.")
-	}
 	requester, e := q.GetUser(ctx, grant.RequesterUserID)
 	if e != nil || !requester.Enabled {
 		return out, problem("forbidden", "The collaboration requester is unavailable.")
@@ -267,7 +239,14 @@ func createTaskTx(ctx context.Context, q *sqlgen.Queries, roomID string, in Crea
 	if e != nil {
 		return out, e
 	}
-	participants, e := taskParticipants(ctx, q, room, in.ParticipantAgentIDs)
+	state, err := (orchestration.TaskGrant{
+		Goal: in.Goal, FirstAgentID: in.FirstAgentID, ParticipantAgentIDs: in.ParticipantAgentIDs, Budget: b,
+		MaxTurns: grant.MaxTurns, MaxModelRequests: grant.MaxModelRequests,
+	}).Admit(resource.CurrentCommit)
+	if err != nil {
+		return out, err
+	}
+	participants, e := resolveTaskParticipants(ctx, q, room, in.ParticipantAgentIDs)
 	if e != nil {
 		return out, e
 	}
@@ -282,9 +261,10 @@ func createTaskTx(ctx context.Context, q *sqlgen.Queries, roomID string, in Crea
 		}
 	}
 	stamp := now()
-	out = CollaborationTask{InputProtocol: in.InputProtocol, ID: newID(), RoomID: roomID, ThreadRootID: in.ThreadRootID, ResourceID: resource.ID, RequestedByUserID: grant.RequesterUserID, Goal: in.Goal, Status: "queued", Revision: 1, Participants: participants, CurrentAgentID: in.FirstAgentID, BaseSharedCommit: resource.CurrentCommit, CheckpointCommit: resource.CurrentCommit, MaxTurns: grant.MaxTurns, MaxModelRequests: grant.MaxModelRequests, Inputs: []TaskInput{}, Environment: json.RawMessage(resource.Environment), Budget: b, References: refs, CreatedAt: stamp, UpdatedAt: stamp}
-	if _, ok := taskParticipant(out, in.FirstAgentID); !ok {
-		return out, problem("invalid_task", "Choose the first agent from the approved participants.")
+	out = CollaborationTask{
+		TaskState: state, ID: newID(), RoomID: roomID, ThreadRootID: in.ThreadRootID, ResourceID: resource.ID,
+		RequestedByUserID: grant.RequesterUserID, Goal: in.Goal, Participants: participants,
+		Environment: json.RawMessage(resource.Environment), References: refs, CreatedAt: stamp, UpdatedAt: stamp,
 	}
 	seq, e := q.NextMessageSequence(ctx, roomID)
 	if e != nil {
@@ -309,19 +289,16 @@ func createTaskTx(ctx context.Context, q *sqlgen.Queries, roomID string, in Crea
 // Queue creation does not consume a round or hold a writer lease. The fixed
 // participant and routing snapshot is reauthorized when execution begins.
 func enqueueTaskRound(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, agentID, instruction string) error {
-	p, ok := taskParticipant(*t, agentID)
-	if !ok {
-		return problem("invalid_task", "The next agent is not an approved participant.")
+	round := orchestration.TaskRound{AgentID: agentID, Instruction: instruction}
+	state, err := t.Queue(round, taskAgentIDs(*t), newID())
+	if err != nil {
+		return err
 	}
-	// Keep the approved next step even when it must wait for more budget.
-	t.CurrentAgentID = agentID
-	t.Handoff = instruction
-	if t.TurnsUsed >= t.MaxTurns || t.ModelRequestsUsed >= t.MaxModelRequests {
-		t.Status = "needs_attention"
-		t.Error = "The approved collaboration budget is exhausted. Add a finite allowance to continue."
-		t.ActiveRunID = ""
+	t.TaskState = state
+	if state.ActiveRunID == "" {
 		return nil
 	}
+	p, _ := taskParticipant(*t, agentID)
 	origin := t.OriginMessageID
 	if t.TurnsUsed > 0 {
 		seq, e := q.NextMessageSequence(ctx, t.RoomID)
@@ -335,39 +312,51 @@ func enqueueTaskRound(ctx context.Context, q *sqlgen.Queries, t *CollaborationTa
 		origin = m.ID
 	}
 	b := t.Budget
-	r := Run{TaskID: t.ID, InputCommit: t.CheckpointCommit, TaskInputRevision: t.InputRevision, RequestedByUserID: t.RequestedByUserID, RunnerID: p.RunnerID, RunnerName: p.RunnerName, ID: newID(), RoomID: t.RoomID, ThreadRootID: t.ThreadRootID, OriginMessageID: origin, AgentID: agentID, AgentSnapshot: p.Agent, ResourceID: t.ResourceID, Environment: t.Environment, Prompt: truncateUTF8(instruction, MaxRunPromptSize), Status: "queued", CreatedAt: now(), UpdatedAt: now(), Model: b.Model, RuntimeKey: b.RuntimeKey, MaxTokens: b.MaxTokens, MaxSteps: b.MaxSteps, TimeoutSeconds: b.TimeoutSeconds, References: t.References, Files: []runfiles.File{}, Checks: json.RawMessage(`[]`)}
+	r := Run{TaskID: t.ID, InputCommit: t.CheckpointCommit, TaskInputRevision: t.InputRevision, RequestedByUserID: t.RequestedByUserID, RunnerID: p.RunnerID, RunnerName: p.RunnerName, ID: state.ActiveRunID, RoomID: t.RoomID, ThreadRootID: t.ThreadRootID, OriginMessageID: origin, AgentID: agentID, AgentSnapshot: p.Agent, ResourceID: t.ResourceID, Environment: t.Environment, Prompt: truncateUTF8(instruction, MaxRunPromptSize), Status: "queued", CreatedAt: now(), UpdatedAt: now(), Model: b.Model, RuntimeKey: b.RuntimeKey, MaxTokens: b.MaxTokens, MaxSteps: b.MaxSteps, TimeoutSeconds: b.TimeoutSeconds, References: t.References, Files: []runfiles.File{}, Checks: json.RawMessage(`[]`)}
 	if err := authorizeRunExecution(ctx, q, r); err != nil {
 		return err
 	}
 	if err := createRun(ctx, q, r); err != nil {
 		return err
 	}
-	t.ActiveRunID = r.ID
-	t.ActiveAttemptID = ""
-	t.CurrentAgentID = agentID
-	t.Status = "queued"
-	t.Handoff = instruction
-	t.Error = ""
 	return event(ctx, q, "run.queued", r.RoomID, r.ID)
 }
-func taskManage(ctx context.Context, q *sqlgen.Queries, t CollaborationTask) error {
-	u, err := q.GetUser(ctx, actorID(ctx))
-	if err != nil || !u.Enabled || (u.ID != t.RequestedByUserID && u.Role != "admin") {
-		return problem("forbidden", "Only the collaboration requester or an administrator can manage this task.")
+
+func taskAgentIDs(t CollaborationTask) []string {
+	ids := make([]string, len(t.Participants))
+	for i, participant := range t.Participants {
+		ids[i] = participant.Agent.ID
 	}
-	return nil
+	return ids
 }
-func (s *Store) OperateTask(ctx context.Context, id, action string, in TaskOperation) (out CollaborationTask, err error) {
+
+func taskActor(ctx context.Context, q *sqlgen.Queries) (orchestration.TaskActor, error) {
+	u, err := q.GetUser(ctx, actorID(ctx))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return orchestration.TaskActor{}, err
+	}
+	return orchestration.TaskActor{ID: u.ID, Role: u.Role, Enabled: u.Enabled}, nil
+}
+
+func taskManage(ctx context.Context, q *sqlgen.Queries, t CollaborationTask) error {
+	actor, err := taskActor(ctx, q)
+	if err != nil {
+		return err
+	}
+	return actor.RequireManagement(t.RequestedByUserID)
+}
+
+func (s *Store) OperateTask(ctx context.Context, id, action string, in orchestration.TaskOperation) (out CollaborationTask, err error) {
 	return s.operateTask(ctx, id, action, in, nil)
 }
 
 // OperateTaskWithModel applies trusted current settings only when the requester
 // explicitly refreshes the model for future rounds. Earlier Runs stay immutable.
-func (s *Store) OperateTaskWithModel(ctx context.Context, id, action string, in TaskOperation, model orchestration.ExecutionBudget) (CollaborationTask, error) {
+func (s *Store) OperateTaskWithModel(ctx context.Context, id, action string, in orchestration.TaskOperation, model orchestration.ExecutionBudget) (CollaborationTask, error) {
 	return s.operateTask(ctx, id, action, in, &model)
 }
 
-func (s *Store) operateTask(ctx context.Context, id, action string, in TaskOperation, model *orchestration.ExecutionBudget) (out CollaborationTask, err error) {
+func (s *Store) operateTask(ctx context.Context, id, action string, in orchestration.TaskOperation, model *orchestration.ExecutionBudget) (out CollaborationTask, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		if e := requireActor(ctx, q, false); e != nil {
@@ -382,151 +371,109 @@ func (s *Store) operateTask(ctx context.Context, id, action string, in TaskOpera
 			out = old
 			return nil
 		}
-		if in.RefreshModelSettings && action != "continue" {
-			return problem("invalid_task", "Current model settings can only be selected when continuing a collaboration.")
-		}
-		if in.FromRunID != "" && (action != "continue" || in.FromLatest) {
-			return problem("invalid_task_recovery", "Choose either captured task files or the latest Room files when continuing.")
-		}
 		out, e = getTask(ctx, q, id)
 		if e != nil {
 			return e
 		}
-		if !in.PagedResponse && (out.InputRevision > 128 || out.InputBytes > 64<<10) {
-			return problem("task_pagination_required", "Refresh Camp before changing this collaboration.")
+		kind := orchestration.Kind("task." + action)
+		command := orchestration.TaskCommand{
+			Kind: kind, Operation: in, CurrentModel: model,
+			Actor: orchestration.TaskActor{ID: actorID(ctx)}, RequesterID: out.RequestedByUserID,
 		}
-		if out.finished() {
-			return problem("task_finished", "This collaboration is already finished. Start a new collaboration to continue.")
+		if command.RequiresManagement() {
+			command.Actor, e = taskActor(ctx, q)
+			if e != nil {
+				return e
+			}
 		}
-		if action != "inputs" && in.Revision != out.Revision {
-			return problem("revision_conflict", "This collaboration changed. Refresh before continuing.")
-		}
-		if e = validateInputProtocol(in.InputProtocol, in.PagedResponse); e != nil {
+		plan, e := out.PlanCommand(command)
+		if e != nil {
 			return e
 		}
-		if in.InputProtocol == 1 && action != "cancel" {
-			out.InputProtocol = 1
+		messageID, e := applyTaskCommand(ctx, q, &out, plan)
+		if e != nil {
+			return e
 		}
-		messageID := ""
-		switch action {
-		case "inputs":
-			if messageID, e = addTaskInput(ctx, q, &out, in.Content, in.InputProtocol == 1); e != nil {
-				return e
-			}
-		case "answers":
-			if out.Status != "waiting_for_person" || out.Question == nil || out.Question.ID != in.QuestionID || out.Question.Answer != "" {
-				return problem("question_answered", "This question is no longer waiting for an answer.")
-			}
-			if messageID, e = addTaskInput(ctx, q, &out, in.Content, in.InputProtocol == 1); e != nil {
-				return e
-			}
-			out.Question.Answer = strings.TrimSpace(in.Content)
-			out.Question.AnsweredByUserID = actorID(ctx)
-			if e = enqueueTaskRound(ctx, q, &out, out.CurrentAgentID, "A team member answered the question. Process their answer and continue the original goal."); e != nil {
-				return e
-			}
-		case "continue":
-			if e = taskManage(ctx, q, out); e != nil {
-				return e
-			}
-			if out.ActiveRunID != "" || out.Status == "publishing" {
-				return problem("task_busy", "Wait for the current execution to stop before continuing.")
-			}
-			if in.RefreshModelSettings {
-				if model == nil || model.RuntimeKey == "" || model.Model == "" || model.MaxTokens < 1 || model.MaxSteps < 1 || model.TimeoutSeconds < 1 {
-					return problem("invalid_task", "Current model settings are unavailable. Refresh before continuing.")
-				}
-				out.Budget = *model
-			}
-			if in.AddTurns < 0 || in.AddTurns > 24 || in.AddModelRequests < 0 || in.AddModelRequests > 96 {
-				return problem("invalid_task", "Add at most 24 turns and 96 model requests per explicit authorization.")
-			}
-			if e = reserveWorkContinuation(ctx, q, out, in.AddModelRequests); e != nil {
-				return e
-			}
-			out.MaxTurns += in.AddTurns
-			out.MaxModelRequests += in.AddModelRequests
-			if len(in.ParticipantAgentIDs) > 0 {
-				room, e := q.GetRoom(ctx, out.RoomID)
-				if e != nil {
-					return e
-				}
-				out.Participants, e = taskParticipants(ctx, q, room, in.ParticipantAgentIDs)
-				if e != nil {
-					return e
-				}
-			}
-			if in.FromRunID != "" {
-				// Check current authority even when an exhausted allowance means
-				// enqueueTaskRound cannot create a Run yet.
-				if e = authorizeTask(ctx, q, out); e != nil {
-					return e
-				}
-				run, err := recoverableTaskRun(ctx, q, out, in.FromRunID)
-				if err != nil {
-					return err
-				}
-				out.CheckpointCommit = run.ResultCommit
-				out.CheckpointRevision++
-				out.PublicationRunID = ""
-			}
-			if in.FromLatest {
-				resource, e := q.GetResource(ctx, out.ResourceID)
-				if e != nil {
-					return e
-				}
-				out.PreviousDraftCommit = out.CheckpointCommit
-				out.BaseSharedCommit = resource.CurrentCommit
-				out.CheckpointCommit = resource.CurrentCommit
-				out.CheckpointRevision++
-				out.PublicationRunID = ""
-			}
-			if strings.TrimSpace(in.Content) != "" {
-				if messageID, e = addTaskInput(ctx, q, &out, in.Content, in.InputProtocol == 1); e != nil {
-					return e
-				}
-			}
-			target := in.AgentID
-			if target == "" {
-				target = out.CurrentAgentID
-			}
-			instruction := "Continue the original goal using the latest task inputs."
-			if target == out.CurrentAgentID && out.Handoff != "" {
-				instruction = out.Handoff
-			}
-			if e = enqueueTaskRound(ctx, q, &out, target, instruction); e != nil {
-				return e
-			}
-		case "cancel":
-			if e = taskManage(ctx, q, out); e != nil {
-				return e
-			}
-			if e = requestTaskCancellation(ctx, q, &out, "Cancellation requested.", "Collaboration cancelled by its requester or an administrator."); e != nil {
-				return e
-			}
-		default:
-			return problem("invalid_task", "Unknown collaboration operation.")
-		}
-		if action != "cancel" {
-			if e = saveTask(ctx, q, &out); e != nil {
-				return e
-			}
-		}
-		if e = recordTaskAdmission(ctx, q, out, orchestration.Kind("task."+action), orchestration.RequestRef{Scope: scope, ID: in.RequestID, Hash: hash}, messageID); e != nil {
+		if e = recordTaskAdmission(ctx, q, out, kind, orchestration.RequestRef{Scope: scope, ID: in.RequestID, Hash: hash}, messageID); e != nil {
 			return e
 		}
 		return saveTaskReceipt(ctx, q, scope, in.RequestID, hash, out)
 	})
-	return taskOutput(ctx, s.queries(), out, err, in.PagedResponse)
+	return out, err
 }
-func addTaskInput(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, content string, batched bool) (string, error) {
-	content = strings.TrimSpace(content)
-	if !validText(content, MaxRunPromptSize, false) {
-		return "", problem("invalid_task", "Provide a task input of at most 8192 bytes.")
+
+// applyTaskCommand persists a validated command and all its effects in the
+// caller's receipt transaction. Refresh participants before verifying a capture.
+func applyTaskCommand(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, plan orchestration.TaskCommandPlan) (string, error) {
+	t.TaskState = plan.State
+	if cancel := plan.Cancellation; cancel != nil {
+		return "", requestTaskCancellation(ctx, q, t, cancel.TaskReason, cancel.RunReason)
 	}
-	if !batched && (t.InputRevision >= 128 || t.InputBytes+int64(len(content)) > 64<<10) {
-		return "", problem("invalid_task", "Refresh Camp to use bounded input batches beyond the legacy 128-input / 64 KiB limits.")
+	if continuation := plan.Continuation; continuation != nil {
+		if err := prepareTaskContinuation(ctx, q, t, *continuation); err != nil {
+			return "", err
+		}
 	}
+	var messageID string
+	if plan.Input != "" {
+		var err error
+		messageID, err = insertTaskInput(ctx, q, t, plan.Input)
+		if err != nil {
+			return "", err
+		}
+	}
+	if round := plan.Round; round != nil {
+		if err := enqueueTaskRound(ctx, q, t, round.AgentID, round.Instruction); err != nil {
+			return "", err
+		}
+	}
+	return messageID, saveTask(ctx, q, t)
+}
+
+func prepareTaskContinuation(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, c orchestration.TaskContinuation) error {
+	if err := reserveWorkContinuation(ctx, q, *t, c.AdditionalRequests); err != nil {
+		return err
+	}
+	if len(c.ParticipantAgentIDs) > 0 {
+		room, err := q.GetRoom(ctx, t.RoomID)
+		if err != nil {
+			return err
+		}
+		t.Participants, err = taskParticipants(ctx, q, room, c.ParticipantAgentIDs)
+		if err != nil {
+			return err
+		}
+	}
+	switch {
+	case c.FromRunID != "":
+		// Verify authority even if exhaustion will pause the next round.
+		if err := authorizeTask(ctx, q, *t); err != nil {
+			return err
+		}
+		run, err := recoverableTaskRun(ctx, q, *t, c.FromRunID)
+		if err != nil {
+			return err
+		}
+		t.TaskState = t.ResumeFrom(c, run.ResultCommit)
+	case c.FromLatest:
+		resource, err := q.GetResource(ctx, t.ResourceID)
+		if err != nil {
+			return err
+		}
+		t.TaskState = t.ResumeFrom(c, resource.CurrentCommit)
+	}
+	return nil
+}
+
+func addTaskInput(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, content string) (string, error) {
+	content, err := orchestration.TaskInputContent(content)
+	if err != nil {
+		return "", err
+	}
+	return insertTaskInput(ctx, q, t, content)
+}
+
+func insertTaskInput(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, content string) (string, error) {
 	u, e := q.GetUser(ctx, actorID(ctx))
 	if e != nil {
 		return "", e
@@ -572,24 +519,11 @@ func publishTaskNotice(ctx context.Context, q *sqlgen.Queries, t CollaborationTa
 func (s *Store) FindTaskCreation(ctx context.Context, room string, in CreateTaskInput) (CollaborationTask, bool, error) {
 	in.Goal = strings.TrimSpace(in.Goal)
 	t, found, _, err := taskReceipt(ctx, s.queries(), "create:"+room, in.RequestID, in)
-	if found && err == nil {
-		t, err = taskOutput(ctx, s.queries(), t, nil, in.PagedResponse)
-	}
 	return t, found, err
 }
 
 func (s *Store) FirstRunnerSuccess(ctx context.Context, id string) (runID, stamp string, err error) {
 	row, err := s.queries().FirstRunnerSuccess(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil
-	}
-	return row.ID, row.UpdatedAt, err
-}
-
-// Older receipts remain useful evidence of a successful execution, but they do
-// not establish which executor was used. Never infer that from today's Runner.
-func (s *Store) FirstRunnerUnrecordedSuccess(ctx context.Context, id string) (runID, stamp string, err error) {
-	row, err := s.queries().FirstRunnerUnrecordedSuccess(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", nil
 	}

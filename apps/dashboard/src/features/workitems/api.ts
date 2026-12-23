@@ -48,17 +48,14 @@ export interface WorkItem {
   policyId?: string;
   goal: string;
   completionCriteria: string;
-  completionMode?: 'automatic' | 'human' | 'criteria';
+  completionMode: 'automatic' | 'human';
   status: string;
   workRecovery?: WorkRecovery;
   revision: number;
   activeTaskId?: string;
-  question?: string;
-  questionKind?: string;
-  currentDecision?: CurrentWorkDecision | null;
+  currentDecision: CurrentWorkDecision | null;
   waitCondition?: string;
-  deadline: string;
-  expiresAt?: string;
+  expiresAt: string;
   dueAt?: string;
   execution?: {
     taskId: string;
@@ -66,7 +63,6 @@ export interface WorkItem {
     revision: number;
     summary: string;
     error: string;
-    question?: { id: string; text: string; options: string[]; answer: string };
     currentAgentName: string;
     activeRunId: string;
     updatedAt: string;
@@ -142,7 +138,6 @@ export interface WorkItemInput {
   policyId?: string;
   policyRevision?: number;
   evidenceIds?: string[];
-  deadline?: string;
   expiresAt?: string;
   dueAt?: string;
   budget?: WorkBudget;
@@ -228,11 +223,10 @@ export type WorkItemSummary = Pick<
   | 'revision'
   | 'activeTaskId'
   | 'waitCondition'
-  | 'question'
   | 'currentDecision'
   | 'budget'
   | 'usage'
-  | 'deadline'
+  | 'expiresAt'
 > & {
   recentTasks?: WorkItem['tasks'];
   recentDecisions?: WorkItem['decisions'];
@@ -240,23 +234,6 @@ export type WorkItemSummary = Pick<
   contextLimited?: boolean;
   actionsLimited?: boolean;
 };
-
-export interface WorkItemOperation {
-  budget?: WorkBudget;
-  deadline?: string;
-  requestId: string;
-  revision: number;
-  kind: string;
-  reason: string;
-  evidenceIds?: string[];
-  waitCondition?: string;
-  resumeAt?: string;
-  question?: string;
-  sourceId?: string;
-  threadKey?: string;
-  participantAgentIds?: string[];
-  firstAgentId?: string;
-}
 
 export type WorkListItem = Pick<
   WorkItem,
@@ -272,8 +249,6 @@ export type WorkListItem = Pick<
   | 'status'
   | 'revision'
   | 'dueAt'
-  | 'question'
-  | 'questionKind'
   | 'activeTaskId'
   | 'execution'
   | 'result'
@@ -302,11 +277,6 @@ export const workItemDetailPath = (itemId: string) =>
 export const workItemsApi = {
   create: (roomId: string, value: WorkItemInput) =>
     request<{ item: WorkItem }>(`/rooms/${id(roomId)}/work-items`, {
-      method: 'POST',
-      json: value,
-    }),
-  decide: (itemId: string, value: WorkItemOperation) =>
-    request<{ item: WorkItem }>(`/work-items/${id(itemId)}/decisions`, {
       method: 'POST',
       json: value,
     }),

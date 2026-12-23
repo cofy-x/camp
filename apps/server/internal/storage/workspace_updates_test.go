@@ -74,11 +74,11 @@ func TestTaskOriginInputsCompletionAndNoticesHaveCanonicalMessageNotifications(t
 		t.Fatal(err)
 	}
 	task := startTask(t, s, actor, room, writer)
-	task, err = s.OperateTask(actor, task.ID, "inputs", TaskOperation{RequestID: "input", Content: "Keep this input."})
+	task, err = s.OperateTask(actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: "input", Content: "Keep this input."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: "question", Kind: "ask_person", Question: "Which title?"})
+	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "question", Kind: "ask_person", Question: "Which title?"})
 	requireMessageNotifications(t, s, room.ID, task.ThreadRootID, boot.WorkspaceEventCursor)
 }
 
@@ -156,7 +156,7 @@ func TestAutomationGitHubAcceptanceNotifiesItsSourceDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assessment := orchestration.Assessment{Outcome: "accept", Goal: "Prepare the requested document.", Reason: "An explicit request from an allowed sender."}
+	assessment := orchestration.Assessment{Outcome: "execute", Goal: "Prepare the requested document.", Reason: "An explicit request from an allowed sender."}
 	if err = s.CompleteAutomationEvaluation(ctx, candidate.ID, assessment); err != nil {
 		t.Fatal(err)
 	}

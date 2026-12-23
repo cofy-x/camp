@@ -25,7 +25,6 @@ SELECT CAST(json_object('id',id,'roomId',room_id,'resourceId',resource_id,'statu
  'taskId',coalesce(json_extract(snapshot,'$.taskId'),''),
  'inputCommit',coalesce(json_extract(snapshot,'$.inputCommit'),''),
  'baselineCommit',coalesce(json_extract(snapshot,'$.baselineCommit'),''),
- 'taskInputProtocol',coalesce(json_extract(snapshot,'$.taskInputProtocol'),0),
  'agentSnapshot',json_object('access',coalesce(json_extract(snapshot,'$.agentSnapshot.access'),''))) AS TEXT)
 FROM runs WHERE id=?;
 -- name: GetTaskAttemptState :one

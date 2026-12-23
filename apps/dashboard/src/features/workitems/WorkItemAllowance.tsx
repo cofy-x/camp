@@ -11,10 +11,9 @@ import type { WorkBudget, WorkItem } from './api';
 type AllowanceDraft = {
   revision: number;
   budget: WorkBudget;
-  deadline?: string;
   expiresAt?: string;
   reason?: string;
-  deadlineEdited?: boolean;
+  expiryEdited?: boolean;
 };
 
 export function WorkItemAllowance({
@@ -43,7 +42,7 @@ export function WorkItemAllowance({
     `work-item-allowance:${item.id}`,
     null,
   );
-  const currentExpiry = item.expiresAt ?? item.deadline;
+  const currentExpiry = item.expiresAt;
   const currentLocalExpiry = localDateTime(currentExpiry);
   const values = draft.value ?? {
     revision: item.revision,
@@ -51,7 +50,7 @@ export function WorkItemAllowance({
     expiresAt: currentLocalExpiry,
     reason: '',
   };
-  const localExpiry = values.expiresAt ?? values.deadline ?? '';
+  const localExpiry = values.expiresAt ?? '';
   const changedLimits = workBudgetLimits.filter(
     ({ key }) => values.budget[key] !== item.budget[key],
   );
@@ -66,7 +65,7 @@ export function WorkItemAllowance({
   }, [modelRequestsOnly, hasOtherEdits]);
   const focused = modelRequestsOnly && !fullDraft && !hasOtherEdits;
   const expiryEdited =
-    values.deadlineEdited && localExpiry !== currentLocalExpiry;
+    values.expiryEdited && localExpiry !== currentLocalExpiry;
   const disabled =
     readOnly ||
     !contextReady ||
@@ -145,7 +144,7 @@ export function WorkItemAllowance({
                 required
                 value={localExpiry}
                 onChange={(event) =>
-                  edit({ expiresAt: event.target.value, deadlineEdited: true })
+                  edit({ expiresAt: event.target.value, expiryEdited: true })
                 }
               />
               {expiryEdited && (

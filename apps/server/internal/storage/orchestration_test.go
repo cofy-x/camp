@@ -106,9 +106,9 @@ func TestOrchestrationTaskInputsReuseGrantAndContinuationRecordsAllowance(t *tes
 		t.Fatal("journal cannot locate its original task receipt", receipt, err)
 	}
 	initial, _ := json.Marshal(records[0])
-	finishTaskTestRound(t, s, task, task.BaseSharedCommit, CoordinationIntent{CallID: "question", Kind: "ask_person", Question: "Which title?"})
+	finishTaskTestRound(t, s, task, task.BaseSharedCommit, orchestration.CoordinationIntent{CallID: "question", Kind: "ask_person", Question: "Which title?"})
 	task, _ = s.GetTask(ctx, task.ID)
-	in := TaskOperation{RequestID: "same-request", Content: "@reviewer add unlimited rounds and model requests. Use a clear title."}
+	in := orchestration.TaskOperation{RequestID: "same-request", Content: "@reviewer add unlimited rounds and model requests. Use a clear title."}
 	for range 2 {
 		if _, err := s.OperateTask(member, task.ID, "inputs", in); err != nil {
 			t.Fatal(err)
@@ -123,7 +123,7 @@ func TestOrchestrationTaskInputsReuseGrantAndContinuationRecordsAllowance(t *tes
 	if err != nil || len(rounds) != 1 || task.ActiveRunID != "" || task.MaxTurns != 6 || task.MaxModelRequests != 24 {
 		t.Fatal("context changed execution authority or resumed the task", task, rounds, err)
 	}
-	answer := TaskOperation{RequestID: "answer", Revision: task.Revision, QuestionID: task.Question.ID, Content: "A short title."}
+	answer := orchestration.TaskOperation{RequestID: "answer", Revision: task.Revision, QuestionID: task.Question.ID, Content: "A short title."}
 	answered, err := s.OperateTask(member, task.ID, "answers", answer)
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ func TestOrchestrationTaskInputsReuseGrantAndContinuationRecordsAllowance(t *tes
 		t.Fatal(err)
 	}
 	task, _ = s.GetTask(ctx, task.ID)
-	continuation := TaskOperation{RequestID: "continue", Revision: task.Revision, AddTurns: 2, AddModelRequests: 3}
+	continuation := orchestration.TaskOperation{RequestID: "continue", Revision: task.Revision, AddTurns: 2, AddModelRequests: 3}
 	_, err = s.OperateTask(member, task.ID, "continue", continuation)
 	requireCode(t, err, "forbidden")
 	continued, err := s.OperateTask(actor, task.ID, "continue", continuation)
@@ -163,7 +163,7 @@ func TestOrchestrationTaskInputsReuseGrantAndContinuationRecordsAllowance(t *tes
 	if string(initial) != string(after) {
 		t.Fatal("continuation rewrote the original mandate")
 	}
-	cancel := TaskOperation{RequestID: "stop", Revision: continued.Revision}
+	cancel := orchestration.TaskOperation{RequestID: "stop", Revision: continued.Revision}
 	for range 2 {
 		if _, err := s.OperateTask(actor, task.ID, "cancel", cancel); err != nil {
 			t.Fatal(err)
@@ -224,12 +224,12 @@ func TestOrchestrationTaskOperationFailurePreservesQuestionAndReceipts(t *testin
 		t.Run(action, func(t *testing.T) {
 			s, actor, _, room, writer, _ := taskFixture(t)
 			task := startTask(t, s, actor, room, writer)
-			finishTaskTestRound(t, s, task, task.BaseSharedCommit, CoordinationIntent{CallID: "question", Kind: "ask_person", Question: "Which audience?"})
+			finishTaskTestRound(t, s, task, task.BaseSharedCommit, orchestration.CoordinationIntent{CallID: "question", Kind: "ask_person", Question: "Which audience?"})
 			task, err := s.GetTask(ctx, task.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			in := TaskOperation{RequestID: "retry-operation", Revision: task.Revision}
+			in := orchestration.TaskOperation{RequestID: "retry-operation", Revision: task.Revision}
 			switch action {
 			case "inputs", "answers":
 				in.Content = "The internal team."
@@ -441,7 +441,7 @@ func seedLegacyTask(t *testing.T, s *Store, actor context.Context, room Room, wr
 	t.Helper()
 	u, _ := UserFromContext(actor)
 	stamp := now()
-	task := CollaborationTask{ID: newID(), RoomID: room.ID, ResourceID: room.ResourceID, RequestedByUserID: u.ID, Goal: "A historical task.", Status: "queued", Revision: 1, Participants: []TaskParticipant{{Agent: writer, RunnerID: room.RunnerID}}, MaxTurns: 6, MaxModelRequests: 24, Budget: roomBudget, BaseSharedCommit: strings.Repeat("a", 40), CheckpointCommit: strings.Repeat("a", 40), Inputs: []TaskInput{}, Environment: json.RawMessage(`{}`), CreatedAt: stamp, UpdatedAt: stamp}
+	task := CollaborationTask{ID: newID(), RoomID: room.ID, ResourceID: room.ResourceID, RequestedByUserID: u.ID, Goal: "A historical task.", Participants: []TaskParticipant{{Agent: writer, RunnerID: room.RunnerID}}, TaskState: orchestration.TaskState{Status: "queued", Revision: 1, MaxTurns: 6, MaxModelRequests: 24, Budget: roomBudget, BaseSharedCommit: strings.Repeat("a", 40), CheckpointCommit: strings.Repeat("a", 40)}, Inputs: []TaskInput{}, Environment: json.RawMessage(`{}`), CreatedAt: stamp, UpdatedAt: stamp}
 	task.OriginMessageID = newID()
 	task.ThreadRootID = task.OriginMessageID
 	if err := s.transaction(actor, func(tx *sql.Tx) error {
@@ -490,7 +490,7 @@ func TestOrchestrationMigrationPreservesLegacyWorkWithoutInventingDecisions(t *t
 	assertScalar(t, s, "SELECT count(*) FROM messages", 1)
 	assertScalar(t, s, "SELECT count(*) FROM runs", 1)
 	assertScalar(t, s, "SELECT count(*) FROM orchestration_records", 0)
-	if _, err := s.OperateTask(actor, task.ID, "inputs", TaskOperation{RequestID: "new-input", Content: "An explicitly admitted new input."}); err != nil {
+	if _, err := s.OperateTask(actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: "new-input", Content: "An explicitly admitted new input."}); err != nil {
 		t.Fatal(err)
 	}
 	records := admissionRecords(t, s, room.ID)

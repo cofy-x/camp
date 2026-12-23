@@ -120,18 +120,6 @@ func (s *Store) ClaimRemoteRun(ctx context.Context, runID, runnerID string, leas
 		if r.RunnerID != runnerID {
 			return problem("runner_mismatch", "This task belongs to another runner.")
 		}
-		if r.TaskID != "" {
-			t, err := getTask(ctx, q, r.TaskID)
-			if err != nil {
-				return err
-			}
-			if err = taskInputRunnerCompatible(runner.Capabilities, t.InputProtocol); err != nil {
-				return err
-			}
-			if err = workCompletionRunnerCompatible(runner.Capabilities, t.WorkItemCompletionAuthorized); err != nil {
-				return err
-			}
-		}
 		active, e := q.CountRunnerOperations(ctx, runnerID)
 		if e != nil {
 			return e
@@ -202,19 +190,18 @@ func createRunnerCommand(ctx context.Context, q *sqlgen.Queries, id, runnerID, o
 	if json.Unmarshal(payload, &identity) != nil || identity.ID != id || identity.OperationID != operationID || identity.Kind != kind {
 		return problem("invalid_command", "The command envelope does not match its durable identity.")
 	}
-	if kind == "run.start" && identity.Spec.RunnerFingerprint != "" {
+	if kind == "run.start" {
 		runner, err := q.GetRunner(ctx, runnerID)
 		if err != nil {
 			return err
 		}
 		var capabilities struct {
-			Fingerprint         string `json:"fingerprint"`
-			RuntimeFenceVersion int    `json:"runtimeFenceVersion"`
+			Fingerprint string `json:"fingerprint"`
 		}
 		if err := json.Unmarshal([]byte(runner.Capabilities), &capabilities); err != nil {
 			return err
 		}
-		if capabilities.Fingerprint != identity.Spec.RunnerFingerprint || capabilities.RuntimeFenceVersion != 1 {
+		if capabilities.Fingerprint != identity.Spec.RunnerFingerprint || identity.Spec.RunnerFingerprint == "" {
 			return problem("stale_attempt", "The Runner runtime binding changed during preparation.")
 		}
 	}
@@ -625,8 +612,7 @@ func cancelRemoteRun(ctx context.Context, q *sqlgen.Queries, r Run, reason strin
 	}
 	err = func() error {
 		var e error
-		// A historical queued Run can already carry the revocation that must
-		// survive its first terminal write.
+		// Keep the first recorded reason when cancellation is retried.
 		if r.CancellationReason == "" {
 			r.CancellationReason = reason
 		} else if r.Status == "cancelling" {

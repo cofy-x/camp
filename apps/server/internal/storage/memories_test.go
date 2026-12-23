@@ -291,7 +291,7 @@ func TestMemoryRunFreezesOnceAndRejectsCallerReplacement(t *testing.T) {
 	read.Status = "succeeded"
 	read.Memories = []orchestration.Memory{{ID: "forged"}}
 	read.MemoriesFrozen = false
-	read.Intent = &CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Done"}
+	read.Intent = &orchestration.CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Done"}
 	finished, err := s.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, "finish-memory", strings.Repeat("a", 64), read, "Done", true, true)
 	if err != nil || !finished.MemoriesFrozen || len(finished.Memories) != 1 || finished.Memories[0].ID != m.ID {
 		t.Fatal("completion replaced frozen evidence", finished.Memories, err)

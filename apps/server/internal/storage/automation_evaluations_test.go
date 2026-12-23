@@ -87,10 +87,10 @@ func TestAutomationObservationVersionAndFiniteAutomaticTask(t *testing.T) {
 	p := testRoomAutomationPolicy(t, s, actor, room, writer, "observe")
 	sendAutomationDiscussion(t, s, actor, room, "Prepare the document.")
 	c := claimAutomation(t, s)
-	if e := s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "accept", Goal: "Prepare document", Reason: "Explicitly requested"}); e != nil {
+	if e := s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare document", Reason: "Explicitly requested"}); e != nil {
 		t.Fatal(e)
 	}
-	tasks, _ := s.ListRoomTaskStates(ctx, room.ID)
+	tasks, _ := s.ListRoomTasks(ctx, room.ID)
 	if len(tasks) != 0 {
 		t.Fatal("Observation executed work", tasks)
 	}
@@ -111,13 +111,13 @@ func TestAutomationObservationVersionAndFiniteAutomaticTask(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 6 {
 		wg.Go(func() {
-			if e := s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "accept", Goal: "Prepare new document", Reason: "Within the delegated scope"}); e != nil {
+			if e := s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare new document", Reason: "Within the delegated scope"}); e != nil {
 				t.Error(e)
 			}
 		})
 	}
 	wg.Wait()
-	tasks, e = s.ListRoomTaskStates(ctx, room.ID)
+	tasks, e = s.ListRoomTasks(ctx, room.ID)
 	if e != nil || len(tasks) != 1 {
 		t.Fatal(tasks, e)
 	}
@@ -145,7 +145,7 @@ func TestAutomationStaleAssessmentAndRecoveryDoNotReplayProvider(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "accept", Goal: "Old proposal", Reason: "Old policy"}); e != nil {
+	if e = s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "execute", Goal: "Old proposal", Reason: "Old policy"}); e != nil {
 		t.Fatal(e)
 	}
 	evt, _ := s.queries().GetAutomationEvent(ctx, c.Events[0].ID)
@@ -170,7 +170,7 @@ func TestAutomationStaleAssessmentAndRecoveryDoNotReplayProvider(t *testing.T) {
 	if c, e = s.ClaimAutomationEvaluation(ctx, "model-revision", roomBudget); e != nil || c != nil {
 		t.Fatal("Unknown provider execution replayed", c, e)
 	}
-	tasks, _ := s.ListRoomTaskStates(ctx, room.ID)
+	tasks, _ := s.ListRoomTasks(ctx, room.ID)
 	if len(tasks) != 0 {
 		t.Fatal(tasks)
 	}
@@ -211,14 +211,14 @@ func TestAutomationCancellationRetiresPendingThreadFrontier(t *testing.T) {
 	testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	sendAutomationDiscussion(t, s, actor, room, "Prepare a document.")
 	c := claimAutomation(t, s)
-	if err := s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "accept", Goal: "Prepare document", Reason: "Requested"}); err != nil {
+	if err := s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare document", Reason: "Requested"}); err != nil {
 		t.Fatal(err)
 	}
-	tasks, _ := s.ListRoomTaskStates(ctx, room.ID)
+	tasks, _ := s.ListRoomTasks(ctx, room.ID)
 	task := tasks[0]
 	sendAutomationDiscussion(t, s, actor, room, "An old follow-up queued before cancellation.")
-	task, _ = s.GetTaskState(ctx, task.ID)
-	if _, err := s.OperateTask(actor, task.ID, "cancel", TaskOperation{RequestID: newID(), Revision: task.Revision, InputProtocol: 1, PagedResponse: true}); err != nil {
+	task, _ = s.GetTask(ctx, task.ID)
+	if _, err := s.OperateTask(actor, task.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if candidate, err := s.ClaimAutomationEvaluation(ctx, "model-revision", roomBudget); err != nil || candidate != nil {

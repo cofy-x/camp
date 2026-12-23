@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"io"
 	"os"
 	"os/exec"
@@ -165,7 +166,7 @@ func TestRemoteInputPreparationMeasurements(t *testing.T) {
 					t.Fatal(err)
 				}
 				for range workload.inputs {
-					if _, err = h.store.OperateTask(h.actor, task.ID, "inputs", storage.TaskOperation{RequestID: newID(), Content: strings.Repeat("x", 512)}); err != nil {
+					if _, err = h.store.OperateTask(h.actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: newID(), Content: strings.Repeat("x", 512)}); err != nil {
 						t.Fatal(err)
 					}
 				}

@@ -254,7 +254,7 @@ func TestGitHubIngressAuthenticationBodyBoundsAndNoExecution(t *testing.T) {
 	if err != nil || len(page.Items) != 1 {
 		t.Fatal(page, err)
 	}
-	tasks, _ := f.store.ListRoomTaskStates(context.Background(), f.room.ID)
+	tasks, _ := f.store.ListRoomTasks(context.Background(), f.room.ID)
 	journal, _ := f.store.OrchestrationPage(context.Background(), f.room.ID, 0, nil, 20)
 	if len(tasks) != 0 || len(journal.Items) != 0 {
 		t.Fatal("external text granted work")
@@ -296,7 +296,7 @@ func TestGitHubConfirmationThroughTaskAPIAndReceiptRecovery(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &intake); err != nil {
 		t.Fatal(err)
 	}
-	in := storage.CreateTaskInput{InputProtocol: 1, RequestID: "confirm-source-event", SourceEventID: intake.EventID, Goal: "Write the chosen document.", ParticipantAgentIDs: []string{f.room.DefaultAgentID}, FirstAgentID: f.room.DefaultAgentID}
+	in := storage.CreateTaskInput{RequestID: "confirm-source-event", SourceEventID: intake.EventID, Goal: "Write the chosen document.", ParticipantAgentIDs: []string{f.room.DefaultAgentID}, FirstAgentID: f.room.DefaultAgentID}
 	route := "/api/rooms/" + f.room.ID + "/tasks?view=summary"
 	created := teamRequest(t, f, f.memberCookie, "POST", route, in)
 	requireHTTP(t, created, 200)

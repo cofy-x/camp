@@ -80,7 +80,7 @@ func TestStatusDistinguishesRegistrationConnectionAndReadiness(t *testing.T) {
 
 func TestReadinessBindsIdentityConfigurationAndExecution(t *testing.T) {
 	dir := t.TempDir()
-	config := Config{DataDir: dir, RunnerID: "runner", StorageID: "storage", RegistrationID: "registration", Executor: "native", Slots: 1, BundleDir: "/private/runtime-a", Sources: map[string]string{"notes": "/private/notes"}, ToolRoots: []string{"/private/tool-a"}}
+	config := Config{DataDir: dir, RunnerID: "runner", StorageID: "storage", RegistrationID: "registration", Executor: "native", Slots: 1, SourceRoot: "/private/runtime-a", Sources: map[string]string{"notes": "/private/notes"}, ToolRoots: []string{"/private/tool-a"}}
 	if err := saveConfig(config); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestReadinessBindsIdentityConfigurationAndExecution(t *testing.T) {
 	}
 	check("recorded")
 	binding := bindObservation(config, "camp-prefix:verified-execution-fingerprint")
-	connection := connectionRecord{StatusReport: StatusReport{RunnerID: config.RunnerID, Connection: "connected", ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), Observed: &ExecutionObservation{State: "current", Capabilities: p.Capabilities{Fingerprint: binding.Fingerprint}}}, Binding: &binding}
+	connection := connectionRecord{StatusReport: StatusReport{Schema: 1, RunnerID: config.RunnerID, Connection: "connected", ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), Observed: &ExecutionObservation{State: "current", Capabilities: p.Capabilities{Fingerprint: binding.Fingerprint}}}, Binding: &binding}
 	raw, _ := json.Marshal(connection)
 	if err := os.WriteFile(filepath.Join(dir, "status.json"), raw, 0600); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestReadinessBindsIdentityConfigurationAndExecution(t *testing.T) {
 	}
 	for _, mutate := range []func(*Config){
 		func(c *Config) { c.RunnerID = "another-runner" }, func(c *Config) { c.StorageID = "another-storage" }, func(c *Config) { c.RegistrationID = "another-registration" },
-		func(c *Config) { c.ToolRoots = []string{"/private/tool-b"} }, func(c *Config) { c.BundleDir = "/private/runtime-b" }, func(c *Config) { c.Sources = map[string]string{"notes": "/private/other"} }, func(c *Config) { c.Slots = 2 },
+		func(c *Config) { c.ToolRoots = []string{"/private/tool-b"} }, func(c *Config) { c.SourceRoot = "/private/runtime-b" }, func(c *Config) { c.NodePath = "/private/node" }, func(c *Config) { c.Sources = map[string]string{"notes": "/private/other"} }, func(c *Config) { c.Slots = 2 },
 	} {
 		changed := config
 		mutate(&changed)
@@ -126,11 +126,13 @@ func TestReadinessBindsIdentityConfigurationAndExecution(t *testing.T) {
 	if err := saveConfig(config); err != nil {
 		t.Fatal(err)
 	}
-	legacy, _ := json.Marshal(report)
-	if err := os.WriteFile(filepath.Join(dir, "readiness.json"), legacy, 0600); err != nil {
+	unbound, _ := json.Marshal(report)
+	if err := os.WriteFile(filepath.Join(dir, "readiness.json"), unbound, 0600); err != nil {
 		t.Fatal(err)
 	}
-	check("historical")
+	if status, err := ReadStatus(dir); err != nil || status.Readiness != nil {
+		t.Fatal("Unbound observation appeared in Runner status", status, err)
+	}
 	if err := WriteBoundReadiness(config, report, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -162,20 +164,6 @@ func TestObservationDoesNotTurnHistoricalExecutionIntoLiveOwnership(t *testing.T
 	got, err = ReadStatus(dir)
 	if err != nil || got.Connection == "connected" || got.Observed.State != "historical" {
 		t.Fatal("Foreign observation implied current ownership", got, err)
-	}
-}
-
-func TestInstallationProvenanceDoesNotChangeResumeFingerprint(t *testing.T) {
-	d := Daemon{config: Config{Executor: "fixture", Slots: 1}}
-	before := d.capabilities().Fingerprint
-	d.config.Installation = &p.Installation{Version: "v0.1.0-alpha.10", SourceCommit: strings.Repeat("a", 40), RuntimeSHA256: strings.Repeat("b", 64)}
-	caps := d.capabilities()
-	if caps.Installation == nil || caps.Fingerprint != before {
-		t.Fatal("Diagnostic provenance changed execution eligibility", caps)
-	}
-	d.config.Installation.Version = "invalid/private-path"
-	if caps = d.capabilities(); caps.Installation != nil || caps.Fingerprint != before {
-		t.Fatal("Invalid provenance crossed the report boundary", caps)
 	}
 }
 

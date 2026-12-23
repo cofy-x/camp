@@ -31,7 +31,7 @@ func automationDeliveryFixture(t *testing.T) (*Store, CollaborationTask, orchest
 	other := strings.Replace(string(testGitHubPayload("Other issue", "Other context")), `"number":3`, `"number":4`, 1)
 	receiveTestGitHub(t, s, source, []byte(other))
 	subscribeTaskTest(t, s, member, task, source.ID, "123:4")
-	task, _ = s.GetTaskState(ctx, task.ID)
+	task, _ = s.GetTask(ctx, task.ID)
 	return s, task, p
 }
 
@@ -113,9 +113,8 @@ func TestAutomationOutboxClaimFenceAndCurrentPolicyOwner(t *testing.T) {
 func queuedQuestionDeliveries(t *testing.T) (*Store, context.Context, CollaborationTask) {
 	t.Helper()
 	s, task, _ := automationDeliveryFixture(t)
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
-	finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which direction should we use?"})
-	task, err := s.GetTaskState(ctx, task.ID)
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which direction should we use?"})
+	task, err := s.GetTask(ctx, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +124,7 @@ func queuedQuestionDeliveries(t *testing.T) (*Store, context.Context, Collaborat
 func TestAutomationOutboxWithdrawsQuestionAnsweredInCampWithoutBlockingSuccessor(t *testing.T) {
 	s, actor, task := queuedQuestionDeliveries(t)
 	firstQuestion := task.Question.ID
-	answered, err := s.OperateTask(actor, task.ID, "answers", TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Revision: task.Revision, QuestionID: firstQuestion, Content: "Use the first direction."})
+	answered, err := s.OperateTask(actor, task.ID, "answers", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision, QuestionID: firstQuestion, Content: "Use the first direction."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +132,7 @@ func TestAutomationOutboxWithdrawsQuestionAnsweredInCampWithoutBlockingSuccessor
 		t.Fatal("stale question would be posted after its Camp answer", delivery, err)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM automation_deliveries WHERE status='withdrawn'", 2)
-	finishTaskTestRound(t, s, answered, "", CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which title should we use?"})
+	finishTaskTestRound(t, s, answered, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which title should we use?"})
 	next, err := s.ClaimAutomationDelivery(ctx)
 	if err != nil || next == nil || next.QuestionID == firstQuestion || next.Reconcile {
 		t.Fatal("withdrawn question permanently blocked a newer question", next, err)
@@ -155,7 +154,7 @@ func TestIdleAutomationOutboxDoesNotWakeWorkspaceReaders(t *testing.T) {
 
 func TestAutomationOutboxWithdrawsNewPostsAfterTaskCancellation(t *testing.T) {
 	s, actor, task := queuedQuestionDeliveries(t)
-	if _, err := s.OperateTask(actor, task.ID, "cancel", TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Revision: task.Revision}); err != nil {
+	if _, err := s.OperateTask(actor, task.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if delivery, err := s.ClaimAutomationDelivery(ctx); err != nil || delivery != nil {
@@ -173,7 +172,7 @@ func TestAutomationOutboxCancellationStillPermitsReadOnlyUnknownReconciliation(t
 	if err = s.CompleteAutomationDelivery(ctx, first.ID, orchestration.DeliveryResult{ClaimRevision: first.Revision, Status: "unknown", Reason: "The original POST reply was lost."}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.OperateTask(actor, task.ID, "cancel", TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Revision: task.Revision}); err != nil {
+	if _, err = s.OperateTask(actor, task.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	row, err := s.queries().GetAutomationDelivery(ctx, first.ID)
@@ -302,14 +301,14 @@ func TestAutomationOutboxWithdrawsBlockedQuestionBeforeSelectingSuccessor(t *tes
 		t.Fatal(delivery, err)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM automation_deliveries WHERE status='blocked'", 2)
-	answered, err := s.OperateTask(actor, task.ID, "answers", TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "Use the first direction."})
+	answered, err := s.OperateTask(actor, task.ID, "answers", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "Use the first direction."})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.db.Exec("UPDATE github_sources SET enabled=1"); err != nil {
 		t.Fatal(err)
 	}
-	finishTaskTestRound(t, s, answered, "", CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "What title should we use?"})
+	finishTaskTestRound(t, s, answered, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "What title should we use?"})
 	next, err := s.ClaimAutomationDelivery(ctx)
 	if err != nil || next == nil || next.QuestionID == task.Question.ID {
 		t.Fatal("a blocked obsolete question permanently prevented its successor", next, err)
@@ -326,11 +325,11 @@ func TestAutomationOutboxWithdrawsUnknownQuestionButPreservesReadOnlyRecovery(t 
 	if err = s.CompleteAutomationDelivery(ctx, first.ID, orchestration.DeliveryResult{ClaimRevision: first.Revision, Status: "unknown"}); err != nil {
 		t.Fatal(err)
 	}
-	answered, err := s.OperateTask(actor, task.ID, "answers", TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "Use this direction."})
+	answered, err := s.OperateTask(actor, task.ID, "answers", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "Use this direction."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	finishTaskTestRound(t, s, answered, "", CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "What title should we use?"})
+	finishTaskTestRound(t, s, answered, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "What title should we use?"})
 	next, err := s.ClaimAutomationDelivery(ctx)
 	if err != nil || next == nil || next.QuestionID == task.Question.ID {
 		t.Fatal("unknown obsolete question prevented its successor", next, err)

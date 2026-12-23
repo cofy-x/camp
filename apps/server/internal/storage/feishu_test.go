@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 )
 
 const feishuCredential = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -115,7 +116,7 @@ func TestFeishuSourceScopedDeduplicationOriginalsAndCredentialFence(t *testing.T
 	if err != nil || len(page.Items) != 1 || page.Items[0].Feishu == nil || page.Items[0].Feishu.EventID != eventID || page.Items[0].ExternalEventID != "" || page.Items[0].Preview != "Authored text" || page.Items[0].Status != "context" {
 		t.Fatal(page, err)
 	}
-	tasks, _ := s.ListRoomTaskStates(ctx, room.ID)
+	tasks, _ := s.ListRoomTasks(ctx, room.ID)
 	if len(tasks) != 0 {
 		t.Fatal("source text granted execution")
 	}
@@ -169,10 +170,10 @@ func TestFeishuPolicyUsesExternalIdentityAndExistingFiniteTaskAdmission(t *testi
 	if len(candidate.Events) != 1 || candidate.Events[0].ActorID != "tenant:ou_author" || candidate.Events[0].Feishu == nil {
 		t.Fatal(candidate)
 	}
-	if err := s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "accept", Goal: "Prepare the requested document", Reason: "Within the delegated scope"}); err != nil {
+	if err := s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare the requested document", Reason: "Within the delegated scope"}); err != nil {
 		t.Fatal(err)
 	}
-	tasks, err := s.ListRoomTaskStates(ctx, room.ID)
+	tasks, err := s.ListRoomTasks(ctx, room.ID)
 	if err != nil || len(tasks) != 1 {
 		t.Fatal(tasks, err)
 	}
@@ -185,7 +186,7 @@ func TestFeishuPolicyUsesExternalIdentityAndExistingFiniteTaskAdmission(t *testi
 	if _, _, err := s.ReceiveFeishuDelivery(ctx, source.ID, feishuCredential, []byte(`{"encrypt":"second"}`), second); err != nil {
 		t.Fatal(err)
 	}
-	updated, err := s.GetTaskState(ctx, task.ID)
+	updated, err := s.GetTask(ctx, task.ID)
 	if err != nil || updated.InputRevision != 2 {
 		t.Fatal("subscription did not append external evidence", updated, err)
 	}
@@ -258,7 +259,7 @@ func TestFeishuCancellationAndOriginalCreationHaveOneDurableWinner(t *testing.T)
 		<-start
 		_, err := s.CreateFeishuSource(actor, room.ID, in, feishuCredential)
 		if err != nil {
-			var p *Error
+			var p *rejection.Error
 			if !errors.As(err, &p) || p.Code != "request_cancelled" {
 				t.Error(err)
 			}

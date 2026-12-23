@@ -11,13 +11,13 @@ import (
 
 func TestAutomationEvaluationContextRetainsFrozenMemoryAndWorkState(t *testing.T) {
 	s, actor, member, room, writer, _ := taskFixture(t)
-	policy := testRoomAutomationPolicy(t, s, actor, room, writer, "observe")
+	testRoomAutomationPolicy(t, s, actor, room, writer, "observe")
 	memory, err := s.SaveMemory(actor, room.ID, "", memoryNote("snapshot-memory", "The original launch note."))
 	if err != nil {
 		t.Fatal(err)
 	}
 	message := sendAutomationDiscussion(t, s, actor, room, "Original source bytes remain at the source endpoint.").Message
-	w, err := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Follow the launch", CompletionCriteria: "The launch is confirmed", PolicyID: policy.ID, EvidenceIDs: []string{"room:" + message.ID}})
+	w, err := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Follow the launch", CompletionCriteria: "The launch is confirmed", EvidenceIDs: []string{"room:" + message.ID}}, orchestration.ExecutionBudget{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestAutomationEvaluationContextRetainsFrozenMemoryAndWorkState(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "wait", Reason: "A later decision", WaitCondition: "Wait for another response"})
+	decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "wait", Comment: "A later decision", WaitCondition: "Wait for another response"})
 	view, err := s.GetAutomationEvaluation(member, candidate.ID)
 	if err != nil || len(view.WorkItems) != 1 || len(view.Memories) != 1 || view.WorkItemsOmitted || view.MemoriesOmitted || view.TotalWorkItems != 1 || view.TotalMemories != 1 {
 		t.Fatal(view, err)

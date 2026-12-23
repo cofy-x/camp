@@ -1,0 +1,254 @@
+import type { MenuItem } from '@cofy-x/camp-platinum';
+import type { AutomationPolicy } from '../automation/api';
+import type { WorkItem } from './api';
+import {
+  workItemExecutionError,
+  workItemQuestion,
+  workItemRecovery,
+} from './presentation';
+
+type WorkCommands = {
+  item: WorkItem | null;
+  user: { id: string; role: string };
+  policies: AutomationPolicy[];
+  contextReady: boolean;
+  view: string;
+  manage: (section: string) => void;
+  openRecords: () => void;
+  openActivity: () => void;
+  openRecoveryView: (action: () => void) => void;
+  onOpenTask: (taskId: string) => void;
+  onReviewRule: (sourceId?: string) => void;
+  onOpenRoom?: () => void;
+  refresh: () => void;
+};
+
+type RecoveryControl = {
+  label: string;
+  open: () => void;
+  target?: 'activity' | 'start';
+};
+
+export function workItemCommands({
+  item,
+  user,
+  policies,
+  contextReady,
+  view,
+  manage,
+  openRecords,
+  openActivity,
+  openRecoveryView,
+  onOpenTask,
+  onReviewRule,
+  onOpenRoom,
+  refresh,
+}: WorkCommands) {
+  const owner = item?.ownerUserId === user.id;
+  const editable = Boolean(item && (owner || user.role === 'admin'));
+  const closing = Boolean(
+    item && ['completed', 'cancelled', 'stopping'].includes(item.status),
+  );
+  const selectedView =
+    (!editable || closing) && view === 'manage' ? 'overview' : view;
+  const question = item && workItemQuestion(item);
+  const recovery = item && workItemRecovery(item);
+  const executionError = item && workItemExecutionError(item);
+  const execution = item?.execution;
+  const pausedTaskId =
+    !closing &&
+    execution &&
+    execution.taskId === item?.activeTaskId &&
+    !execution.activeRunId &&
+    ['needs_attention', 'interrupted'].includes(execution.status)
+      ? execution.taskId
+      : '';
+  const workAllowanceUsed = Boolean(
+    pausedTaskId &&
+    item &&
+    item.usage.modelRequests >= item.budget.maxModelRequests,
+  );
+
+  function recoveryAction(): RecoveryControl | undefined {
+    const activity: RecoveryControl = {
+      target: 'activity',
+      label: 'View activity',
+      open: () => openRecoveryView(openActivity),
+    };
+    if (!recovery) {
+      if (!editable || !pausedTaskId) return;
+      return {
+        label: workAllowanceUsed
+          ? 'Increase allowance…'
+          : 'Review and continue…',
+        open: () =>
+          workAllowanceUsed
+            ? openRecoveryView(() => manage('model-allowance'))
+            : onOpenTask(pausedTaskId),
+      };
+    }
+    switch (recovery.kind) {
+      case 'review_rule':
+      case 'daily_limit':
+        return {
+          label: 'Review rule…',
+          open: () => onReviewRule(recovery.sourceId),
+        };
+      case 'increase_allowance':
+      case 'renew_authorization':
+        if (editable)
+          return {
+            label:
+              recovery.kind === 'renew_authorization'
+                ? 'Review authorization…'
+                : 'Increase allowance…',
+            open: () =>
+              openRecoveryView(() =>
+                manage(workAllowanceUsed ? 'model-allowance' : 'allowance'),
+              ),
+          };
+        return;
+      case 'review_execution':
+        if (recovery.taskId && recovery.taskId === execution?.taskId) {
+          const taskId = recovery.taskId;
+          return {
+            label:
+              editable && taskId === pausedTaskId
+                ? 'Review and continue…'
+                : 'Review execution',
+            open: () => onOpenTask(taskId),
+          };
+        }
+        return activity;
+      case 'review_activity':
+        return activity;
+      case 'reminder':
+        if (editable && !item?.result)
+          return {
+            target: 'start',
+            label: 'Start work…',
+            open: () => openRecoveryView(() => manage('start')),
+          };
+        return activity;
+    }
+  }
+
+  const recoveryMessage =
+    recovery?.message ??
+    (item &&
+    workAllowanceUsed &&
+    executionError?.startsWith('The observed model step limit (')
+      ? `This attempt reached its step limit and used all ${item.budget.maxModelRequests} model requests for this Work.`
+      : executionError);
+  const recoveryControl = question ? undefined : recoveryAction();
+
+  function menuItems() {
+    const items: MenuItem[] = [];
+    if (editable && !closing) {
+      items.push(
+        { label: 'Allowance and access…', action: () => manage('allowance') },
+        {
+          label: 'Completion…',
+          disabled: Boolean(item?.activeTaskId),
+          action: () => manage('completion'),
+        },
+        {
+          label: item?.policyId ? 'Schedule follow-up…' : 'Set reminder…',
+          disabled: Boolean(item?.activeTaskId),
+          action: () => manage('reminder'),
+        },
+        { label: 'Add context…', action: () => manage('context') },
+        { label: 'Following…', action: () => manage('following') },
+        ...(policies.some(
+          (policy) =>
+            policy.enabled &&
+            policy.mode === 'auto' &&
+            policy.ownerUserId === user.id,
+        ) || item?.policyId
+          ? [
+              {
+                label: 'Automatic follow-up…',
+                disabled: !contextReady,
+                action: () => manage('automatic'),
+              },
+            ]
+          : []),
+        {
+          label: item?.activeTaskId ? 'Stop work…' : 'Stop following up…',
+          action: () => manage('stop'),
+        },
+      );
+    }
+    if (editable && !closing && item && !item.activeTaskId) {
+      if (recovery && !item.result && recoveryControl?.target !== 'start')
+        items.push({ label: 'Start work…', action: () => manage('start') });
+      if (item.result && question?.kind !== 'completion')
+        items.push({
+          label: 'Request changes…',
+          action: () => manage('changes'),
+        });
+      if (
+        !item.completionWait &&
+        question?.kind !== 'completion' &&
+        (!item.result || item.completionMode !== 'human')
+      )
+        items.push({ label: 'Mark done…', action: () => manage('complete') });
+    }
+    if (editable && !closing && question && !item?.activeTaskId) {
+      items.push({
+        label: 'Answer and start work…',
+        action: () => manage('continue'),
+      });
+      if (question.kind === 'completion')
+        items.push({ label: 'Reply…', action: () => manage('reply') });
+    }
+    const delivery = item?.githubDelivery;
+    if (
+      delivery?.pullRequestUrl &&
+      (delivery.releaseUrl || delivery.deploymentUrl) &&
+      delivery.pullRequestUrl.startsWith('https://')
+    )
+      items.push({
+        label: 'Open pull request',
+        action: () => {
+          window.open(delivery.pullRequestUrl, '_blank', 'noopener,noreferrer');
+        },
+      });
+    if (
+      delivery?.releaseUrl &&
+      delivery.deploymentUrl &&
+      delivery.releaseUrl.startsWith('https://')
+    )
+      items.push({
+        label: 'Open release',
+        action: () => {
+          window.open(delivery.releaseUrl, '_blank', 'noopener,noreferrer');
+        },
+      });
+    if (selectedView !== 'records')
+      items.push({
+        label: 'Records',
+        action: openRecords,
+      });
+    if (onOpenRoom) items.push({ label: 'Open Room', action: onOpenRoom });
+    items.push({
+      label: 'Refresh',
+      action: refresh,
+    });
+
+    return items;
+  }
+
+  return {
+    owner,
+    editable,
+    closing,
+    selectedView,
+    question,
+    recovery,
+    pausedTaskId,
+    recoveryMessage,
+    recoveryControl,
+    menuItems,
+  };
+}

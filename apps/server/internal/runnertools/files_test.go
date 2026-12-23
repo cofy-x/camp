@@ -228,3 +228,43 @@ func TestMissingMetadataListsAndMalformedRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestReadOnlyDiscoveryMakesOneScopedRequest(t *testing.T) {
+	tools, _ := fixtureTools()
+	tools.readOnly = true
+	tools.referencesPath = "/private/reference-tree"
+	calls := 0
+	tools.call = func(_ context.Context, req sandboxexec.Request, _ func(sandboxexec.Frame) error) (sandboxexec.Frame, error) {
+		calls++
+		if req.Path != "/references" {
+			t.Fatalf("Wrong discovery root: %s", req.Path)
+		}
+		switch req.Operation {
+		case "discover":
+			if !req.Recursive {
+				t.Fatal("Missing recursive option")
+			}
+			return sandboxexec.Frame{Entries: []sandboxexec.FileInfo{{Path: "/references/notes", Kind: "directory"}, {Path: "/references/notes/book", Kind: "file"}}}, nil
+		case "search":
+			if req.Pattern != "[literal]" || !req.CaseSensitive {
+				t.Fatalf("Wrong search parameters: %+v", req)
+			}
+			return sandboxexec.Frame{Matches: []sandboxexec.Match{{Path: "/references/notes/book", Line: 2, Text: "[literal]"}}, Skipped: 1}, nil
+		default:
+			t.Fatalf("Unexpected helper call: %s", req.Operation)
+		}
+		return sandboxexec.Frame{}, nil
+	}
+	listed, err := invokeFile(t, tools, fileRequest{Operation: "listFiles", Path: tools.referencesPath, Recursive: true})
+	if err != nil || listed.(discoveryResult).Text != "/private/reference-tree/notes/\n/private/reference-tree/notes/book" || calls != 1 {
+		t.Fatalf("Invalid listing %v (%v), calls=%d", listed, err, calls)
+	}
+	searched, err := invokeFile(t, tools, fileRequest{Operation: "searchFiles", Path: "/references", Query: "[literal]", CaseSensitive: true})
+	if err != nil || searched.(discoveryResult).Text != "/private/reference-tree/notes/book:2: [literal]\n1 binary or large files skipped." || calls != 2 {
+		t.Fatalf("Invalid search %v (%v), calls=%d", searched, err, calls)
+	}
+	_, err = invokeFile(t, tools, fileRequest{Operation: "listFiles", Path: "/private/reference-tree-other"})
+	if !fileErrorCode(err, "FS_SANDBOX_DENIED") || calls != 2 {
+		t.Fatal("Unapproved path reached helper")
+	}
+}

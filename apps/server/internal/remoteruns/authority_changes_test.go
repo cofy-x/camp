@@ -1,17 +1,13 @@
 package remoteruns
 
 import (
-	"database/sql"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/collaboration"
-	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
-	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 )
 
 func TestAgentOwnerCanDisableAgentWhileTeammateWorkIsRunning(t *testing.T) {
@@ -34,7 +30,7 @@ func TestAgentOwnerCanDisableAgentWhileTeammateWorkIsRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ConnectRunner(ctx, runner.ID, storage.RunnerConnection{StorageID: runner.StorageID, Runtime: "native", Slots: 1, Capabilities: json.RawMessage(`{"executor":"native","ready":true,"reasoningEffortVersion":1}`)}); err != nil {
+	if _, err := store.ConnectRunner(ctx, runner.ID, storage.RunnerConnection{StorageID: runner.StorageID, Runtime: "native", Slots: 1, Capabilities: json.RawMessage(`{"executor":"native","ready":true,"fingerprint":"v1"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	rooms, err := collaboration.New(ctx, store, m, m.config.DataDir)
@@ -91,54 +87,5 @@ func TestAgentOwnerCanDisableAgentWhileTeammateWorkIsRunning(t *testing.T) {
 	cancelled, err := store.GetRun(ctx, queued.ID)
 	if err != nil || cancelled.Status != "cancelled" || cancelled.AttemptID != "" {
 		t.Fatal("queued work was not cancelled before execution", cancelled.Status, cancelled.AttemptID, err)
-	}
-}
-
-func TestSchedulerSettlesRevokedLegacyQueueWithoutAssigningRunner(t *testing.T) {
-	m, store, actor, _, _ := proxyFixture(t, "http://127.0.0.1:1")
-	rooms, err := collaboration.New(t.Context(), store, m, m.config.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	room, err := rooms.CreateRoom(actor, storage.RoomCreateInput{Name: "Legacy requests"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defaults := storagetest.SetTeamRunner(t, store)
-	input := storage.SendMessageInput{RequestID: "legacy-request", Content: "Draft a note.", RecipientAgentIDs: []string{room.DefaultAgentID}}
-	budget := orchestration.ExecutionBudget{Model: "legacy-model", MaxTokens: 1024, MaxSteps: 2, TimeoutSeconds: 60}
-	sent, err := store.SendMessage(actor, room.ID, input, storage.RoomExecution{Budget: budget, AllowFixture: true})
-	if err != nil || len(sent.Runs) != 1 {
-		t.Fatal(sent, err)
-	}
-	// Install the original snapshot shape from before Runner routing existed.
-	db, err := sql.Open("sqlite", filepath.Join(m.config.DataDir, "camp.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.ExecContext(t.Context(), `UPDATE runs SET snapshot=json_remove(snapshot,'$.runnerId','$.runnerName') WHERE id=?`, sent.Runs[0].ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SetExecutionDefault(actor, storage.ExecutionDefaultInput{Scope: "team", Revision: defaults.TeamRevision}); err != nil {
-		t.Fatal(err)
-	}
-	replay, err := m.Send(actor, room.ID, input)
-	if err != nil || !replay.Replayed || replay.Message.ID != sent.Message.ID || len(replay.Runs) != 1 || replay.Runs[0].ID != sent.Runs[0].ID || replay.Runs[0].RunnerID != "" || replay.Runs[0].RunnerName != "" {
-		t.Fatal("legacy receipt changed under current admission policy", replay, err)
-	}
-	if err := store.LeaveRoom(actor, room.ID, room.DefaultAgentID); err != nil {
-		t.Fatal(err)
-	}
-	revoked, err := store.GetRun(t.Context(), sent.Runs[0].ID)
-	if err != nil || revoked.Status != "queued" || revoked.CancellationReason == "" {
-		t.Fatal("legacy request lost its stored revocation", revoked, err)
-	}
-	if err := m.tick(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	settled, err := store.GetRun(t.Context(), revoked.ID)
-	if err != nil || settled.Status != "cancelled" || settled.RunnerID != "" || settled.CancellationReason != revoked.CancellationReason {
-		t.Fatal("legacy request did not settle with its origin and reason", settled, err)
 	}
 }

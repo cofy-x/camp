@@ -8,17 +8,13 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 )
 
-func enableTaskInputs(t *testing.T, s *Store, runner string) {
-	t.Helper()
-	if _, err := s.db.Exec(`UPDATE runners SET capabilities=json_set(capabilities,'$.taskInputsVersion',1) WHERE id=?`, runner); err != nil {
-		t.Fatal(err)
-	}
-}
 func batchTask(t *testing.T, s *Store, actor context.Context, room Room, writer Agent) CollaborationTask {
 	t.Helper()
-	task, err := s.CreateTask(actor, room.ID, CreateTaskInput{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Goal: "Preserve the full original goal.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
+	task, err := s.CreateTask(actor, room.ID, CreateTaskInput{RequestID: newID(), Goal: "Preserve the full original goal.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +24,7 @@ func appendBatch(t *testing.T, s *Store, actor context.Context, task Collaborati
 	t.Helper()
 	for i := range n {
 		var err error
-		task, err = s.OperateTask(actor, task.ID, "inputs", TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Content: fmt.Sprintf("%d %s", i, content)})
+		task, err = s.OperateTask(actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: newID(), Content: fmt.Sprintf("%d %s", i, content)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -39,12 +35,11 @@ func appendBatch(t *testing.T, s *Store, actor context.Context, task Collaborati
 func TestTaskBatchesCoverOnlySuccessfulContiguousRangesWithinFiniteGrant(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	task := batchTask(t, s, actor, room, writer)
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	task = appendBatch(t, s, actor, task, 141, strings.Repeat("x", 3000)+" Keep every original.")
 	for round := range 6 {
 		run, _ := s.GetRun(ctx, task.ActiveRunID)
 		run, a := prepareTestAttempt(t, s, run)
-		if run.TaskInputProtocol != 1 || run.TaskInputAfter != int64(round*20) || run.TaskInputRevision != int64((round+1)*20) {
+		if run.TaskInputAfter != int64(round*20) || run.TaskInputRevision != int64((round+1)*20) {
 			t.Fatal("unbounded or skipped batch", run)
 		}
 		inputs, err := s.TaskBatchInputs(ctx, task.ID, run.TaskInputAfter, run.TaskInputRevision)
@@ -60,7 +55,7 @@ func TestTaskBatchesCoverOnlySuccessfulContiguousRangesWithinFiniteGrant(t *test
 			}
 		}
 		run.Status = "succeeded"
-		run.Intent = &CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Ready"}
+		run.Intent = &orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Ready"}
 		run.ResultCommit = task.CheckpointCommit
 		if _, err = s.FinishRemoteRun(ctx, a.ID, run.RunnerID, "complete-"+a.ID, strings.Repeat("f", 64), run, "Done", true, true); err != nil {
 			t.Fatal(err)
@@ -68,7 +63,7 @@ func TestTaskBatchesCoverOnlySuccessfulContiguousRangesWithinFiniteGrant(t *test
 		if _, err = s.FinishRemoteRun(ctx, a.ID, run.RunnerID, "complete-"+a.ID, strings.Repeat("f", 64), run, "Done", true, true); err != nil {
 			t.Fatal("duplicate completion changed its receipt", err)
 		}
-		task, err = s.GetTaskState(ctx, task.ID)
+		task, err = s.GetTask(ctx, task.ID)
 		if err != nil || task.CoveredInputRevision != run.TaskInputRevision {
 			t.Fatal(task, err)
 		}
@@ -81,13 +76,13 @@ func TestTaskBatchesCoverOnlySuccessfulContiguousRangesWithinFiniteGrant(t *test
 	}
 	// Explicit continuation can consume the remaining two batches, without replaying covered originals.
 	var err error
-	task, err = s.OperateTask(actor, task.ID, "continue", TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Revision: task.Revision, AddTurns: 2, Content: "Continue with the remaining originals."})
+	task, err = s.OperateTask(actor, task.ID, "continue", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision, AddTurns: 2, Content: "Continue with the remaining originals."})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for task.ActiveRunID != "" {
-		finishTaskTestRound(t, s, task, task.CheckpointCommit, CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "All batches complete."})
-		task, err = s.GetTaskState(ctx, task.ID)
+		finishTaskTestRound(t, s, task, task.CheckpointCommit, orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "All batches complete."})
+		task, err = s.GetTask(ctx, task.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,25 +93,17 @@ func TestTaskBatchesCoverOnlySuccessfulContiguousRangesWithinFiniteGrant(t *test
 	if err = s.ReconcileTask(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
-	task, _ = s.GetTaskState(ctx, task.ID)
+	task, _ = s.GetTask(ctx, task.ID)
 	if task.Status != "completed" {
 		t.Fatal(task)
 	}
 }
 
-func TestTaskBatchEscapingFiltersPendingHistoryBeforeLimitAndGatesOldRunner(t *testing.T) {
+func TestTaskBatchEscapingFiltersPendingHistoryBeforeLimit(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	task := batchTask(t, s, actor, room, writer)
 	task = appendBatch(t, s, actor, task, 130, strings.Repeat("<", 8000))
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
-	if _, _, err := s.ClaimRemoteRun(ctx, run.ID, run.RunnerID, time.Minute); err == nil {
-		t.Fatal("old Runner reserved new protocol")
-	}
-	state, _ := s.GetTaskState(ctx, task.ID)
-	if state.TurnsUsed != 0 || state.ActiveAttemptID != "" || state.DraftFence != 0 {
-		t.Fatal("incompatible Runner consumed authority", state)
-	}
-	enableTaskInputs(t, s, run.RunnerID)
 	run, _, err := s.ClaimRemoteRun(ctx, run.ID, run.RunnerID, time.Minute)
 	if err != nil || run.TaskInputAfter != 0 || run.TaskInputRevision != 1 {
 		t.Fatal("escaped JSON exceeded batch budget", run, err)
@@ -156,11 +143,10 @@ func TestTaskBatchEscapingFiltersPendingHistoryBeforeLimitAndGatesOldRunner(t *t
 }
 
 func TestTaskReadCapabilityIsPrivateStableFrozenAndRevoked(t *testing.T) {
-	for _, end := range []string{"cancel", "upload", "expiry", "deadline", "member", "runner", "agent", "downgrade"} {
+	for _, end := range []string{"cancel", "upload", "expiry", "deadline", "member", "runner", "agent"} {
 		t.Run(end, func(t *testing.T) {
 			s, actor, _, room, writer, _ := taskFixture(t)
 			task := batchTask(t, s, actor, room, writer)
-			enableTaskInputs(t, s, task.Participants[0].RunnerID)
 			task = appendBatch(t, s, actor, task, 25, strings.Repeat("x", 3000)+" Original")
 			run, _ := s.GetRun(ctx, task.ActiveRunID)
 			if _, _, err := s.TaskReadCapability(ctx, run.ID, run.RunnerID); err == nil {
@@ -192,7 +178,7 @@ func TestTaskReadCapabilityIsPrivateStableFrozenAndRevoked(t *testing.T) {
 			if err != nil || len(page.Items) != 20 || page.Through != 20 || page.HasMore {
 				t.Fatal(page, err)
 			}
-			state, _ := s.GetTaskState(ctx, task.ID)
+			state, _ := s.GetTask(ctx, task.ID)
 			if state.CoveredInputRevision != 0 || state.TurnsUsed != 1 || state.ModelRequestsUsed != 0 {
 				t.Fatal("read changed execution accounting", state)
 			}
@@ -217,8 +203,6 @@ func TestTaskReadCapabilityIsPrivateStableFrozenAndRevoked(t *testing.T) {
 				_, mutationErr = s.db.Exec(`UPDATE runners SET enabled=0 WHERE id=?`, run.RunnerID)
 			case "agent":
 				_, mutationErr = s.db.Exec(`UPDATE agents SET enabled=0 WHERE id=?`, run.AgentID)
-			case "downgrade":
-				_, mutationErr = s.db.Exec(`UPDATE runners SET capabilities=json_set(capabilities,'$.taskInputsVersion',0) WHERE id=?`, run.RunnerID)
 			}
 			if mutationErr != nil {
 				t.Fatal(mutationErr)
@@ -230,109 +214,9 @@ func TestTaskReadCapabilityIsPrivateStableFrozenAndRevoked(t *testing.T) {
 	}
 }
 
-func TestLegacyPendingBodiesAndActiveRoundsSurvivePromotion(t *testing.T) {
-	s, actor, _, room, writer, _ := taskFixture(t)
-	task := startTask(t, s, actor, room, writer)
-	request := TaskOperation{RequestID: "old-receipt", Content: "Legacy original"}
-	receipt, err := s.OperateTask(actor, task.ID, "inputs", request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	run, _ := s.GetRun(ctx, task.ActiveRunID)
-	run, a := prepareTestAttempt(t, s, run)
-	task = appendBatch(t, s, actor, task, 130, strings.Repeat("x", 3000)+" New original")
-	again, err := s.OperateTask(actor, task.ID, "inputs", request)
-	if err != nil || again.Revision != receipt.Revision || len(again.Inputs) != 1 || again.InputProtocol != 0 {
-		t.Fatal("old receipt was reinterpreted", again, err)
-	}
-	request.InputProtocol = 1
-	request.PagedResponse = true
-	if _, err = s.OperateTask(actor, task.ID, "inputs", request); err == nil {
-		t.Fatal("changed protocol reused accepted request")
-	}
-	before := task.InputRevision
-	if _, err = s.OperateTask(actor, task.ID, "inputs", TaskOperation{RequestID: newID(), Content: "old client new write", PagedResponse: true}); err == nil {
-		t.Fatal("legacy body bypassed old limit")
-	}
-	state, _ := s.GetTaskState(ctx, task.ID)
-	if state.InputRevision != before {
-		t.Fatal("legacy refusal committed an input")
-	}
-	stored, _ := s.GetRun(ctx, run.ID)
-	if stored.TaskInputProtocol != 0 || stored.TaskInputRevision != 1 {
-		t.Fatal("promotion rewrote active legacy command")
-	}
-	run.Status = "failed"
-	run.Error = "Uncertain old request"
-	if _, err = s.FinishRemoteRun(ctx, a.ID, run.RunnerID, newID(), strings.Repeat("e", 64), run, "Failed", false, true); err != nil {
-		t.Fatal(err)
-	}
-	state, _ = s.GetTaskState(ctx, task.ID)
-	if state.CoveredInputRevision != 0 {
-		t.Fatal("failure acknowledged inputs")
-	}
-	enableTaskInputs(t, s, run.RunnerID)
-	state, err = s.OperateTask(actor, task.ID, "continue", TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Revision: state.Revision})
-	if err != nil {
-		t.Fatal(err)
-	}
-	next, _ := s.GetRun(ctx, state.ActiveRunID)
-	next, attempt, err := s.ClaimRemoteRun(ctx, next.ID, next.RunnerID, time.Minute)
-	if err != nil || next.TaskInputAfter != 0 || next.TaskInputRevision <= 0 || next.TaskInputRevision >= state.InputRevision || attempt.Preparation == nil || attempt.Preparation.Resumable {
-		t.Fatal("promotion resumed potentially broader legacy context", next, err)
-	}
-}
-
-func TestTaskRunnerDowngradeBeforeActivationCannotInstallBoundedCommand(t *testing.T) {
-	s, actor, _, room, writer, _ := taskFixture(t)
-	task := batchTask(t, s, actor, room, writer)
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
-	run, a, err := s.ClaimRemoteRun(ctx, task.ActiveRunID, task.Participants[0].RunnerID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	command, _ := json.Marshal(map[string]string{"id": a.CommandID, "operationId": a.ID, "kind": "run.start"})
-	prepared := PreparedAttempt{Conversation: *a.Preparation, InputDigest: strings.Repeat("a", 64), InputPath: "/private/synthetic/project.tar", Command: command, ModelTokenHash: strings.Repeat("b", 64)}
-	if _, err = s.db.Exec(`UPDATE runners SET capabilities=json_set(capabilities,'$.taskInputsVersion',0) WHERE id=?`, run.RunnerID); err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.ActivateAttempt(ctx, a.ID, prepared)
-	requireCode(t, err, "runner_upgrade_required")
-	stored, _ := s.GetAttempt(ctx, a.ID)
-	if len(stored.Command) != 0 || stored.InputDigest != "" {
-		t.Fatal("incompatible activation partially committed", stored)
-	}
-	enableTaskInputs(t, s, run.RunnerID)
-	if _, err = s.ActivateAttempt(ctx, a.ID, prepared); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.db.Exec(`UPDATE runners SET capabilities=json_set(capabilities,'$.taskInputsVersion',0) WHERE id=?`, run.RunnerID); err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.ValidateAttempt(ctx, a.ID, run.RunnerID, true)
-	requireCode(t, err, "runner_upgrade_required")
-	_, err = s.AcceptAttempt(ctx, a.ID, run.RunnerID)
-	requireCode(t, err, "runner_upgrade_required")
-	enableTaskInputs(t, s, run.RunnerID)
-	if _, err = s.AcceptAttempt(ctx, a.ID, run.RunnerID); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err = s.TaskReadCapability(ctx, a.ID, ""); err == nil {
-		t.Fatal("missing owning machine identity acquired a grant")
-	}
-	if _, err = s.db.Exec(`UPDATE runners SET capabilities=json_set(capabilities,'$.taskInputsVersion',0) WHERE id=?`, run.RunnerID); err != nil {
-		t.Fatal(err)
-	}
-	requireCode(t, s.BeginAttemptModel(ctx, a.ID, run.RunnerID), "runner_upgrade_required")
-	if _, err = s.BeginFinalizing(ctx, a.ID, run.RunnerID); err != nil {
-		t.Fatal("downgrade prevented cleanup and result persistence", err)
-	}
-}
-
 func TestSmallOriginalsShareOneRoundBeyondTheLegacyLifetimeCount(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	task := batchTask(t, s, actor, room, writer)
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	task = appendBatch(t, s, actor, task, 141, "Small original")
 	run, _, err := s.ClaimRemoteRun(ctx, task.ActiveRunID, task.Participants[0].RunnerID, time.Minute)
 	if err != nil || run.TaskInputRevision != 141 || run.TaskInputAfter != 0 {
@@ -356,7 +240,7 @@ func TestConcurrentProtocolInputsAndLostRepliesAppendOncePastLegacyLimit(t *test
 	for i := range 160 {
 		for range 2 {
 			wg.Go(func() {
-				_, err := s.OperateTask(actor, task.ID, "inputs", TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: fmt.Sprint(i), Content: fmt.Sprintf("Original %d", i)})
+				_, err := s.OperateTask(actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: fmt.Sprint(i), Content: fmt.Sprintf("Original %d", i)})
 				if err != nil {
 					t.Error(err)
 				}
@@ -364,8 +248,8 @@ func TestConcurrentProtocolInputsAndLostRepliesAppendOncePastLegacyLimit(t *test
 		}
 	}
 	wg.Wait()
-	state, err := s.GetTaskState(ctx, task.ID)
-	if err != nil || state.InputRevision != 160 || state.InputProtocol != 1 {
+	state, err := s.GetTask(ctx, task.ID)
+	if err != nil || state.InputRevision != 160 {
 		t.Fatal(state, err)
 	}
 	page, err := s.TaskInputsPage(ctx, task.ID, 0, nil, 20)
@@ -393,7 +277,6 @@ func TestConcurrentProtocolInputsAndLostRepliesAppendOncePastLegacyLimit(t *test
 func TestUncertainBatchRetainsOriginalsWithoutCoverageOrAutomaticRound(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	task := batchTask(t, s, actor, room, writer)
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	task = appendBatch(t, s, actor, task, 25, strings.Repeat("x", 3000))
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
 	run, a := prepareTestAttempt(t, s, run)
@@ -402,11 +285,11 @@ func TestUncertainBatchRetainsOriginalsWithoutCoverageOrAutomaticRound(t *testin
 	if _, err := s.FinishRemoteRun(ctx, a.ID, run.RunnerID, newID(), strings.Repeat("f", 64), run, "Uncertain", false, true); err != nil {
 		t.Fatal(err)
 	}
-	state, err := s.GetTaskState(ctx, task.ID)
+	state, err := s.GetTask(ctx, task.ID)
 	if err != nil || state.CoveredInputRevision != 0 || state.InputRevision != 25 || state.Status != "needs_attention" || state.ActiveRunID != "" || state.TurnsUsed != 1 {
 		t.Fatal(state, err)
 	}
-	state, err = s.OperateTask(actor, task.ID, "continue", TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Revision: state.Revision})
+	state, err = s.OperateTask(actor, task.ID, "continue", orchestration.TaskOperation{RequestID: newID(), Revision: state.Revision})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,9 +302,8 @@ func TestUncertainBatchRetainsOriginalsWithoutCoverageOrAutomaticRound(t *testin
 func TestLateProtocolInputBeforePublicationRequiresAnotherAuthorizedBatch(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	task := batchTask(t, s, actor, room, writer)
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
-	finishTaskTestRound(t, s, task, task.CheckpointCommit, CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Ready"})
-	task, err := s.GetTaskState(ctx, task.ID)
+	finishTaskTestRound(t, s, task, task.CheckpointCommit, orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Ready"})
+	task, err := s.GetTask(ctx, task.ID)
 	if err != nil || task.Status != "publishing" {
 		t.Fatal(task, err)
 	}
@@ -429,7 +311,7 @@ func TestLateProtocolInputBeforePublicationRequiresAnotherAuthorizedBatch(t *tes
 	if err = s.ReconcileTask(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
-	task, err = s.GetTaskState(ctx, task.ID)
+	task, err = s.GetTask(ctx, task.ID)
 	if err != nil || task.Status != "queued" || task.PublishedCommit != "" || task.CoveredInputRevision != 0 {
 		t.Fatal("late original was silently published", task, err)
 	}

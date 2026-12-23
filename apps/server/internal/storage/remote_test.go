@@ -189,7 +189,7 @@ func TestRoomAdmissionChecksTheResolvedRunnerBeforePersisting(t *testing.T) {
 	assertScalar(t, s, "SELECT count(*) FROM messages", 0)
 	assertScalar(t, s, "SELECT count(*) FROM runs", 0)
 
-	connection.Capabilities = json.RawMessage(`{"executor":"native","ready":true}`)
+	connection.Capabilities = json.RawMessage(`{"executor":"native","ready":true,"fingerprint":"v1"}`)
 	if _, err = s.ConnectRunner(owner, runner.ID, connection); err != nil {
 		t.Fatal(err)
 	}

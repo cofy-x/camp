@@ -3,20 +3,20 @@
 package nativeexecutor
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"time"
 
-	"context"
 	"github.com/cofy-x/camp/apps/server/internal/projectenv"
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
 
 type Config struct {
-	WorkspaceBackend, WorkerRuntimeDir, WorkerDataRoot, RunnerID, StorageID, DockerBinary string
-	ToolRoots                                                                             []string
-	DataDir, RuntimeDir, LayerFSRuntimeDir, SandboxHelper, DockerSocket, NodePath, CAFile string
-	Lock                                                                                  *os.File
+	ToolRoots                                              []string
+	RuntimeDir, LayerFSRuntimeDir, ProjectRuntimeDir       string
+	DataDir, SandboxHelper, DockerSocket, NodePath, CAFile string
+	Lock                                                   *os.File
 }
 
 type TaskInputReader func(context.Context, int64, int) (p.TaskInputPage, error)

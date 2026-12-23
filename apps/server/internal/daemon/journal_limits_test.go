@@ -31,7 +31,7 @@ func TestJournalEventBudgetCountsStoredBytes(t *testing.T) {
 	}
 }
 
-func TestJournalEventUsageSurvivesUpgradeReplayAndFinalReceipt(t *testing.T) {
+func TestJournalEventUsageSurvivesRestartReplayAndFinalReceipt(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	j, err := openJournal(dir)
@@ -46,10 +46,6 @@ func TestJournalEventUsageSurvivesUpgradeReplayAndFinalReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = j.acknowledge(ctx, command.OperationID, 1); err != nil {
-		t.Fatal(err)
-	}
-	// Keep the original command and event bytes in their legacy schema.
-	if _, err = j.db.Exec("DROP TRIGGER count_journal_event; DROP TRIGGER retire_event_usage; DROP TABLE event_usage; DROP INDEX pending_journal_events; DELETE FROM metadata WHERE key='event-usage-v1'"); err != nil {
 		t.Fatal(err)
 	}
 	if err = j.db.Close(); err != nil {

@@ -118,7 +118,6 @@ export const tasksApi = {
   create: (
     roomId: string,
     body: {
-      inputProtocol?: 1;
       requestId: string;
       sourceEventId?: string;
       goal: string;
@@ -132,10 +131,7 @@ export const tasksApi = {
       method: 'POST',
       json: body,
     }),
-  input: (
-    taskId: string,
-    body: { inputProtocol?: 1; requestId: string; content: string },
-  ) =>
+  input: (taskId: string, body: { requestId: string; content: string }) =>
     request<{ task: Task }>(`/tasks/${id(taskId)}/inputs?view=summary`, {
       method: 'POST',
       json: body,
@@ -143,7 +139,6 @@ export const tasksApi = {
   answer: (
     taskId: string,
     body: {
-      inputProtocol?: 1;
       requestId: string;
       revision: number;
       questionId: string;
@@ -157,7 +152,6 @@ export const tasksApi = {
   continue: (
     taskId: string,
     body: {
-      inputProtocol?: 1;
       requestId: string;
       revision: number;
       agentId: string;

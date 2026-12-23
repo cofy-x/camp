@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
@@ -49,30 +50,19 @@ func populateWorkView(ctx context.Context, q *sqlgen.Queries, w *orchestration.W
 	if err := populateGitHubDelivery(ctx, q, w); err != nil {
 		return err
 	}
-	// Validation can retire a superseded judgment. A read only projects whether
-	// it still applies, keeping the original Work state available to the caller.
+	observedAt := time.Now()
 	candidate := *w
-	awaiting, err := validatePendingWorkCompletion(ctx, q, &candidate)
+	awaiting, err := checkWorkCompletion(ctx, q, &candidate, observedAt)
 	if err != nil {
 		return err
 	}
-	w.CompletionWait = ""
-	if awaiting {
-		w.CompletionWait = orchestration.WorkWaitForDelivery
-		if w.GitHubDelivery != nil && w.GitHubDelivery.Status == "waiting_result" {
-			w.CompletionWait = orchestration.WorkWaitForResult
-		}
-	}
 	w.Result = nil
-	if err := populateWorkRecovery(ctx, q, w); err != nil {
-		return err
-	}
 	execution, err := readWorkExecution(ctx, q, *w)
 	if err != nil {
 		return err
 	}
 	w.Execution = execution
-	w.CurrentDecision = currentWorkDecision(*w)
+	w.ProjectDecision(observedAt, awaiting)
 	raw, err := q.WorkResultView(ctx, w.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -101,36 +91,6 @@ func readWorkExecution(ctx context.Context, q *sqlgen.Queries, w orchestration.W
 		return nil, err
 	}
 	return &execution, nil
-}
-
-func currentWorkDecision(w orchestration.WorkItem) *orchestration.WorkCurrentDecision {
-	if workTerminal(w) || w.WorkRecovery != nil {
-		return nil
-	}
-	if delivery := w.GitHubDelivery; delivery != nil && (delivery.Status == "blocked" || delivery.Status == "unknown" || delivery.Reconcile) {
-		return nil
-	}
-	if w.ActiveTaskID != "" {
-		execution := w.Execution
-		if execution == nil || execution.TaskID != w.ActiveTaskID || execution.Status != "waiting_for_person" || execution.ActiveRunID != "" {
-			return nil
-		}
-		question := execution.Question
-		if question == nil || question.Text == "" || question.Answer != "" {
-			return nil
-		}
-		return &orchestration.WorkCurrentDecision{
-			Kind: "task", Text: question.Text, ID: question.ID, Options: append([]string{}, question.Options...), TaskID: execution.TaskID, TaskRevision: execution.Revision,
-		}
-	}
-	if w.Question == "" || w.Status == "needs_attention" {
-		return nil
-	}
-	kind := orchestration.WorkQuestionJudgment
-	if w.QuestionKind == orchestration.WorkQuestionCompletion {
-		kind = orchestration.WorkQuestionCompletion
-	}
-	return &orchestration.WorkCurrentDecision{Kind: string(kind), Text: w.Question, Options: []string{}}
 }
 
 // WorkItemsFiltered applies state before pagination. Its cursor walks newest

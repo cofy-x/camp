@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
@@ -47,7 +48,7 @@ type Result struct {
 	Publication storage.Publication `json:"publication"`
 }
 
-func invalid(message string) error { return &storage.Error{Code: "invalid_resource", Message: message} }
+func invalid(message string) error { return rejection.New("invalid_resource", message) }
 func digest(kind string, input any) string {
 	data, _ := json.Marshal(input)
 	sum := sha256.Sum256(append([]byte(kind+":"), data...))
@@ -144,7 +145,7 @@ func (s *Service) publish(ctx context.Context, id, request, expected, kind, path
 		return Result{resource, old}, nil
 	}
 	if resource.CurrentCommit != expected {
-		return Result{}, &storage.Error{Code: "revision_conflict", Message: "Room files changed. Compare the latest version with your draft before saving."}
+		return Result{}, rejection.New("revision_conflict", "Room files changed. Compare the latest version with your draft before saving.")
 	}
 	commit, err := save()
 	if err != nil {

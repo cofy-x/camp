@@ -155,28 +155,9 @@ func runRunnerService(ctx context.Context, args []string, output io.Writer) erro
 	if err != nil {
 		return err
 	}
-	bundle := runnerBundleDirectory()
-	if bundle == "" {
-		bundle = config.BundleDir
-	}
-	if action == "install" && bundle == "" {
-		return errors.New("Install the service from the complete Camp Runner bundle")
-	}
-	binary := filepath.Join(bundle, "camp")
-	if hasRuntimePin() {
-		pin, err := compiledRuntimePin()
-		if err != nil {
-			return err
-		}
-		if action == "install" {
-			if err := verifyServiceRuntime(directory, config.BundleDir, pin); err != nil {
-				return err
-			}
-		}
-		binary, err = os.Executable()
-		if err != nil {
-			return err
-		}
+	binary, err := os.Executable()
+	if err != nil {
+		return err
 	}
 	if action == "install" {
 		owner, err := serviceDataOwner(directory)
@@ -186,12 +167,9 @@ func runRunnerService(ctx context.Context, args []string, output io.Writer) erro
 		if err := validateServiceOwner(config.Executor, owner); err != nil {
 			return err
 		}
-		info, err := os.Stat(binary)
+		binary, err = serviceRunnerBinary(config, binary)
 		if err != nil {
 			return err
-		}
-		if info.Mode().Perm()&0111 == 0 {
-			return errors.New("The Camp Runner launcher is not executable")
 		}
 	}
 	manager := runnerService{directory: "/etc/systemd/system", command: func(ctx context.Context, args ...string) error {

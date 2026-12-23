@@ -29,12 +29,6 @@ type serverServiceConfig struct {
 
 var serverServiceEnvironment = map[string]bool{"CAMP_PUBLIC_ORIGIN": true, "CAMP_IMPORT_ROOTS": true}
 
-// Older installations recorded reader paths. They remain valid metadata so
-// status, stop and reinstall can work, but no longer configure executable work.
-func legacyDocumentEnvironment(key string) bool {
-	return key == "CAMP_DOCUMENT_NODE" || key == "CAMP_DOCUMENT_RUNTIME"
-}
-
 func serverServiceSettings(options serveOptions, getenv func(string) string, cwd string) (serverServiceConfig, error) {
 	c, err := resolveConfig(options, getenv, os.UserConfigDir)
 	if err != nil {
@@ -122,11 +116,6 @@ func readServerServiceConfig(directory string) (serverServiceConfig, error) {
 	if err := validateServerServiceConfig(config, directory); err != nil {
 		return config, err
 	}
-	for key := range config.Environment {
-		if legacyDocumentEnvironment(key) {
-			delete(config.Environment, key)
-		}
-	}
 	return config, nil
 }
 
@@ -150,7 +139,7 @@ func validateServerServiceConfig(config serverServiceConfig, directory string) e
 		return errors.New("Invalid Server service arguments")
 	}
 	for key, value := range config.Environment {
-		if (!serverServiceEnvironment[key] && !legacyDocumentEnvironment(key)) || !utf8.ValidString(value) || strings.ContainsAny(value, "\x00\r\n") {
+		if !serverServiceEnvironment[key] || !utf8.ValidString(value) || strings.ContainsAny(value, "\x00\r\n") {
 			return errors.New("Invalid Server service environment")
 		}
 	}

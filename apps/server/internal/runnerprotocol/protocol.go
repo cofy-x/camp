@@ -3,7 +3,7 @@ package runnerprotocol
 
 import "encoding/json"
 
-const Version = 2
+const Version = 3
 const MaxFrameBytes = 1 << 20
 const MaxArchiveBytes = 256 << 20
 
@@ -20,33 +20,21 @@ type ReadinessReport struct {
 }
 
 type Capabilities struct {
-	Installation              *Installation    `json:"installation,omitempty"`
-	TaskInputsVersion         int              `json:"taskInputsVersion,omitempty"`
-	WorkItemCompletionVersion int              `json:"workItemCompletionVersion,omitempty"`
-	ReasoningEffortVersion    int              `json:"reasoningEffortVersion,omitempty"`
-	RuntimeFenceVersion       int              `json:"runtimeFenceVersion,omitempty"`
-	Storage                   *StorageHealth   `json:"storage,omitempty"`
-	Platform                  string           `json:"platform,omitempty"`
-	Workspace                 string           `json:"workspace,omitempty"`
-	Sandbox                   string           `json:"sandbox,omitempty"`
-	Checkpoint                string           `json:"checkpoint,omitempty"`
-	Readiness                 *ReadinessReport `json:"readiness,omitempty"`
-	Executor                  string           `json:"executor"`
-	Ready                     bool             `json:"ready"`
-	Reason                    string           `json:"reason,omitempty"`
-	Slots                     int              `json:"slots"`
-	Fingerprint               string           `json:"fingerprint"`
-	DSHVersion                string           `json:"dshVersion,omitempty"`
-	LayerFSVersion            string           `json:"layerfsVersion,omitempty"`
+	Storage        *StorageHealth   `json:"storage,omitempty"`
+	Platform       string           `json:"platform,omitempty"`
+	Workspace      string           `json:"workspace,omitempty"`
+	Sandbox        string           `json:"sandbox,omitempty"`
+	Checkpoint     string           `json:"checkpoint,omitempty"`
+	Readiness      *ReadinessReport `json:"readiness,omitempty"`
+	Executor       string           `json:"executor"`
+	Ready          bool             `json:"ready"`
+	Reason         string           `json:"reason,omitempty"`
+	Slots          int              `json:"slots"`
+	Fingerprint    string           `json:"fingerprint"`
+	DSHVersion     string           `json:"dshVersion,omitempty"`
+	LayerFSVersion string           `json:"layerfsVersion,omitempty"`
 }
 
-// Installation identifies the immutable package reported by a trusted Runner.
-// It is diagnostic provenance, not execution authority or remote attestation.
-type Installation struct {
-	Version       string `json:"version"`
-	SourceCommit  string `json:"sourceCommit"`
-	RuntimeSHA256 string `json:"runtimeSHA256"`
-}
 type Source struct {
 	ID        string `json:"id"`
 	Alias     string `json:"alias"`
@@ -123,8 +111,8 @@ type ExecutionSpec struct {
 	Project         Artifact        `json:"project"`
 	References      *Artifact       `json:"references,omitempty"`
 
-	// Sent only when the Runner advertises runtime fence version 1.
-	RunnerFingerprint string `json:"runnerFingerprint,omitempty"`
+	// Binds this command to the runtime that accepted its frozen inputs.
+	RunnerFingerprint string `json:"runnerFingerprint"`
 }
 type SourceCapture struct {
 	SourceID string `json:"sourceId"`

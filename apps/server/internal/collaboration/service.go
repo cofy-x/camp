@@ -15,6 +15,7 @@ import (
 
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/projectenv"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
@@ -126,7 +127,7 @@ func (s *Service) CreateRoom(ctx context.Context, input storage.RoomCreateInput)
 func (s *Service) discardUnregisteredResource(ctx context.Context, id string) {
 	readback, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer stop()
-	var missing *storage.Error
+	var missing *rejection.Error
 	if _, err := s.store.GetResource(readback, id); errors.As(err, &missing) && missing.Code == "not_found" {
 		_ = s.files.DiscardImported(id)
 	}
@@ -140,7 +141,7 @@ func (s *Service) ImportResource(ctx context.Context, name, path string, environ
 	id := newID()
 	result, err := s.files.ImportWithPolicy(ctx, id, path, projectenv.SnapshotPolicy(profile))
 	if err != nil {
-		return storage.Resource{}, &storage.Error{Code: "invalid_resource", Message: err.Error()}
+		return storage.Resource{}, rejection.New("invalid_resource", err.Error())
 	}
 	resource, err := s.store.CreateResource(ctx, storage.Resource{ID: id, Name: name, SourcePath: result.SourcePath, CurrentCommit: result.Commit, Environment: environment})
 	if err != nil {
@@ -208,10 +209,10 @@ func (s *Service) ResourceFile(ctx context.Context, id, path, commit string) ([]
 	}
 	data, err := s.files.ReadFile(ctx, id, commit, path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, &storage.Error{Code: "not_found", Message: "The resource file does not exist."}
+		return nil, rejection.New("not_found", "The resource file does not exist.")
 	}
 	if err != nil {
-		return nil, &storage.Error{Code: "invalid_resource", Message: err.Error()}
+		return nil, rejection.New("invalid_resource", err.Error())
 	}
 	return data, nil
 }
@@ -221,7 +222,7 @@ func (s *Service) RunPatch(ctx context.Context, id string) ([]byte, error) {
 		return nil, err
 	}
 	if run.ResultCommit == "" {
-		return nil, &storage.Error{Code: "invalid_run", Message: "This run has no captured file changes."}
+		return nil, rejection.New("invalid_run", "This run has no captured file changes.")
 	}
 	return s.files.ExportPatch(ctx, run.ResourceID, run.BaselineCommit, run.ResultCommit)
 }
@@ -229,7 +230,7 @@ func normalizedEnvironment(encoded json.RawMessage) (json.RawMessage, projectenv
 	var fields map[string]json.RawMessage
 	if len(encoded) > 0 {
 		if err := json.Unmarshal(encoded, &fields); err != nil {
-			return nil, projectenv.Profile{}, &storage.Error{Code: "invalid_resource", Message: "The environment configuration must be an object."}
+			return nil, projectenv.Profile{}, rejection.New("invalid_resource", "The environment configuration must be an object.")
 		}
 	}
 	if len(fields) == 0 {
@@ -237,10 +238,10 @@ func normalizedEnvironment(encoded json.RawMessage) (json.RawMessage, projectenv
 	}
 	var profile projectenv.Profile
 	if err := json.Unmarshal(encoded, &profile); err != nil {
-		return nil, profile, &storage.Error{Code: "invalid_resource", Message: "The environment configuration is invalid."}
+		return nil, profile, rejection.New("invalid_resource", "The environment configuration is invalid.")
 	}
 	if err := projectenv.Validate(profile); err != nil {
-		return nil, profile, &storage.Error{Code: "invalid_resource", Message: err.Error()}
+		return nil, profile, rejection.New("invalid_resource", err.Error())
 	}
 	encoded, err := json.Marshal(profile)
 	return encoded, profile, err

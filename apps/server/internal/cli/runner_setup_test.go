@@ -57,12 +57,14 @@ func writeTestSetupConfig(t *testing.T, config daemon.Config) {
 
 func TestDelayedSetupPreservesCurrentReadiness(t *testing.T) {
 	directory := t.TempDir()
-	expected := daemon.Config{DataDir: directory, ServerURL: "https://camp.example", RunnerID: "runner", StorageID: "storage", RegistrationID: "registration", Executor: "native", Slots: 1, DockerSocket: filepath.Join(directory, "missing.sock")}
-	for _, field := range []string{"registration", "tool roots"} {
+	expected := daemon.Config{DataDir: directory, ServerURL: "https://camp.example", RunnerID: "runner", StorageID: "storage", RegistrationID: "registration", Executor: "native", Slots: 1, NodePath: "/missing/node", SourceRoot: "/missing/camp", DockerSocket: filepath.Join(directory, "missing.sock")}
+	for _, field := range []string{"registration", "tool roots", "trusted CA"} {
 		t.Run(field, func(t *testing.T) {
 			current := expected
 			if field == "registration" {
 				current.RegistrationID = "replacement"
+			} else if field == "trusted CA" {
+				current.CAFile = "/current-ca.pem"
 			} else {
 				current.ToolRoots = []string{"/new-tools"}
 			}
@@ -98,7 +100,7 @@ func TestDelayedSetupPreservesCurrentReadiness(t *testing.T) {
 			if err := registration.SaveToolRoots(nil); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := saveRunnerReadiness(context.Background(), registration, errors.New("image unavailable")); err != nil {
+			if _, err := saveRunnerReadiness(context.Background(), registration); err != nil {
 				t.Fatal(err)
 			}
 			status, err := daemon.ReadStatus(directory)
@@ -109,47 +111,9 @@ func TestDelayedSetupPreservesCurrentReadiness(t *testing.T) {
 	}
 }
 
-func testSetupRegistration(t *testing.T, config daemon.Config) *daemon.Registration {
-	t.Helper()
-	writeTestSetupConfig(t, config)
-	r, err := daemon.OpenRegistration(config.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { r.Close() })
-	return r
-}
-
 type setupProgressHook func([]byte)
 
 func (f setupProgressHook) Write(b []byte) (int, error) { f(b); return len(b), nil }
-
-func TestSetupRejectsEarlierDefaultsAfterConcurrentCAChange(t *testing.T) {
-	config := daemon.Config{DataDir: t.TempDir(), ServerURL: "https://camp.example", RunnerID: "runner", RegistrationID: "registration", StorageID: "storage", Credential: "fixture", Executor: "native", Slots: 1, Name: "Test", CAFile: "/earlier-ca.pem"}
-	writeTestSetupConfig(t, config)
-	dir, manifest := fixtureBundle(t)
-	writeBundleManifest(t, dir, manifest)
-	var changed bool
-	output := setupProgressHook(func(b []byte) {
-		if !changed && bytes.Contains(b, []byte("Checking Camp Runner installation")) {
-			next := config
-			next.CAFile = "/current-ca.pem"
-			next.CAFileSet = true
-			r, err := daemon.BeginSetup(t.Context(), next, &config, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			r.Close()
-			changed = true
-		}
-	})
-	input := runnerInput{reader: strings.NewReader(""), isTerminal: func(io.Reader) bool { return false }}
-	err := runRunnerWithInput(t.Context(), []string{"setup", "--data-dir", config.DataDir, "--bundle-dir", dir}, output, input)
-	current, readErr := daemon.LoadConfig(config.DataDir)
-	if !changed || err == nil || readErr != nil || !strings.Contains(err.Error(), "settings changed") || current.CAFile != "/current-ca.pem" || current.BundleDir != "" {
-		t.Fatalf("Delayed setup used outdated trust or installation settings: changed=%t CA=%q err=%v read=%v", changed, current.CAFile, err, readErr)
-	}
-}
 
 func TestSetupChecksTheRegistrationUsedForPrompts(t *testing.T) {
 	for _, exists := range []bool{true, false} {
@@ -188,7 +152,7 @@ func TestSetupRetainsOwnershipAfterEnrollment(t *testing.T) {
 		if bytes.Contains(b, []byte("registration saved")) {
 			_, err := daemon.BeginSetup(t.Context(), config, &config, "")
 			if !errors.Is(err, execution.ErrDirectoryInUse) {
-				t.Fatal("Another setup acquired the registration between enrollment and installation", err)
+				t.Fatal("Another setup acquired the registration between enrollment and runtime setup", err)
 			}
 			checked = true
 		}
@@ -196,7 +160,7 @@ func TestSetupRetainsOwnershipAfterEnrollment(t *testing.T) {
 	input := runnerInput{reader: strings.NewReader(""), isTerminal: func(io.Reader) bool { return false }}
 	err := runRunnerWithInput(t.Context(), []string{"setup", "--data-dir", config.DataDir, "--docker-socket", "/selected.sock"}, output, input)
 	if err != nil || !checked {
-		t.Fatal("setup did not preserve the selected installation", err)
+		t.Fatal("setup did not preserve the selected runtime", err)
 	}
 	saved, err := daemon.LoadConfig(config.DataDir)
 	if err != nil || saved.DockerSocket != "/selected.sock" {

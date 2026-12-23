@@ -1,7 +1,7 @@
 import { githubDeliveryApi } from '../github-delivery/api';
 import { GitHubDeliveryStatus } from '../github-delivery/GitHubDeliveryStatus';
 import { useEffect, useRef, useState } from 'react';
-import { Button, type DesktopAPI, type MenuItem } from '@cofy-x/camp-platinum';
+import { Button, type DesktopAPI } from '@cofy-x/camp-platinum';
 import { GoalDisclosure } from '../../shared/content/GoalHeading';
 import { goalTitle } from '../../shared/content/goal-title';
 import { useAccount } from '../../team/AuthContext';
@@ -18,12 +18,10 @@ import { workItemDetailPath, type WorkItem } from './api';
 import { confirmedWorkAction, type Pending } from './workRequestRecovery';
 import {
   canReplaceWorkSnapshot,
-  workItemExecutionError,
   workItemOverviewFallback,
-  workItemQuestion,
-  workItemRecovery,
   workItemStatus,
 } from './presentation';
+import { workItemCommands } from './workItemCommands';
 
 function stamp(value: string) {
   return value ? new Date(value).toLocaleString() : '';
@@ -118,13 +116,15 @@ export function WorkItemDetail({
     setAcceptedItem((current) =>
       canReplaceWorkSnapshot(current, next) ? next : current,
     );
+    refresh();
+  }
+
+  function refresh() {
     setRetry((value) => value + 1);
     void itemRead.refresh();
   }
 
-  const operation = useWorkItemOperation(`decision:${id}`, saved, [
-    `allowance:${id}`,
-  ]);
+  const operation = useWorkItemOperation(`decision:${id}`, saved);
   useEffect(() => {
     const item = itemRead.data?.item;
     if (!item) {
@@ -135,16 +135,33 @@ export function WorkItemDetail({
       canReplaceWorkSnapshot(current, item) ? item : current,
     );
   }, [error, itemRead.data]);
-  const owner = item?.ownerUserId === user.id;
-  const editable = item && (owner || user.role === 'admin');
-  const closing =
-    item && ['completed', 'cancelled', 'stopping'].includes(item.status);
-  const selectedView =
-    (!editable || closing) && view === 'manage' ? 'overview' : view;
-  const question = item && workItemQuestion(item);
+  const {
+    owner,
+    editable,
+    closing,
+    selectedView,
+    question,
+    recovery,
+    pausedTaskId,
+    recoveryMessage,
+    recoveryControl,
+    menuItems,
+  } = workItemCommands({
+    item,
+    user,
+    policies,
+    contextReady,
+    view,
+    manage,
+    openRecords,
+    openActivity: () => setView('activity'),
+    openRecoveryView,
+    onOpenTask,
+    onReviewRule,
+    onOpenRoom,
+    refresh,
+  });
   const title = item ? goalTitle(item.goal) : '';
-  const recovery = item && workItemRecovery(item);
-  const executionError = item && workItemExecutionError(item);
   const displayStatus = item ? workItemStatus(item, false) : '';
   const inspectDelivery =
     selectedView === 'overview' &&
@@ -165,19 +182,6 @@ export function WorkItemDetail({
     ? item.timers.find((timer) => timer.status === 'pending')
     : undefined;
   const execution = item?.execution;
-  const pausedTaskId =
-    !closing &&
-    execution &&
-    execution.taskId === item?.activeTaskId &&
-    !execution.activeRunId &&
-    ['needs_attention', 'interrupted'].includes(execution.status)
-      ? execution.taskId
-      : '';
-  const workAllowanceUsed = Boolean(
-    pausedTaskId &&
-    item &&
-    item.usage.modelRequests >= item.budget.maxModelRequests,
-  );
   const earlierResult = Boolean(
     item?.result &&
     item.activeTaskId &&
@@ -193,7 +197,7 @@ export function WorkItemDetail({
   const workAgent =
     showStatus && item?.activeTaskId ? execution?.currentAgentName : '';
   const overviewFallback = item
-    ? workItemOverviewFallback(item, Boolean(editable))
+    ? workItemOverviewFallback(item, editable)
     : null;
 
   function openRecords(category?: string) {
@@ -211,180 +215,9 @@ export function WorkItemDetail({
     backButton.current?.focus({ preventScroll: true });
   }
 
-  function recoveryAction() {
-    if (!recovery) {
-      if (!editable || !pausedTaskId) return;
-      return {
-        label: workAllowanceUsed
-          ? 'Increase allowance…'
-          : 'Review and continue…',
-        open: () =>
-          workAllowanceUsed
-            ? openRecoveryView(() => manage('model-allowance'))
-            : onOpenTask(pausedTaskId),
-      };
-    }
-    switch (recovery.kind) {
-      case 'review_rule':
-      case 'daily_limit':
-        return {
-          label: 'Review rule…',
-          open: () => onReviewRule(recovery.sourceId),
-        };
-      case 'increase_allowance':
-      case 'renew_authorization':
-        if (editable)
-          return {
-            label:
-              recovery.kind === 'renew_authorization'
-                ? 'Review authorization…'
-                : 'Increase allowance…',
-            open: () =>
-              openRecoveryView(() =>
-                manage(workAllowanceUsed ? 'model-allowance' : 'allowance'),
-              ),
-          };
-        return;
-      case 'review_execution':
-        if (recovery.taskId && recovery.taskId === execution?.taskId) {
-          const taskId = recovery.taskId;
-          return {
-            label:
-              editable && taskId === pausedTaskId
-                ? 'Review and continue…'
-                : 'Review execution',
-            open: () => onOpenTask(taskId),
-          };
-        }
-        return {
-          label: 'View activity',
-          open: () => openRecoveryView(() => setView('activity')),
-        };
-      case 'review_activity':
-        return {
-          label: 'View activity',
-          open: () => openRecoveryView(() => setView('activity')),
-        };
-      case 'reminder':
-        if (editable && !item?.result)
-          return {
-            label: 'Start work…',
-            open: () => openRecoveryView(() => manage('start')),
-          };
-        return {
-          label: 'View activity',
-          open: () => openRecoveryView(() => setView('activity')),
-        };
-    }
-  }
-
-  const recoveryMessage =
-    recovery?.message ??
-    (item &&
-    workAllowanceUsed &&
-    executionError?.startsWith('The observed model step limit (')
-      ? `This attempt reached its step limit and used all ${item.budget.maxModelRequests} model requests for this Work.`
-      : executionError);
-  const recoveryControl = question ? undefined : recoveryAction();
-
   function more(button: HTMLButtonElement) {
-    const items: MenuItem[] = [];
-    if (editable && !closing) {
-      items.push(
-        { label: 'Allowance and access…', action: () => manage('allowance') },
-        {
-          label: 'Completion…',
-          disabled: Boolean(item?.activeTaskId),
-          action: () => manage('completion'),
-        },
-        {
-          label: item?.policyId ? 'Schedule follow-up…' : 'Set reminder…',
-          disabled: Boolean(item?.activeTaskId),
-          action: () => manage('reminder'),
-        },
-        { label: 'Add context…', action: () => manage('context') },
-        { label: 'Following…', action: () => manage('following') },
-        ...(policies.some(
-          (policy) =>
-            policy.enabled &&
-            policy.mode === 'auto' &&
-            policy.ownerUserId === user.id,
-        ) || item?.policyId
-          ? [
-              {
-                label: 'Automatic follow-up…',
-                disabled: !contextReady,
-                action: () => manage('automatic'),
-              },
-            ]
-          : []),
-        {
-          label: item?.activeTaskId ? 'Stop work…' : 'Stop following up…',
-          action: () => manage('stop'),
-        },
-      );
-    }
-    if (editable && !closing && item && !item.activeTaskId) {
-      if (recovery && !item.result && recoveryControl?.label !== 'Start work…')
-        items.push({ label: 'Start work…', action: () => manage('start') });
-      if (item.result && question?.kind !== 'completion')
-        items.push({
-          label: 'Request changes…',
-          action: () => manage('changes'),
-        });
-      if (
-        !item.completionWait &&
-        question?.kind !== 'completion' &&
-        (!item.result || item.completionMode !== 'human')
-      )
-        items.push({ label: 'Mark done…', action: () => manage('complete') });
-    }
-    if (editable && !closing && question && !item?.activeTaskId) {
-      items.push({
-        label: 'Answer and start work…',
-        action: () => manage('continue'),
-      });
-      if (question.kind === 'completion')
-        items.push({ label: 'Reply…', action: () => manage('reply') });
-    }
-    const delivery = item?.githubDelivery;
-    if (
-      delivery?.pullRequestUrl &&
-      (delivery.releaseUrl || delivery.deploymentUrl) &&
-      delivery.pullRequestUrl.startsWith('https://')
-    )
-      items.push({
-        label: 'Open pull request',
-        action: () => {
-          window.open(delivery.pullRequestUrl, '_blank', 'noopener,noreferrer');
-        },
-      });
-    if (
-      delivery?.releaseUrl &&
-      delivery.deploymentUrl &&
-      delivery.releaseUrl.startsWith('https://')
-    )
-      items.push({
-        label: 'Open release',
-        action: () => {
-          window.open(delivery.releaseUrl, '_blank', 'noopener,noreferrer');
-        },
-      });
-    if (selectedView !== 'records')
-      items.push({
-        label: 'Records',
-        action: () => openRecords(),
-      });
-    if (onOpenRoom) items.push({ label: 'Open Room', action: onOpenRoom });
-    items.push({
-      label: 'Refresh',
-      action: () => {
-        setRetry((value) => value + 1);
-        void itemRead.refresh();
-      },
-    });
     const rect = button.getBoundingClientRect();
-    desktop.contextMenu(items, { x: rect.left, y: rect.bottom });
+    desktop.contextMenu(menuItems(), { x: rect.left, y: rect.bottom });
   }
 
   const actions = item && (
@@ -403,7 +236,7 @@ export function WorkItemDetail({
       managementSection={managementSection}
       onManage={manage}
       recoveryActive={Boolean(recovery)}
-      readOnly={!editable || Boolean(closing)}
+      readOnly={!editable || closing}
     />
   );
   const leadWithDecision = Boolean(question && selectedView === 'overview');
@@ -424,7 +257,7 @@ export function WorkItemDetail({
             {selectedView !== 'activity' &&
               !(
                 selectedView === 'overview' &&
-                recoveryControl?.label === 'View activity'
+                recoveryControl?.target === 'activity'
               ) && (
                 <Button
                   variant="text"
@@ -448,15 +281,7 @@ export function WorkItemDetail({
       </div>
       {error && (
         <p className="app-error" role="alert">
-          {error}{' '}
-          <Button
-            onClick={() => {
-              setRetry((value) => value + 1);
-              void itemRead.refresh();
-            }}
-          >
-            Retry work
-          </Button>
+          {error} <Button onClick={refresh}>Retry work</Button>
         </p>
       )}
       {!item && !error && <p role="status">Loading work…</p>}
@@ -571,7 +396,7 @@ export function WorkItemDetail({
                       })
                     }
                     editable={owner}
-                    closing={Boolean(closing)}
+                    closing={closing}
                     onReviewScope={() => manage('allowance')}
                     onProjectSettings={onProjectSettings}
                     canRepair={

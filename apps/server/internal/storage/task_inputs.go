@@ -35,23 +35,6 @@ func taskInputRange(ctx context.Context, q *sqlgen.Queries, id string, after, th
 	return inputs, nil
 }
 
-// TaskInputs reads a frozen range for preparation, never a moving input tail.
-func (s *Store) TaskInputs(ctx context.Context, id string, after, through int64) ([]TaskInput, error) {
-	t, err := getTask(ctx, s.queries(), id)
-	if err != nil {
-		return nil, err
-	}
-	if after < 0 || through < after || through > t.InputRevision {
-		return nil, problem("invalid_page", "The input range is outside this collaboration.")
-	}
-	// Legacy preparation still delivers the entire bounded prefix. Larger
-	// histories require the batch protocol before admission limits can change.
-	if through-after > 128 {
-		return nil, problem("task_pagination_required", "This input range requires bounded round preparation.")
-	}
-	return taskInputRange(ctx, s.queries(), id, after, through, 128)
-}
-
 // TaskInputsPage is snapshot-bounded. The transport owns caller authorization.
 func (s *Store) TaskInputsPage(ctx context.Context, id string, after int64, through *int64, limit int) (TaskInputPage, error) {
 	page := TaskInputPage{Items: []TaskInput{}}
@@ -118,23 +101,6 @@ func taskInputsPage(ctx context.Context, q *sqlgen.Queries, t CollaborationTask,
 	return page, nil
 }
 
-func taskOutput(ctx context.Context, q *sqlgen.Queries, t CollaborationTask, err error, paged bool) (CollaborationTask, error) {
-	if err != nil || paged {
-		t.Inputs = nil
-		return t, err
-	}
-	if t.InputRevision > 128 || t.InputBytes > 64<<10 {
-		return t, problem("task_pagination_required", "Refresh Camp to read this collaboration's input pages.")
-	}
-	// Legacy receipts carry their own originals. New receipts reference the
-	// append-only log at their accepted revision, never today's latest inputs.
-	if int64(len(t.Inputs)) == t.InputRevision && t.Inputs != nil {
-		return t, nil
-	}
-	t.Inputs, err = taskInputRange(ctx, q, t.ID, 0, t.InputRevision, 129)
-	return t, err
-}
-
 type TaskRunSummary struct {
 	ID             string `json:"id"`
 	AgentID        string `json:"agentId"`
@@ -196,16 +162,6 @@ func (s *Store) TaskRunsPage(ctx context.Context, id, cursor string, limit int) 
 	return page, nil
 }
 
-func validateInputProtocol(version int, paged bool) error {
-	if version < 0 || version > 1 {
-		return problem("invalid_task", "Unsupported task input protocol.")
-	}
-	if version == 1 && !paged {
-		return problem("task_pagination_required", "Use summary responses with the bounded input protocol.")
-	}
-	return nil
-}
-
 // TaskBatchInputs validates the entire frozen batch before constructing a brief.
 func (s *Store) TaskBatchInputs(ctx context.Context, id string, after, through int64) ([]TaskInput, error) {
 	t, err := getTask(ctx, s.queries(), id)
@@ -223,25 +179,6 @@ func (s *Store) TaskBatchInputs(ctx context.Context, id string, after, through i
 		return nil, problem("invalid_task", "The frozen input batch exceeds its budget.")
 	}
 	return inputs, nil
-}
-
-func taskInputRunnerCompatible(capabilities string, version int) error {
-	if version == 0 {
-		return nil
-	}
-	if version != 1 {
-		return problem("invalid_task", "Unsupported task input protocol.")
-	}
-	var caps struct {
-		TaskInputsVersion int `json:"taskInputsVersion"`
-	}
-	if err := json.Unmarshal([]byte(capabilities), &caps); err != nil {
-		return err
-	}
-	if caps.TaskInputsVersion != 1 {
-		return problem("runner_upgrade_required", "Update the assigned Runner to process bounded task inputs.")
-	}
-	return nil
 }
 
 // taskInputBatch plans by the actual JSON array bytes used by TaskBrief, rather

@@ -10,16 +10,15 @@ import (
 
 func TestWorkResultReviewsFollowTheExactPublication(t *testing.T) {
 	s, owner, reviewer, room, writer, _ := taskFixture(t)
-	work, err := s.CreateWorkItem(owner, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Prepare the handover", CompletionMode: "human"})
+	work, err := s.CreateWorkItem(owner, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Prepare the handover", CompletionMode: "human"}, orchestration.ExecutionBudget{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	work = decideTestWork(t, s, owner, work, orchestration.WorkItemOperation{Kind: "execute", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
-	task, err := s.GetTaskState(owner, work.ActiveTaskID)
+	task, err := s.GetTask(owner, work.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	const path = "handover.md"
 	const secondPath = "notes.md"
 	version := strings.Repeat("b", 40)
@@ -34,7 +33,7 @@ func TestWorkResultReviewsFollowTheExactPublication(t *testing.T) {
 	}
 	_, err = s.ReadWorkResultReviews(owner, room.ID, work.ID, room.ResourceID, version)
 	requireCode(t, err, "revision_conflict")
-	finishTaskTestRound(t, s, task, version, CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Ready.", ArtifactPaths: []string{path, secondPath}})
+	finishTaskTestRound(t, s, task, version, orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Ready.", ArtifactPaths: []string{path, secondPath}})
 	if err := s.ReconcileTask(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -41,7 +40,6 @@ type nativeWorkspace struct {
 	provider                          *nativeWorkspaceProvider
 	root, directory, references, jobs string
 	readOnly, sealed, closed          bool
-	retain                            bool
 	mu                                sync.Mutex
 	failure                           error
 }
@@ -76,26 +74,15 @@ func openNativeWorkspace(ctx context.Context, config Config) (workspace.Provider
 	if err != nil || len(helper) == 0 {
 		return nil, errors.New("The native process owner is missing")
 	}
-	dshIdentity, err := dsh.RuntimeIdentity(ctx, config.RuntimeDir)
+	dshIdentity, err := dsh.RuntimeIdentity(ctx, config.RuntimeDir, config.NodePath)
 	if err != nil {
 		return nil, err
-	}
-	output, err := exec.CommandContext(ctx, config.NodePath, "--version").Output()
-	if err != nil || strings.TrimSpace(string(output)) != "v"+projectenv.NodeVersion {
-		return nil, errors.New("Native execution requires the pinned Node runtime")
 	}
 	fingerprint := sha256.New()
 	_, _ = fingerprint.Write(helper)
 	_, _ = io.WriteString(fingerprint, dshIdentity)
 	_, _ = io.WriteString(fingerprint, "camp-native-local-v5-state-scope\x00"+config.NodePath)
-	protectedRoot := config.DataDir
-	if config.WorkerDataRoot != "" {
-		protectedRoot, err = filepath.EvalSymlinks(config.WorkerDataRoot)
-		if err != nil || !containsPath(protectedRoot, config.DataDir) {
-			return nil, errors.New("Worker storage must contain native private execution storage")
-		}
-	}
-	config.ToolRoots, err = ResolveToolRoots(protectedRoot, config.ToolRoots)
+	config.ToolRoots, err = ResolveToolRoots(config.DataDir, config.ToolRoots)
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +245,7 @@ func (w *nativeWorkspace) Call(ctx context.Context, request sandboxexec.Request,
 		return sandboxexec.Frame{}, err
 	}
 	toolRoots := append([]string{filepath.Dir(w.provider.config.NodePath)}, w.provider.config.ToolRoots...)
-	pnpm, findErr := projectenv.FindPnpm(w.provider.config.RuntimeDir)
+	pnpm, findErr := projectenv.FindPnpm(w.provider.config.ProjectRuntimeDir)
 	if findErr == nil {
 		toolRoots = append(toolRoots, filepath.Dir(pnpm))
 	}
@@ -322,10 +309,6 @@ func (w *nativeWorkspace) Call(ctx context.Context, request sandboxexec.Request,
 }
 
 func (w *nativeWorkspace) Capture(ctx context.Context, target, message string, excluded []string) (workspace.Archive, error) {
-	return w.captureDirectory(ctx, w.directory, target, excluded)
-}
-
-func (w *nativeWorkspace) captureDirectory(ctx context.Context, directory, target string, excluded []string) (workspace.Archive, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if err := w.sealLocked(ctx); err != nil {
@@ -336,7 +319,7 @@ func (w *nativeWorkspace) captureDirectory(ctx context.Context, directory, targe
 		return workspace.Archive{}, err
 	}
 	hash := sha256.New()
-	err = resources.WriteArchiveWithPolicy(ctx, directory, io.MultiWriter(file, hash), resources.Policy{ExcludeNames: excluded})
+	err = resources.WriteArchiveWithPolicy(ctx, w.directory, io.MultiWriter(file, hash), resources.Policy{ExcludeNames: excluded})
 	if err == nil {
 		err = file.Sync()
 	}
@@ -347,12 +330,6 @@ func (w *nativeWorkspace) captureDirectory(ctx context.Context, directory, targe
 		return workspace.Archive{}, err
 	}
 	return workspace.Archive{ArchivePath: target, Bytes: stat.Size(), SHA256: hex.EncodeToString(hash.Sum(nil))}, nil
-}
-
-func (w *nativeWorkspace) seal(ctx context.Context) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.sealLocked(ctx)
 }
 
 func (w *nativeWorkspace) sealLocked(ctx context.Context) error {
@@ -380,17 +357,6 @@ func (w *nativeWorkspace) Close(ctx context.Context) error {
 		w.failure = err
 		w.provider.unsafe(err)
 		return err
-	}
-	if w.retain {
-		recovery := filepath.Join(w.provider.config.DataDir, "native-recovery")
-		if err := os.MkdirAll(recovery, 0700); err != nil {
-			return err
-		}
-		retained, err := os.MkdirTemp(recovery, "checkpoint-")
-		if err != nil {
-			return err
-		}
-		return os.Rename(w.root, filepath.Join(retained, "workspace-state"))
 	}
 	return os.RemoveAll(w.root)
 }

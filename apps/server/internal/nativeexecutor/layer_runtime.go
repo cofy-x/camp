@@ -6,22 +6,17 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
-	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/dsh"
 	"github.com/cofy-x/camp/apps/server/internal/execution"
 	"github.com/cofy-x/camp/apps/server/internal/layerfs"
-	"github.com/cofy-x/camp/apps/server/internal/projectenv"
 )
 
 type layerRuntime struct {
 	config      Config
-	bridge      *layerfs.Bridge
-	docker      *layerfs.Docker
+	layer       *layerfs.Runtime
 	helper      []byte
 	mu          sync.Mutex
 	unavailable error
@@ -31,26 +26,10 @@ type layerRuntime struct {
 }
 
 func openLayerRuntime(ctx context.Context, config Config) (*layerRuntime, error) {
-	var err error
-	for _, value := range []*string{&config.DataDir, &config.RuntimeDir, &config.LayerFSRuntimeDir, &config.SandboxHelper} {
-		if *value == "" {
-			return nil, errors.New("Native execution requires the pinned DSH and LayerFS runtimes and sandbox helper")
-		}
-		*value, err = filepath.Abs(*value)
-		if err != nil {
-			return nil, err
-		}
+	if config.LayerFSRuntimeDir == "" {
+		return nil, errors.New("Install the pinned LayerFS runtime before starting this Runner")
 	}
-	if config.NodePath == "" {
-		config.NodePath = "node"
-	}
-	if !filepath.IsAbs(config.NodePath) {
-		config.NodePath, err = exec.LookPath(config.NodePath)
-		if err != nil {
-			return nil, err
-		}
-	}
-	config.NodePath, err = filepath.EvalSymlinks(config.NodePath)
+	runtimeDir, err := filepath.Abs(config.LayerFSRuntimeDir)
 	if err != nil {
 		return nil, err
 	}
@@ -64,71 +43,29 @@ func openLayerRuntime(ctx context.Context, config Config) (*layerRuntime, error)
 	if len(helper) == 0 {
 		return nil, errors.New("The sandbox helper is empty")
 	}
-	dshIdentity, err := dsh.RuntimeIdentity(ctx, config.RuntimeDir)
+	dshIdentity, err := dsh.RuntimeIdentity(ctx, config.RuntimeDir, config.NodePath)
 	if err != nil {
 		return nil, err
 	}
-	versionCmd := exec.CommandContext(ctx, config.NodePath, "--version")
-	version, err := versionCmd.Output()
-	if err != nil || strings.TrimSpace(string(version)) != "v"+projectenv.NodeVersion {
-		return nil, errors.New("Native execution requires the pinned Node runtime")
+	if err = execution.Available(ctx, config.NodePath, config.Lock); err != nil {
+		return nil, err
 	}
-	layerManifest, err := os.ReadFile(filepath.Join(config.LayerFSRuntimeDir, "installed.json"))
+	layer, err := layerfs.Open(ctx, layerfs.Config{
+		RuntimeDir: runtimeDir, DataRoot: config.DataDir, Home: filepath.Join(config.DataDir, "layerfs"), Docker: config.DockerSocket,
+	})
 	if err != nil {
-		return nil, errors.New("Install the pinned LayerFS runtime before starting this Runner")
+		return nil, err
 	}
 	fingerprintHash := sha256.New()
 	_, _ = fingerprintHash.Write(helper)
 	_, _ = fingerprintHash.Write([]byte(dshIdentity))
-	_, _ = fingerprintHash.Write(layerManifest)
+	_, _ = fingerprintHash.Write([]byte(layer.Identity()))
 	_, _ = fingerprintHash.Write([]byte("camp-coordination-v1"))
-	if config.DockerSocket == "" {
-		config.DockerSocket = "/var/run/docker.sock"
-	}
-	docker, err := layerfs.NewDocker(config.DockerSocket)
-	if err != nil {
-		return nil, err
-	}
-	bridge, err := layerfs.OpenBridge(ctx, layerfs.BridgeConfig{Node: config.NodePath, RuntimeDir: config.LayerFSRuntimeDir, DataRoot: config.DataDir, Home: filepath.Join(config.DataDir, "layerfs"), Docker: config.DockerSocket})
-	if err == nil {
-		err = bridge.Reset(ctx)
-	}
-	if err == nil {
-		var probeDir string
-		probeDir, err = os.MkdirTemp(config.DataDir, ".probe-")
-		if err == nil {
-			defer os.RemoveAll(probeDir)
-			err = os.Mkdir(filepath.Join(probeDir, "project"), 0700)
-		}
-		if err == nil {
-			err = execution.Available(ctx, execution.Config{RuntimeDir: config.RuntimeDir, NodePath: config.NodePath}, probeDir, config.Lock)
-		}
-	}
-	if err != nil {
-		if bridge != nil {
-			_ = bridge.Close()
-		}
-		docker.Close()
-		return nil, err
-	}
-	return &layerRuntime{config: config, bridge: bridge, docker: docker, helper: helper, projects: map[string]*preparedUsage{}, fingerprint: hex.EncodeToString(fingerprintHash.Sum(nil))}, nil
+	return &layerRuntime{config: config, layer: layer, helper: helper, projects: map[string]*preparedUsage{}, fingerprint: hex.EncodeToString(fingerprintHash.Sum(nil))}, nil
 }
 
 func (e *layerRuntime) Fingerprint() string { return e.fingerprint }
-
-func (e *layerRuntime) Close() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	var cleanupErr error
-	for id, usage := range e.projects {
-		if usage.active == 0 {
-			cleanupErr = errors.Join(cleanupErr, e.bridge.RemoveProject(ctx, id))
-		}
-	}
-	err := errors.Join(cleanupErr, e.bridge.Close())
-	e.docker.Close()
-	return err
-}
+func (e *layerRuntime) Close() error        { return e.layer.Close() }
 
 func (e *layerRuntime) Ready() error { e.mu.Lock(); defer e.mu.Unlock(); return e.unavailable }
 func (e *layerRuntime) unsafe(err error) {

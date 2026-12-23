@@ -13,11 +13,11 @@ func TestWorkTaskOriginFreezesKnownRequesterNameAndReceipt(t *testing.T) {
 	s, admin, _, room, writer, _ := taskFixture(t)
 	requester, _ := UserFromContext(admin)
 	in := orchestration.WorkItemInput{RequestID: newID(), Goal: "Build a notes application.", Start: true, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
-	w, err := s.CreateWorkItemWithBudget(admin, room.ID, in, roomBudget)
+	w, err := s.CreateWorkItem(admin, room.ID, in, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.GetTaskState(admin, w.ActiveTaskID)
+	task, err := s.GetTask(admin, w.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,16 +31,16 @@ func TestWorkTaskOriginFreezesKnownRequesterNameAndReceipt(t *testing.T) {
 	if _, err = s.db.ExecContext(admin, "UPDATE users SET name=? WHERE id=?", renamed, requester.ID); err != nil {
 		t.Fatal(err)
 	}
-	replayed, err := s.CreateWorkItemWithBudget(admin, room.ID, in, roomBudget)
+	replayed, err := s.CreateWorkItem(admin, room.ID, in, roomBudget)
 	if err != nil || replayed.ActiveTaskID != task.ID {
 		t.Fatal("profile change reinterpreted a creation receipt", replayed, err)
 	}
 	in.RequestID = newID()
-	second, err := s.CreateWorkItemWithBudget(admin, room.ID, in, roomBudget)
+	second, err := s.CreateWorkItem(admin, room.ID, in, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondTask, err := s.GetTaskState(admin, second.ActiveTaskID)
+	secondTask, err := s.GetTask(admin, second.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,11 +88,11 @@ func TestTaskOriginNameDoesNotGuessAnotherActorOrReplaceSnapshot(t *testing.T) {
 func TestMessageWorkOriginIsExactReadProjectionAndKeepsUnknownHistory(t *testing.T) {
 	s, admin, _, room, writer, _ := taskFixture(t)
 	in := orchestration.WorkItemInput{RequestID: newID(), Goal: "Build a notes application.", Start: true, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
-	w, err := s.CreateWorkItemWithBudget(admin, room.ID, in, roomBudget)
+	w, err := s.CreateWorkItem(admin, room.ID, in, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.GetTaskState(admin, w.ActiveTaskID)
+	task, err := s.GetTask(admin, w.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestMessageWorkOriginIsExactReadProjectionAndKeepsUnknownHistory(t *testing
 	if _, err = s.db.ExecContext(admin, "UPDATE messages SET author_name='' WHERE id=?", task.OriginMessageID); err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.OperateTask(admin, task.ID, "inputs", TaskOperation{RequestID: newID(), InputProtocol: 1, PagedResponse: true, Content: "Use a small, readable layout."})
+	_, err = s.OperateTask(admin, task.ID, "inputs", orchestration.TaskOperation{RequestID: newID(), Content: "Use a small, readable layout."})
 	if err != nil {
 		t.Fatal(err)
 	}

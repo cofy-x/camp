@@ -19,7 +19,7 @@ type preparedUsage struct {
 func (m *layerRuntime) acquirePreparedProject(ctx context.Context, request layerfs.PrepareRequest) (layerfs.PreparedProject, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	prepared, err := m.bridge.Prepare(ctx, request)
+	prepared, err := m.layer.Prepare(ctx, request)
 	if err != nil {
 		m.unavailable = err
 		return prepared, err
@@ -49,11 +49,11 @@ func (m *layerRuntime) releasePreparedProject(ctx context.Context, id string) er
 		m.clock++
 		usage.used = m.clock
 	}
-	return m.prunePreparedProjects(ctx, m.bridge.RemoveProject)
+	return m.prunePreparedProjects(ctx, m.layer.RemoveProject)
 }
 
-// The public SDK also refuses removal if any incomplete or active workspace
-// receipt exists. Failed cleanup therefore retains the entry and fails closed.
+// RemoveProject refuses active and incomplete workspaces. Retain the entry
+// until removal is confirmed.
 func (m *layerRuntime) prunePreparedProjects(ctx context.Context, remove func(context.Context, string) error) error {
 	for {
 		idle, oldest, expired := 0, "", ""

@@ -49,7 +49,7 @@ func (m *Manager) startPreparation(ctx context.Context, run storage.Run, a stora
 		return problem("run_busy", "Input preparation is occupied.")
 	}
 	var err error
-	a, err = m.store.FreezeAttemptPreparation(ctx, a.ID)
+	a, err = m.store.PreparingAttempt(ctx, a.ID)
 	if err != nil {
 		return err
 	}

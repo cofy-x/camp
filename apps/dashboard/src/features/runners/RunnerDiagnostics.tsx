@@ -28,7 +28,6 @@ export function RunnerDiagnostics({
   const failure = error || sourcesRead.error;
   const readiness = runner.capabilities.readiness;
   const adapters = runnerAdapters(runner);
-  const observedRunId = runner.firstTaskRunId || runner.earlierTaskRunId;
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -38,11 +37,11 @@ export function RunnerDiagnostics({
     };
   }, []);
 
-  async function openObservedTask() {
-    if (!observedRunId) return;
+  async function openSuccessfulTask() {
+    if (!runner.firstTaskRunId) return;
     const activation = getActivationRevision();
     try {
-      const { run } = await workspaceApi.runSummary(observedRunId);
+      const { run } = await workspaceApi.runSummary(runner.firstTaskRunId);
       if (!mounted.current || getActivationRevision() !== activation) return;
       await team.navigate({
         app: 'workspace',
@@ -107,28 +106,6 @@ export function RunnerDiagnostics({
             <dd>{adapters.layerfsVersion}</dd>
           </>
         )}
-        {runner.capabilities.installation?.version && (
-          <>
-            <dt>Reported release</dt>
-            <dd>{runner.capabilities.installation.version}</dd>
-          </>
-        )}
-        {runner.capabilities.installation?.sourceCommit && (
-          <>
-            <dt>Source commit</dt>
-            <dd>
-              <code>{runner.capabilities.installation.sourceCommit}</code>
-            </dd>
-          </>
-        )}
-        {runner.capabilities.installation?.runtimeSHA256 && (
-          <>
-            <dt>Runtime digest</dt>
-            <dd>
-              <code>{runner.capabilities.installation.runtimeSHA256}</code>
-            </dd>
-          </>
-        )}
       </dl>
       {readiness && (
         <section className="camp-runner-section" aria-label="Execution checks">
@@ -155,15 +132,11 @@ export function RunnerDiagnostics({
           <p>
             {runner.firstTaskSucceededAt
               ? `Verified by completed native work · ${observedAt(runner.firstTaskSucceededAt)}`
-              : runner.earlierTaskRunId
-                ? `Earlier success · runtime not recorded · ${observedAt(runner.earlierTaskSucceededAt)}`
-                : 'No verified native work recorded for this Runner.'}
+              : 'No verified native work recorded for this Runner.'}
           </p>
-          {observedRunId && (
-            <Button variant="text" onClick={() => void openObservedTask()}>
-              {runner.firstTaskRunId
-                ? 'View Successful Task'
-                : 'View Earlier Task'}
+          {runner.firstTaskRunId && (
+            <Button variant="text" onClick={() => void openSuccessfulTask()}>
+              View Successful Task
             </Button>
           )}
         </section>

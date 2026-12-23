@@ -57,7 +57,7 @@ Commands:
   serve     Start the service (use "serve --help" for options)
   doctor    Check local Server prerequisites without changing data
   open      Open the browser address (use --print on headless hosts)
-  runner    Install, connect, run, or inspect a Camp Runner
+  runner    Connect, run, or inspect a Camp Runner
   service   Explicitly manage the local Mac Server background service
   storage   Inspect or maintain stopped Server storage
   help      Show this help (--help, -h)

@@ -21,7 +21,7 @@ func (m *Manager) recover(ctx context.Context) error {
 			}
 		}
 	}
-	return m.store.InterruptLegacyLocalRuns(ctx)
+	return nil
 }
 func (m *Manager) schedule() {
 	defer close(m.done)
@@ -115,16 +115,6 @@ func (m *Manager) tick(ctx context.Context) error {
 	}
 	canPrepare := count < m.config.Concurrency && m.currentPreparation() == nil
 	for _, run := range queued {
-		if run.RunnerID == "" {
-			// Historical local requests retain their origin. Close a revoked
-			// request from its stored intent without selecting a Runner.
-			if run.CancellationReason != "" {
-				if _, err := m.store.CancelRemoteRun(ctx, run.ID, run.CancellationReason); err != nil {
-					return err
-				}
-			}
-			continue
-		}
 		if !canPrepare || !m.IsOnline(run.RunnerID) {
 			continue
 		}
@@ -140,7 +130,7 @@ func (m *Manager) tick(ctx context.Context) error {
 		claimed, a, err := m.store.ClaimRemoteRun(ctx, run.ID, run.RunnerID, m.config.LeaseDuration)
 		if err != nil {
 			switch errorCode(err) {
-			case "runner_upgrade_required", "runner_unavailable", "run_busy", "resource_busy", "run_finished", "agent_unavailable":
+			case "runner_unavailable", "run_busy", "resource_busy", "run_finished", "agent_unavailable":
 				continue
 			default:
 				return err

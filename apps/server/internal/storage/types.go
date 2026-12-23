@@ -1,17 +1,14 @@
 package storage
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
+)
 
 const MaxTextSize = 1 << 20
 
-// Error describes a rejected storage operation without choosing an HTTP status.
-type Error struct {
-	Code, Message string
-}
-
-func (e *Error) Error() string { return e.Message }
-
-func problem(code, message string) error { return &Error{Code: code, Message: message} }
+func problem(code, message string) error { return rejection.New(code, message) }
 
 type Preferences struct {
 	Wallpaper    string `json:"wallpaper"`

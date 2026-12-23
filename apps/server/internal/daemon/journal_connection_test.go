@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"os"
@@ -30,68 +29,40 @@ func TestJournalReplacementConnectionPreservesConstraints(t *testing.T) {
 	}
 }
 
-func TestJournalDoesNotAbandonLegacyDisplacedReceipts(t *testing.T) {
-	directory := filepath.Join(t.TempDir(), "runner?legacy")
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		t.Fatal(err)
-	}
+func TestSetupRefusesUnknownJournalWithoutChangingIdentity(t *testing.T) {
+	directory := t.TempDir()
 	name := filepath.Join(directory, "journal.sqlite")
-	if err := os.WriteFile(name, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	legacyName, _, _ := strings.Cut(name, "?")
-	legacy, err := sql.Open("sqlite", name)
+	db, err := sql.Open("sqlite", name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := legacy.Exec(journalSchema); err != nil {
-		legacy.Close()
+	if _, err := db.Exec("CREATE TABLE retained (value TEXT)"); err != nil {
 		t.Fatal(err)
 	}
-	command := testCommand()
-	if _, err := (&journal{db: legacy}).accept(t.Context(), command); err != nil {
-		legacy.Close()
-		t.Fatal(err)
-	}
-	if err := legacy.Close(); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.ReadFile(legacyName)
-	if err != nil {
+	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if j, err := openJournal(directory); err == nil {
 		j.db.Close()
-		t.Fatal("started a new journal while the old receipts were displaced")
-	} else if !strings.Contains(err.Error(), "legacy Runner journal") {
+		t.Fatal("Initialized a populated, unversioned journal")
+	}
+	if registration, err := BeginSetup(t.Context(), Config{DataDir: directory}, nil, ""); err == nil {
+		registration.Close()
+		t.Fatal("Created an identity over a journal without its registration")
+	} else if !strings.Contains(err.Error(), "journal") {
 		t.Fatal(err)
 	}
-	after, err := os.ReadFile(legacyName)
-	if err != nil || !bytes.Equal(before, after) {
-		t.Fatal("legacy journal was changed", err)
+	if _, err := os.Stat(filepath.Join(directory, "daemon.json")); !os.IsNotExist(err) {
+		t.Fatal("Unexpected registration", err)
 	}
-	if info, err := os.Stat(name); err != nil || info.Size() != 0 {
-		t.Fatal("literal journal was initialized before legacy recovery", err)
-	}
-	if err := os.WriteFile(name, []byte("An incomplete attempted recovery"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if j, err := openJournal(directory); err == nil {
-		j.db.Close()
-		t.Fatal("a nonempty replacement hid the displaced journal")
-	} else if !strings.Contains(err.Error(), "legacy Runner journal") {
-		t.Fatal(err)
-	}
-	if err := os.Rename(legacyName, name); err != nil {
-		t.Fatal(err)
-	}
-	j, err := openJournal(directory)
+	db, err = sql.Open("sqlite", name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer j.db.Close()
-	if created, err := j.accept(t.Context(), command); err != nil || created {
-		t.Fatalf("recovering the old journal lost command deduplication: %v %v", created, err)
+	defer db.Close()
+	var table string
+	if err := db.QueryRow("SELECT name FROM sqlite_schema WHERE type='table'").Scan(&table); err != nil || table != "retained" {
+		t.Fatal("Journal contents changed", table, err)
 	}
 }
 

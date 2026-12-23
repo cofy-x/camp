@@ -38,7 +38,7 @@ func TestStorageAdvisoryPreservesReadinessAndFencesConnections(t *testing.T) {
 	if caps.Storage.ObservedAt != health.ObservedAt {
 		t.Fatal("Older report displaced current observation")
 	}
-	newer, err := s.ConnectRunner(ctx, runner.ID, RunnerConnection{StorageID: join.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true}`)})
+	newer, err := s.ConnectRunner(ctx, runner.ID, RunnerConnection{StorageID: join.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true,"fingerprint":"v1"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}

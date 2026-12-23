@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -14,8 +15,8 @@ type WorkExecutionIssue struct {
 }
 
 // CheckWorkExecution observes the proposed participants without creating a grant.
-// Admission repeats the route, permission and capability checks in its write transaction.
-func (s *Store) CheckWorkExecution(ctx context.Context, roomID string, ids []string, automatic bool) (issue *WorkExecutionIssue, err error) {
+// Admission repeats the route, permission and availability checks in its write transaction.
+func (s *Store) CheckWorkExecution(ctx context.Context, roomID string, ids []string) (issue *WorkExecutionIssue, err error) {
 	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		if e := requireActor(ctx, q, false); e != nil {
@@ -25,11 +26,8 @@ func (s *Store) CheckWorkExecution(ctx context.Context, roomID string, ids []str
 		if e != nil {
 			return missing(e, "The room")
 		}
-		participants, e := taskParticipants(ctx, q, room, ids)
-		if e == nil {
-			e = workCompletionRunnersCompatible(ctx, q, participants, automatic)
-		}
-		var blocked *Error
+		_, e = taskParticipants(ctx, q, room, ids)
+		var blocked *rejection.Error
 		if errors.As(e, &blocked) && blocked.Code != "invalid_task" {
 			issue = &WorkExecutionIssue{Code: blocked.Code, Message: blocked.Message}
 			return nil
@@ -37,20 +35,4 @@ func (s *Store) CheckWorkExecution(ctx context.Context, roomID string, ids []str
 		return e
 	})
 	return
-}
-
-func workCompletionRunnersCompatible(ctx context.Context, q *sqlgen.Queries, participants []TaskParticipant, automatic bool) error {
-	if !automatic {
-		return nil
-	}
-	for _, participant := range participants {
-		runner, err := q.GetRunner(ctx, participant.RunnerID)
-		if err != nil {
-			return err
-		}
-		if err = workCompletionRunnerCompatible(runner.Capabilities, true); err != nil {
-			return taskRunnerError(participant.Agent.Name, err)
-		}
-	}
-	return nil
 }

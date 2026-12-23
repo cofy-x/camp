@@ -38,7 +38,6 @@ export interface SourceEvent {
 }
 
 export type AssessmentOutcome =
-  | 'accept'
   | 'execute'
   | 'wait'
   | 'request_judgment'

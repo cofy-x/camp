@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -60,7 +61,7 @@ func TestResourceArchiveRequiresOneRetainedRevisionAndCurrentReadAccess(t *testi
 	if err != nil || disposition["filename"] != "camp-files-aaaaaaaaaaaa.zip" || response.Header().Get("Content-Type") != "application/zip" || response.Header().Get("Cache-Control") != "no-store" || !bytes.Equal(response.Body.Bytes(), content.Bytes()) {
 		t.Fatal("Archive headers or saved bytes changed", response.Header(), err)
 	}
-	service.err = &storage.Error{Code: "invalid_resource", Message: "The saved files could not be exported."}
+	service.err = rejection.New("invalid_resource", "The saved files could not be exported.")
 	response = teamRequest(t, f, f.memberCookie, "GET", path+"?commit="+commit, nil)
 	requireHTTP(t, response, http.StatusBadRequest)
 	if response.Header().Get("Content-Disposition") != "" || bytes.Contains(response.Body.Bytes(), content.Bytes()) {

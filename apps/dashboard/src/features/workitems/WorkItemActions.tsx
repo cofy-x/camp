@@ -1,16 +1,15 @@
-import { useId, useState } from 'react';
-import { Button, Checkbox, Select } from '@cofy-x/camp-platinum';
+import { useState } from 'react';
+import { Button } from '@cofy-x/camp-platinum';
 import { DraftRecovery } from '../../team/DraftRecovery';
 import type { AutomationPolicy } from '../automation/api';
 import type { Agent, WorkspaceStatus } from '../workspace/api';
-import { WorkGrant } from './WorkGrant';
-import { EvidenceChooser } from '../source-events/EvidenceChooser';
 import { WorkItemAllowance } from './WorkItemAllowance';
 import type { WorkOperation } from './useWorkItemOperation';
 import type { WorkItem } from './api';
 import { workDeliveryActive } from './presentation';
 import { useWorkAction } from './useWorkAction';
-import { legacyWorkIntent, workActionDraftPreview } from './workActionDraft';
+import { workActionDraftPreview } from './workActionDraft';
+import { WorkActionForm } from './WorkActionForm';
 
 export function WorkItemActions({
   item,
@@ -46,60 +45,7 @@ export function WorkItemActions({
   const [allowanceProblem, setAllowanceProblem] = useState('');
   const [allowanceDraft, setAllowanceDraft] = useState(false);
   const [allowanceRecoveryOpen, setAllowanceRecoveryOpen] = useState(false);
-  const followUpHelpId = useId();
-  const followUpRule = policies.find((policy) => policy.id === item.policyId);
-  const ruleMode = followUpRule?.enabled
-    ? followUpRule.mode
-    : followUpRule
-      ? 'off'
-      : 'unknown';
-  const followUpHelp = item.policyId
-    ? {
-        auto: 'The linked rule can resume work when due.',
-        observe: 'The linked rule can only assess the follow-up.',
-        off: 'The linked rule is off.',
-        unknown: 'Camp checks the linked rule when the follow-up is due.',
-      }[ruleMode]
-    : 'The reminder will appear in your Inbox.';
-  const {
-    settings,
-    question,
-    hasQuestion,
-    completionQuestion,
-    draft,
-    values,
-    savedIntent,
-    section,
-    intent,
-    content,
-    comment,
-    participants,
-    first,
-    newExecution,
-    contextDependent,
-    execution,
-    remaining,
-    expired,
-    exhausted,
-    disabled,
-    stale,
-    active,
-    availablePolicies,
-    chosenPolicyId,
-    policy,
-    executionUnavailable,
-    futureReminder,
-    reminderError,
-    setReminderError,
-    contentId,
-    questionTextId,
-    waitConditionId,
-    edit,
-    choose,
-    current,
-    submit,
-    labels,
-  } = useWorkAction({
+  const action = useWorkAction({
     item,
     readsActive,
     members,
@@ -113,6 +59,23 @@ export function WorkItemActions({
     recoveryActive,
     readOnly,
   });
+
+  const {
+    question,
+    hasQuestion,
+    completionQuestion,
+    draft,
+    savedIntent,
+    section,
+    intent,
+    content,
+    comment,
+    disabled,
+    active,
+    questionTextId,
+    edit,
+    choose,
+  } = action;
   const savedInput = workActionDraftPreview(draft.value);
   const editingAllowance =
     view === 'manage' && ['allowance', 'model-allowance'].includes(section);
@@ -216,340 +179,17 @@ export function WorkItemActions({
           </div>
         )}
       {!readOnly && intent && (
-        <form
-          className="work-item-form"
-          aria-label="Next step"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit();
-          }}
-        >
-          {values.kind && !legacyWorkIntent[values.kind] && (
-            <details>
-              <summary>Earlier saved decision</summary>
-              <p>{values.reason}</p>
-              <p>{values.question}</p>
-            </details>
-          )}
-          {stale && (
-            <p className="app-error" role="alert">
-              This work changed. Your input is preserved. Review its current
-              state before continuing.{' '}
-              <Button disabled={disabled} onClick={current}>
-                Use current state
-              </Button>
-            </p>
-          )}
-          <fieldset disabled={disabled}>
-            {intent === 'answer' || intent === 'answer_continue' ? (
-              <>
-                <label
-                  htmlFor={contentId}
-                  className={
-                    view === 'overview' && hasQuestion
-                      ? 'visually-hidden'
-                      : undefined
-                  }
-                >
-                  Your answer
-                </label>
-                <textarea
-                  id={contentId}
-                  aria-describedby={
-                    view === 'overview' && hasQuestion
-                      ? questionTextId
-                      : undefined
-                  }
-                  className="p9-field"
-                  rows={3}
-                  required
-                  maxLength={16000}
-                  value={content}
-                  onChange={(event) => edit({ content: event.target.value })}
-                />
-                {question?.kind === 'task' && (
-                  <p>
-                    Continues the current work session within its existing
-                    allowance.
-                  </p>
-                )}
-                {question?.kind !== 'task' &&
-                  intent === 'answer' &&
-                  item.policyId && (
-                    <p>
-                      The automatic rule may continue work after your answer.
-                    </p>
-                  )}
-              </>
-            ) : intent === 'completion' ? (
-              <>
-                <Select
-                  label="Completion"
-                  value={
-                    values.completionMode ??
-                    (item.completionMode === 'automatic'
-                      ? 'automatic'
-                      : 'human')
-                  }
-                  onChange={(event) =>
-                    edit({
-                      completionMode: event.target.value as
-                        'automatic' | 'human',
-                    })
-                  }
-                >
-                  <option value="automatic">When the goal is met</option>
-                  <option value="human">I'll confirm</option>
-                </Select>
-                <label>
-                  Complete when
-                  <textarea
-                    className="p9-field"
-                    rows={2}
-                    value={values.completionCriteria ?? item.completionCriteria}
-                    placeholder="Use the goal"
-                    onChange={(event) =>
-                      edit({ completionCriteria: event.target.value })
-                    }
-                  />
-                </label>
-                <p>
-                  Applies to future work sessions. Existing questions and
-                  results stay recorded.
-                </p>
-              </>
-            ) : intent === 'wait' ? (
-              <>
-                <label>
-                  {item.policyId ? 'Follow up at' : 'Remind me at'}
-                  <input
-                    className="p9-field"
-                    aria-describedby={followUpHelpId}
-                    type="datetime-local"
-                    required
-                    step={1}
-                    value={values.resumeAt ?? ''}
-                    onChange={(event) => {
-                      setReminderError('');
-                      edit({ resumeAt: event.target.value });
-                    }}
-                  />
-                </label>
-                <div className="automation-input">
-                  <label htmlFor={waitConditionId}>
-                    Waiting for (optional)
-                  </label>
-                  <textarea
-                    id={waitConditionId}
-                    className="p9-field"
-                    rows={2}
-                    value={values.waitCondition ?? ''}
-                    onChange={(event) =>
-                      edit({ waitCondition: event.target.value })
-                    }
-                  />
-                </div>
-                <p id={followUpHelpId}>{followUpHelp}</p>
-              </>
-            ) : intent === 'attach' || intent === 'follow' ? (
-              <>
-                <EvidenceChooser
-                  roomId={item.roomId}
-                  selected={values.evidenceIds ?? []}
-                  onChange={(evidenceIds) =>
-                    edit({
-                      evidenceIds,
-                      intent:
-                        evidenceIds.length === 1 && intent === 'follow'
-                          ? 'follow'
-                          : 'attach',
-                    })
-                  }
-                  initiallyOpen
-                />
-                {values.evidenceIds?.length === 1 && (
-                  <Checkbox
-                    label="Follow this conversation"
-                    checked={intent === 'follow'}
-                    onChange={(event) =>
-                      edit({
-                        intent: event.target.checked ? 'follow' : 'attach',
-                      })
-                    }
-                  />
-                )}
-                {intent === 'follow' && (
-                  <p>
-                    Future events in this conversation will be added as context.
-                    {item.policyId ? ' The automatic rule may start work.' : ''}
-                  </p>
-                )}
-              </>
-            ) : intent === 'delegate' ? (
-              <>
-                <Select
-                  label="Automatic follow-up"
-                  disabled={!contextReady}
-                  value={chosenPolicyId}
-                  onChange={(event) => edit({ policyId: event.target.value })}
-                >
-                  <option value="">I'll decide</option>
-                  {availablePolicies.map((policy) => (
-                    <option key={policy.id} value={policy.id}>
-                      {policy.sourceId === 'room'
-                        ? 'Room rule'
-                        : policy.sourceId}
-                    </option>
-                  ))}
-                  {chosenPolicyId &&
-                    !availablePolicies.some(
-                      (policy) => policy.id === chosenPolicyId,
-                    ) && (
-                      <option value={chosenPolicyId}>
-                        Saved rule unavailable
-                      </option>
-                    )}
-                </Select>
-                {chosenPolicyId && (
-                  <>
-                    <p>
-                      Future evidence may start work automatically within the
-                      remaining allowance. Saving does not start work or replay
-                      earlier events.
-                    </p>
-                    <details>
-                      <summary>Rule and permissions</summary>
-                      <pre>{policy?.rules ?? 'This rule is unavailable.'}</pre>
-                      <p>
-                        {policy?.participantAgentIds
-                          .map(
-                            (id) =>
-                              members.find((agent) => agent.id === id)?.name ??
-                              id,
-                          )
-                          .join(', ')}
-                      </p>
-                      <p>
-                        {policy?.allowComments
-                          ? 'May send comments to the configured source.'
-                          : 'No external comments.'}
-                      </p>
-                    </details>
-                  </>
-                )}
-              </>
-            ) : (
-              <>
-                {intent === 'complete' && (
-                  <>
-                    <p>
-                      {item.completionCriteria ||
-                        'Confirm that this work is done.'}
-                    </p>
-                    <p>Unconfirmed external actions keep this work waiting.</p>
-                  </>
-                )}
-                {intent === 'stop' && (
-                  <p>
-                    Stops the current work and future follow-ups. Saved results
-                    remain available.
-                  </p>
-                )}
-                <label>
-                  {intent === 'start'
-                    ? 'What should happen next? (optional)'
-                    : 'Note (optional)'}
-                  <textarea
-                    className="p9-field"
-                    rows={2}
-                    maxLength={16000}
-                    value={comment}
-                    onChange={(event) => edit({ comment: event.target.value })}
-                  />
-                </label>
-              </>
-            )}
-            {newExecution && contextReady && (
-              <WorkGrant
-                members={members}
-                selected={participants}
-                defaults={settings.defaults}
-                maxRequests={remaining}
-                execution={execution}
-                firstAgentId={first}
-                onChange={(participantAgentIds) =>
-                  edit({ participantAgentIds })
-                }
-                onFirstChange={(firstAgentId) => edit({ firstAgentId })}
-              />
-            )}
-          </fieldset>
-          {intent === 'wait' &&
-            (reminderError || (values.resumeAt && !futureReminder)) && (
-              <p className="app-error" role="alert">
-                Choose a future time.
-              </p>
-            )}
-          {newExecution && (expired || exhausted) && (
-            <p className="app-error" role="alert">
-              {expired
-                ? 'Authorization has expired.'
-                : 'The work allowance has been used.'}{' '}
-              Review Allowance and access in Manage before starting again.
-            </p>
-          )}
-          {newExecution && availability?.available === false && (
-            <p className="app-error" role="alert">
-              {availability.reason}
-            </p>
-          )}
-          {newExecution && settings.error && (
-            <p className="app-error" role="alert">
-              {settings.error}{' '}
-              <Button onClick={() => void settings.retry()}>
-                Retry work settings
-              </Button>
-            </p>
-          )}
-          <div className="app-actions">
-            <Button
-              type="submit"
-              primary
-              disabled={
-                disabled ||
-                stale ||
-                (contextDependent && !contextReady) ||
-                (newExecution && executionUnavailable) ||
-                ((intent === 'answer' || intent === 'answer_continue') &&
-                  !content.trim()) ||
-                (intent === 'wait' && !futureReminder) ||
-                ((intent === 'attach' || intent === 'follow') &&
-                  !values.evidenceIds?.length) ||
-                (intent === 'delegate' &&
-                  Boolean(chosenPolicyId) &&
-                  !availablePolicies.some(
-                    (policy) => policy.id === chosenPolicyId,
-                  ))
-              }
-            >
-              {operation.busy
-                ? 'Saving…'
-                : intent === 'wait' && item.policyId
-                  ? 'Schedule follow-up'
-                  : (labels[intent] ?? 'Save')}
-            </Button>
-            {!(view === 'overview' && intent === 'answer' && hasQuestion) && (
-              <Button
-                disabled={disabled}
-                onClick={() =>
-                  view === 'manage' ? onViewChange('overview') : choose('')
-                }
-              >
-                Cancel
-              </Button>
-            )}
-          </div>
-        </form>
+        <WorkActionForm
+          action={action}
+          item={item}
+          members={members}
+          policies={policies}
+          contextReady={contextReady}
+          availability={availability}
+          view={view}
+          onViewChange={onViewChange}
+          busy={operation.busy}
+        />
       )}
       {savedInput &&
         (readOnly ||

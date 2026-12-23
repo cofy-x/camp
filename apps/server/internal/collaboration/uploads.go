@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
@@ -30,16 +31,16 @@ func (s *Service) Upload(ctx context.Context, room, requestID, name string, cont
 	previous, err := s.store.GetRoomUpload(ctx, room, requestID)
 	if err == nil {
 		if previous.SHA256 != digest || previous.Reference.Path != name || previous.Reference.Size == nil || *previous.Reference.Size != len(content) {
-			return storage.Reference{}, &storage.Error{Code: "request_conflict", Message: "This upload request ID already belongs to a different file. Choose a new request ID."}
+			return storage.Reference{}, rejection.New("request_conflict", "This upload request ID already belongs to a different file. Choose a new request ID.")
 		}
 		return previous.Reference, nil
 	}
-	var failure *storage.Error
+	var failure *rejection.Error
 	if !errors.As(err, &failure) || failure.Code != "not_found" {
 		return storage.Reference{}, err
 	}
 	if _, err := exec.LookPath("git"); err != nil {
-		return storage.Reference{}, &storage.Error{Code: "execution_unavailable", Message: "Uploading files requires Git on the Camp server."}
+		return storage.Reference{}, rejection.New("execution_unavailable", "Uploading files requires Git on the Camp server.")
 	}
 	id := newID()
 	result, err := s.files.Upload(ctx, id, name, content)

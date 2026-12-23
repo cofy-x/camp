@@ -24,10 +24,8 @@ import (
 const dockerAPIVersion = "/v1.54"
 
 var containerIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
-var containerNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
-// Docker talks only to the operator-selected local socket. Container names are
-// resolved once; all subsequent operations require the full frozen identity.
+// Docker talks only to the operator-selected local socket using full container IDs.
 type Docker struct {
 	client *http.Client
 	socket string
@@ -44,35 +42,6 @@ func NewDocker(socket string) (*Docker, error) {
 }
 
 func (d *Docker) Close() { d.client.CloseIdleConnections() }
-
-// Limit bounds the whole Run, including daemon and detached descendants. These
-// resource limits are applied and inspected before any model tool is admitted.
-func (d *Docker) Limit(ctx context.Context, id string) error {
-	if err := validContainer(id); err != nil {
-		return err
-	}
-	const memory = 1 << 30
-	const cpus = 2_000_000_000
-	const pids = 256
-	if err := d.json(ctx, http.MethodPost, "/containers/"+id+"/update", map[string]any{"Memory": memory, "MemorySwap": memory, "NanoCpus": cpus, "PidsLimit": pids}, nil); err != nil {
-		return err
-	}
-	var inspect struct {
-		HostConfig struct {
-			Memory     int64 `json:"Memory"`
-			MemorySwap int64 `json:"MemorySwap"`
-			NanoCpus   int64 `json:"NanoCpus"`
-			PidsLimit  int64 `json:"PidsLimit"`
-		} `json:"HostConfig"`
-	}
-	if err := d.json(ctx, http.MethodGet, "/containers/"+id+"/json", nil, &inspect); err != nil {
-		return err
-	}
-	if inspect.HostConfig.Memory != memory || inspect.HostConfig.MemorySwap != memory || inspect.HostConfig.NanoCpus != cpus || inspect.HostConfig.PidsLimit != pids {
-		return errors.New("Docker did not confirm the Run's process, memory, and CPU limits")
-	}
-	return nil
-}
 
 func (d *Docker) request(ctx context.Context, method, endpoint string, body io.Reader, contentType string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, "http://docker"+dockerAPIVersion+endpoint, body)
@@ -120,20 +89,6 @@ type containerState struct {
 	State struct {
 		Running bool `json:"Running"`
 	} `json:"State"`
-}
-
-func (d *Docker) Resolve(ctx context.Context, name string) (string, error) {
-	if !containerNamePattern.MatchString(name) {
-		return "", errors.New("Invalid LayerFS container name")
-	}
-	var state containerState
-	if err := d.json(ctx, http.MethodGet, "/containers/"+name+"/json", nil, &state); err != nil {
-		return "", err
-	}
-	if !containerIDPattern.MatchString(state.ID) || !state.State.Running {
-		return "", errors.New("LayerFS container is not running with a valid identity")
-	}
-	return state.ID, nil
 }
 
 func validContainer(id string) error {

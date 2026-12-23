@@ -68,7 +68,7 @@ func TestWorkFilteredHTTPAndConcreteInbox(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	response := teamRequest(t, f, f.adminCookie, "POST", "/api/work-items/"+created.Item.ID+"/decisions", map[string]any{"requestId": "view-question", "revision": created.Item.Revision, "kind": "request_judgment", "reason": "Choose the audience.", "question": "Include the preview feature?"})
+	response := teamRequest(t, f, f.adminCookie, "POST", "/api/work-items/"+created.Item.ID+"/actions/request_judgment", map[string]any{"requestId": "view-question", "revision": created.Item.Revision, "comment": "Choose the audience.", "question": "Include the preview feature?"})
 	requireHTTP(t, response, http.StatusOK)
 	var notifications struct{ Items []storage.InboxItem }
 	response = teamRequest(t, f, f.adminCookie, "GET", "/api/me/inbox", nil)

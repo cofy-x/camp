@@ -57,6 +57,9 @@ func reviewPolicyInput(p orchestration.Policy) orchestration.PolicyInput {
 func TestWorkFlowReviewTimerAssessmentFiniteTaskResultAndCompletion(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	w, _ := reviewWaitingWork(t, s, actor, room, writer, true)
+	if w.CompletionMode != "human" {
+		t.Fatal("Assessment criteria cannot authorize automatic completion")
+	}
 	reviewFireWorkTimer(t, s, w)
 	c := claimAutomation(t, s)
 	if len(c.Events) != 1 || c.Events[0].Kind != "timer.fired" || c.Events[0].WorkItemID != w.ID {
@@ -72,15 +75,21 @@ func TestWorkFlowReviewTimerAssessmentFiniteTaskResultAndCompletion(t *testing.T
 	if err != nil || w.Usage.Tasks != 1 || w.Usage.FollowUps != 1 || w.ActiveTaskID == "" {
 		t.Fatal("timer retry duplicated execution or reset budget", w, err)
 	}
-	task, err := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, err := s.GetTask(ctx, w.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
-	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "The reviewed release document is ready."})
+	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "The reviewed release document is ready."})
 	if err := s.ReconcileTask(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
+	// The owner can authorize the pending assessment to close this Work after
+	// reviewing its published result. Task admission retained human approval.
+	w, err = s.GetWorkItem(actor, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "completion", CompletionMode: "automatic", CompletionCriteria: w.CompletionCriteria})
 	result := claimAutomation(t, s)
 	if result.Events[0].Kind != "task.result" || result.Events[0].CausationID != task.ID || result.Events[0].WorkItemID != w.ID {
 		t.Fatal("task result was not immutable causal evidence", result)
@@ -374,6 +383,7 @@ func TestWorkFlowReviewBlockedTimerRequiresFreshAuthorizedFollowUp(t *testing.T)
 				t.Fatal("restoring authority silently replayed blocked work", c, err)
 			}
 			originalEventID := w.Timers[0].EventID
+			w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "completion", CompletionMode: "automatic", CompletionCriteria: w.CompletionCriteria})
 			w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "wait", WaitCondition: "Check the recorded review under the current rule.", ResumeAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)})
 			reviewFireWorkTimer(t, s, w)
 			c := claimAutomation(t, s)
@@ -404,16 +414,16 @@ func TestWorkFlowReviewTaskCancellationCannotResumeThroughWatchedBacklog(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, err := s.GetTask(ctx, w.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sendAutomationDiscussion(t, s, actor, room, "Old review context queued before cancellation.")
-	task, err = s.GetTaskState(ctx, task.ID)
+	task, err = s.GetTask(ctx, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err = s.OperateTask(actor, task.ID, "cancel", TaskOperation{RequestID: newID(), Revision: task.Revision, InputProtocol: 1, PagedResponse: true})
+	task, err = s.OperateTask(actor, task.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision})
 	if err != nil || task.Status != "cancelled" {
 		t.Fatal(task, err)
 	}
@@ -428,7 +438,7 @@ func TestWorkFlowReviewTaskCancellationCannotResumeThroughWatchedBacklog(t *test
 		t.Fatal(err)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 1)
-	current, err := s.GetTaskState(ctx, task.ID)
+	current, err := s.GetTask(ctx, task.ID)
 	if err != nil || current.Status != "cancelled" {
 		t.Fatal(current, err)
 	}
@@ -485,7 +495,7 @@ func TestWorkFlowReviewNewWatchedEvidenceSupersedesOnlyUnchangedDelegation(t *te
 				if err != nil {
 					t.Fatal(err)
 				}
-				w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "ignore", Reason: "A person reviewed the pending proposal; do not silently reuse its authority."})
+				w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "ignore", Comment: "A person reviewed the pending proposal; do not silently reuse its authority."})
 			}
 			if err := s.CompleteAutomationEvaluation(ctx, old.ID, orchestration.Assessment{Outcome: "execute", WorkItemID: w.ID, Reason: "An older advisory response."}); err != nil {
 				t.Fatal(err)
@@ -609,6 +619,7 @@ func TestWorkFlowReviewSourceFanOutDoesNotLoseTheHundredAndFirstMatter(t *testin
 
 func TestWorkFlowReviewDispatchChargeBeforeReceiptPreservesBoundedCompletion(t *testing.T) {
 	s, actor, w, task, _ := workActionFixture(t)
+	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "completion", CompletionMode: "automatic", CompletionCriteria: w.CompletionCriteria})
 	// Restore the actual publication-result lane before any external POST starts.
 	// The sender then claims its durable action while this assessment is frozen.
 	if err := s.queries().UpdateAutomationEvent(ctx, sqlgen.UpdateAutomationEventParams{ID: "task-result:" + task.ID, Status: "pending"}); err != nil {

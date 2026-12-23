@@ -1,17 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Button, Select } from '@cofy-x/camp-platinum';
+import { Button } from '@cofy-x/camp-platinum';
 import { useRead } from '../../shared/reads/useRead';
-import {
-  runnersApi,
-  type Enrollment,
-  type EnrollmentRecord,
-  type RunnerInstallation,
-} from './api';
+import { runnersApi, type Enrollment, type EnrollmentRecord } from './api';
 import { runnerSetupCommand } from './presentation';
-
-function size(bytes?: number) {
-  return bytes ? `${(bytes / (1 << 20)).toFixed(1)} MiB` : '';
-}
 
 export function ConnectRunner({
   active,
@@ -21,21 +12,10 @@ export function ConnectRunner({
   onConnected: (id: string) => void;
 }) {
   const [name, setName] = useState('');
-  const [platform, setPlatform] = useState('');
-  const [platforms, setPlatforms] = useState<{ id: string; name: string }[]>(
-    [],
-  );
-  const [observedInstallation, setInstallation] =
-    useState<RunnerInstallation | null>(null);
-  const [installationError, setInstallationError] = useState('');
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const installationRead = useRead<RunnerInstallation>(
-    `/runner-installation${platform && platform !== 'linux-amd64' ? `?platform=${encodeURIComponent(platform)}` : ''}`,
-    { enabled: active },
-  );
   const codesRead = useRead<{ enrollments: EnrollmentRecord[] }>(
     '/runner-enrollments',
     { enabled: active },
@@ -43,35 +23,6 @@ export function ConnectRunner({
   const enrollments = codesRead.data?.enrollments ?? [];
   const codesError = codesRead.error;
   const refreshCodes = () => void codesRead.refresh();
-  useEffect(() => {
-    const value = installationRead.data;
-    if (!value) return;
-    const catalog = value.platforms?.length
-      ? value.platforms
-      : [{ id: value.target, name: value.platform }];
-    setPlatforms(catalog);
-    if (platform && value.target !== platform) {
-      setInstallationError(
-        'The download does not match the selected platform. Retry the download.',
-      );
-      return;
-    }
-    if (platform && !catalog.some((item) => item.id === platform)) {
-      setInstallationError(
-        'This platform is no longer available. Choose another platform.',
-      );
-      return;
-    }
-    setInstallation(platform ? value : null);
-    setInstallationError('');
-  }, [installationRead.data, platform]);
-  const downloadError = installationError || installationRead.error;
-  const mac = platform === 'darwin-arm64';
-  const linux = platform === 'linux-amd64';
-  const platformName =
-    platforms.find((item) => item.id === platform)?.name ?? platform;
-  const installation =
-    observedInstallation?.target === platform ? observedInstallation : null;
   const observed = enrollments.find(
     (item) => item.id === enrollment?.enrollment.id,
   );
@@ -145,169 +96,34 @@ export function ConnectRunner({
     <section className="camp-runner-connect" aria-label="Connect Runner">
       <section
         className="camp-runner-connect-step"
-        aria-label="Install Camp Runner"
+        aria-label="Prepare the Runner"
       >
-        <h3>1. Get Camp Runner</h3>
-        <label>
-          Runner platform
-          <Select
-            aria-label="Runner platform"
-            value={platform}
-            disabled={!platforms.length}
-            onChange={(event) => {
-              setPlatform(event.target.value);
-              setInstallation(null);
-              setInstallationError('');
-            }}
-          >
-            <option value="" disabled>
-              Choose a platform
-            </option>
-            {platform && !platforms.some((item) => item.id === platform) && (
-              <option value={platform} disabled>
-                Selected platform unavailable
-              </option>
-            )}
-            {platforms.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </Select>
-        </label>
-        {installationRead.loading && !platforms.length && (
-          <p role="status">Loading Runner platforms…</p>
-        )}
-        {platform && (
-          <p>
-            {mac
-              ? 'Run setup and the Runner as your regular Mac account, without sudo.'
-              : linux
-                ? 'Ubuntu 24.04 amd64. Run setup and the Runner as root, using the same private data directory.'
-                : 'Follow the installation guide for this platform.'}
-          </p>
-        )}
-        {downloadError ? (
-          <p className="app-error" role="alert">
-            {downloadError}{' '}
-            <Button onClick={() => void installationRead.refresh()}>
-              Retry Download
-            </Button>
-          </p>
-        ) : !platform ? null : !installation ? (
-          <p role="status">Checking download…</p>
-        ) : (
-          <>
-            {installation.available ? (
-              <>
-                <div className="app-actions">
-                  <a
-                    className="camp-link"
-                    href={installation.downloadUrl}
-                    download={installation.filename}
-                  >
-                    Download for {mac ? 'Mac' : linux ? 'Linux' : platformName}
-                    {installation.bytes ? ` (${size(installation.bytes)})` : ''}
-                  </a>
-                  {installation.checksumUrl && (
-                    <a
-                      className="camp-link"
-                      href={installation.checksumUrl}
-                      download
-                    >
-                      Checksum
-                    </a>
-                  )}
-                </div>
-                <p className="camp-runner-hint">
-                  {installation.version && `${installation.version}. `}
-                  Extract on the Runner machine.
-                  {installation.runtime?.bytes
-                    ? ` Setup downloads ${size(installation.runtime.bytes)} of compressed runtime data once.`
-                    : ''}
-                </p>
-              </>
-            ) : (
-              <p>
-                The installer is unavailable for this build. Use a published
-                Camp release or ask an administrator to stage matching packages.
-                {installation.offline?.available &&
-                  ' The full offline package is available below.'}
-              </p>
-            )}
-            {(installation.available || installation.offline?.available) && (
-              <details className="camp-runner-install-options">
-                <summary>Requirements and offline install</summary>
-                <p>
-                  {mac
-                    ? 'Requires Git. Executes Mac tools in a private local workspace with Seatbelt. Docker, Linux and FUSE are not required.'
-                    : linux
-                      ? 'Requires Docker Engine, FUSE, Bubblewrap, Git and Bash.'
-                      : installation.platform}
-                </p>
-                {installation.source === 'server' && installation.version && (
-                  <p>
-                    This Server mirrors the fixed release. For setup without
-                    GitHub access, add <code>--runtime-source server</code>.
-                  </p>
-                )}
-                <p>
-                  Download completion is followed by verification, extraction
-                  and the Runner self-test. Setup reports the active phase,
-                  processed bytes and elapsed time. Wait for Setup complete
-                  before starting the Runner; retries keep its registration and
-                  verified cache.
-                </p>
-                <p>
-                  Download the checksum beside the archive, then verify it
-                  before extracting:
-                </p>
-                <pre>
-                  <code>{`${mac ? 'shasum -a 256' : 'sha256sum'} -c ${installation.available ? installation.filename : installation.offline!.filename}.sha256\ntar -xzf ${installation.available ? installation.filename : installation.offline!.filename}`}</code>
-                </pre>
-                {installation.offline?.available && (
-                  <p>
-                    <a
-                      className="camp-link"
-                      href={installation.offline.downloadUrl}
-                      download={installation.offline.filename}
-                    >
-                      Full offline package
-                      {installation.offline.bytes
-                        ? ` (${size(installation.offline.bytes)})`
-                        : ''}
-                    </a>
-                    {' · '}
-                    <a
-                      className="camp-link"
-                      href={installation.offline.checksumUrl}
-                      download
-                    >
-                      Offline checksum
-                    </a>
-                  </p>
-                )}
-                {installation.runtime?.unpackedBytes ? (
-                  <p>
-                    Unpacked execution files require approximately{' '}
-                    {size(installation.runtime.unpackedBytes)} on disk.
-                  </p>
-                ) : null}
-              </details>
-            )}
-          </>
-        )}
+        <h3>1. Build on the Runner machine</h3>
+        <p>
+          Check out the same Camp revision as the Server. From the root of that
+          checkout, build the Runner and its runtime.
+        </p>
+        <pre>
+          <code>
+            make install &amp;&amp; make build &amp;&amp; make runtime
+          </code>
+        </pre>
+        <p className="camp-runner-hint">
+          Run as a regular user on macOS 15+ with Apple Silicon. On Ubuntu 24.04
+          amd64, run the Runner as root with Docker Engine, FUSE and Bubblewrap
+          available.
+        </p>
       </section>
       <section
         className="camp-runner-connect-step"
-        aria-label="Connect this machine"
+        aria-label="Pair the Runner"
       >
-        <h3>2. Connect this machine</h3>
+        <h3>2. Pair the Runner</h3>
         {codesRead.accessDenied ? null : consumed ? (
           <>
             <p role="status">
-              {latest.name} registered. Finish setup on its machine, then open
-              the Runner to check readiness.
+              {latest.name} registered. Start the Runner with the command
+              printed by setup, then check readiness.
             </p>
             <div className="app-actions">
               <Button
@@ -331,7 +147,7 @@ export function ConnectRunner({
             className="camp-runner-code"
             aria-label="One-time connection code"
           >
-            <p>In the extracted folder, run:</p>
+            <p>Run setup in the same checkout.</p>
             <pre>
               <code>
                 {runnerSetupCommand(
@@ -340,13 +156,9 @@ export function ConnectRunner({
                 )}
               </code>
             </pre>
-            <p className="camp-runner-hint">
-              With the same Camp version installed through Homebrew or Go, use{' '}
-              <code>camp</code> instead of <code>./camp</code>.
-            </p>
             <p>
-              Paste this code when setup asks. It is shown once; save it before
-              hiding.
+              Paste this code when setup asks. Keep it private and save it
+              before hiding.
             </p>
             <label>
               Connection code
@@ -420,13 +232,7 @@ export function ConnectRunner({
                   maxLength={100}
                   disabled={pending}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder={
-                    mac
-                      ? 'For example, Studio Mac'
-                      : platform === 'linux-amd64'
-                        ? 'For example, Studio Linux'
-                        : 'For example, Studio'
-                  }
+                  placeholder="For example, Studio"
                 />
               </label>
               <Button primary type="submit" disabled={pending || !name.trim()}>

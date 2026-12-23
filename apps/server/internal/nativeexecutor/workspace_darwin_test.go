@@ -6,7 +6,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -35,7 +34,7 @@ func nativeProvider(t *testing.T) (*nativeWorkspaceProvider, context.Context, st
 	if output, err := exec.CommandContext(ctx, "go", "build", "-o", helper, "../../cmd/camp-sandbox").CombinedOutput(); err != nil {
 		t.Fatalf("helper: %v %s", err, output)
 	}
-	config, err := normalizeConfig(Config{DataDir: root, RuntimeDir: dsh, SandboxHelper: helper, NodePath: "node"})
+	config, err := normalizeConfig(Config{DataDir: root, RuntimeDir: dsh, ProjectRuntimeDir: "../../../../runtime/project", SandboxHelper: helper, NodePath: "node"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,44 +306,5 @@ func TestApprovedMacToolchainFindsUsrBinTools(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(active.Directory(), "native-sdk.txt")); err != nil || string(data) != "native-sdk" {
 		t.Fatal("approved SDK tool did not execute", err)
-	}
-}
-
-// Local acceptance uses fresh test storage, not an enrolled Runner. It retains
-// the production command PATH, sandbox, native owner and capture boundary.
-func TestMacOperatorToolAcceptance(t *testing.T) {
-	command := os.Getenv("CAMP_MAC_ACCEPTANCE_COMMAND")
-	if command == "" {
-		t.Skip("use scripts/qualify-native-mac.mjs --command for an operator tool")
-	}
-	provider, ctx, root := nativeProvider(t)
-	var roots []string
-	if err := json.Unmarshal([]byte(os.Getenv("CAMP_MAC_ACCEPTANCE_TOOL_ROOTS")), &roots); err != nil {
-		t.Fatal(err)
-	}
-	var err error
-	provider.config.ToolRoots, err = ResolveToolRoots(root, roots)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source := filepath.Join(root, "operator-source")
-	if err := os.Mkdir(source, 0700); err != nil {
-		t.Fatal(err)
-	}
-	active, err := provider.Prepare(ctx, workspace.Spec{Source: source})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := active.Close(context.Background()); err != nil {
-			t.Error("operator workspace cleanup", err)
-		}
-	}()
-	frame, err := active.Call(ctx, sandboxexec.Request{Operation: "command", Command: command, TimeoutMS: 40000, MaxOutputBytes: 4096}, nil)
-	if err != nil || frame.Code != float64(0) || !frame.Clean {
-		t.Fatal("operator command failed", frame, err)
-	}
-	if _, err := active.Capture(ctx, filepath.Join(root, "operator-capture.tar"), "operator acceptance", nil); err != nil {
-		t.Fatal("operator capture failed", err)
 	}
 }

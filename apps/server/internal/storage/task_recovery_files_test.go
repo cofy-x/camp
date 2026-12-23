@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
@@ -32,7 +33,7 @@ func failedCapturedTaskRound(t *testing.T, s *Store, actor context.Context, task
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err = s.GetTaskState(actor, task.ID)
+	task, err = s.GetTask(actor, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +43,7 @@ func failedCapturedTaskRound(t *testing.T, s *Store, actor context.Context, task
 func TestCapturedFilesRecoveryKeepsPartialWorkPrivateAndOriginalReceiptStable(t *testing.T) {
 	s, admin, member, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, admin, room, writer, reviewer)
-	if _, err := s.OperateTask(member, task.ID, "inputs", TaskOperation{RequestID: "pending-input", Content: "Keep the notes local and keyboard accessible."}); err != nil {
+	if _, err := s.OperateTask(member, task.ID, "inputs", orchestration.TaskOperation{RequestID: "pending-input", Content: "Keep the notes local and keyboard accessible."}); err != nil {
 		t.Fatal(err)
 	}
 	run, paused := failedCapturedTaskRound(t, s, admin, task, strings.Repeat("b", 40), true)
@@ -55,7 +56,7 @@ func TestCapturedFilesRecoveryKeepsPartialWorkPrivateAndOriginalReceiptStable(t 
 	if _, err = s.db.Exec(`UPDATE resources SET current_commit=? WHERE id=?`, humanCommit, room.ResourceID); err != nil {
 		t.Fatal(err)
 	}
-	in := TaskOperation{RequestID: "recover-partial", Revision: paused.Revision, FromRunID: run.ID}
+	in := orchestration.TaskOperation{RequestID: "recover-partial", Revision: paused.Revision, FromRunID: run.ID}
 	_, err = s.OperateTask(member, task.ID, "continue", in)
 	requireCode(t, err, "forbidden")
 	continued, err := s.OperateTask(admin, task.ID, "continue", in)
@@ -102,24 +103,24 @@ func TestCapturedFilesRecoveryRejectsOlderFenceAndOtherTask(t *testing.T) {
 	s, admin, _, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, admin, room, writer, reviewer)
 	first, paused := failedCapturedTaskRound(t, s, admin, task, strings.Repeat("b", 40), true)
-	continued, err := s.OperateTask(admin, task.ID, "continue", TaskOperation{RequestID: "original-draft", Revision: paused.Revision})
+	continued, err := s.OperateTask(admin, task.ID, "continue", orchestration.TaskOperation{RequestID: "original-draft", Revision: paused.Revision})
 	if err != nil || continued.CheckpointCommit != task.CheckpointCommit {
 		t.Fatal("ordinary continuation silently selected partial files", err)
 	}
 	second, paused := failedCapturedTaskRound(t, s, admin, continued, strings.Repeat("c", 40), true)
-	_, err = s.OperateTask(admin, task.ID, "continue", TaskOperation{RequestID: "old-fence", Revision: paused.Revision, FromRunID: first.ID})
+	_, err = s.OperateTask(admin, task.ID, "continue", orchestration.TaskOperation{RequestID: "old-fence", Revision: paused.Revision, FromRunID: first.ID})
 	requireCode(t, err, "invalid_task_recovery")
 	candidate, err := s.TaskRecoveryCandidate(admin, task.ID)
 	if err != nil || candidate == nil || candidate.RunID != second.ID {
 		t.Fatal("candidate selection did not follow the current draft fence", candidate, err)
 	}
-	_, err = s.OperateTask(admin, task.ID, "continue", TaskOperation{RequestID: "two-baselines", Revision: paused.Revision, FromRunID: second.ID, FromLatest: true})
+	_, err = s.OperateTask(admin, task.ID, "continue", orchestration.TaskOperation{RequestID: "two-baselines", Revision: paused.Revision, FromRunID: second.ID, FromLatest: true})
 	requireCode(t, err, "invalid_task_recovery")
 	other := startTask(t, s, admin, room, writer, reviewer)
 	_, other = failedCapturedTaskRound(t, s, admin, other, strings.Repeat("d", 40), true)
-	_, err = s.OperateTask(admin, other.ID, "continue", TaskOperation{RequestID: "wrong-task", Revision: other.Revision, FromRunID: second.ID})
+	_, err = s.OperateTask(admin, other.ID, "continue", orchestration.TaskOperation{RequestID: "wrong-task", Revision: other.Revision, FromRunID: second.ID})
 	requireCode(t, err, "invalid_task_recovery")
-	_, err = s.OperateTask(admin, task.ID, "continue", TaskOperation{RequestID: "stale-revision", Revision: paused.Revision - 1, FromRunID: second.ID})
+	_, err = s.OperateTask(admin, task.ID, "continue", orchestration.TaskOperation{RequestID: "stale-revision", Revision: paused.Revision - 1, FromRunID: second.ID})
 	requireCode(t, err, "revision_conflict")
 }
 
@@ -134,9 +135,9 @@ func TestUnchangedCaptureKeepsTheExistingTaskBaseline(t *testing.T) {
 	if candidate, err := s.TaskRecoveryCandidate(admin, task.ID); err != nil || candidate != nil {
 		t.Fatal("an unchanged capture was advertised as saved work", candidate, err)
 	}
-	_, err := s.OperateTask(admin, task.ID, "continue", TaskOperation{RequestID: "unchanged-capture", Revision: paused.Revision, FromRunID: run.ID})
+	_, err := s.OperateTask(admin, task.ID, "continue", orchestration.TaskOperation{RequestID: "unchanged-capture", Revision: paused.Revision, FromRunID: run.ID})
 	requireCode(t, err, "invalid_task_recovery")
-	continued, err := s.OperateTask(admin, task.ID, "continue", TaskOperation{RequestID: "continue-checkpoint", Revision: paused.Revision})
+	continued, err := s.OperateTask(admin, task.ID, "continue", orchestration.TaskOperation{RequestID: "continue-checkpoint", Revision: paused.Revision})
 	if err != nil || continued.CheckpointCommit != task.CheckpointCommit {
 		t.Fatal("continuation failed to keep the current task baseline", continued, err)
 	}
@@ -165,11 +166,11 @@ func TestCapturedFilesRecoveryRequiresCommittedCleanupAndCurrentAuthority(t *tes
 		if _, err := s.SaveAgent(admin, writer); err != nil {
 			t.Fatal(err)
 		}
-		_, err := s.OperateTask(admin, task.ID, "continue", TaskOperation{RequestID: "revoked-recovery", Revision: paused.Revision, FromRunID: run.ID})
+		_, err := s.OperateTask(admin, task.ID, "continue", orchestration.TaskOperation{RequestID: "revoked-recovery", Revision: paused.Revision, FromRunID: run.ID})
 		if err == nil {
 			t.Fatal("exhausted allowance bypassed current authority during draft adoption")
 		}
-		current, readErr := s.GetTaskState(admin, task.ID)
+		current, readErr := s.GetTask(admin, task.ID)
 		if readErr != nil || current.CheckpointCommit != paused.CheckpointCommit || current.CheckpointRevision != paused.CheckpointRevision {
 			t.Fatal("rejected recovery partially adopted files", readErr)
 		}

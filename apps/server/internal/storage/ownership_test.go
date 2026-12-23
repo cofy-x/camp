@@ -33,7 +33,7 @@ func personalRunner(t *testing.T, s *Store, actor context.Context, name string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner, err = s.ConnectRunner(ctx, runner.ID, RunnerConnection{StorageID: in.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true}`), Sources: []RunnerSource{{ID: "project", Alias: "Project", Revision: "v1", Available: true}}})
+	runner, err = s.ConnectRunner(ctx, runner.ID, RunnerConnection{StorageID: in.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true,"fingerprint":"v1"}`), Sources: []RunnerSource{{ID: "project", Alias: "Project", Revision: "v1", Available: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}

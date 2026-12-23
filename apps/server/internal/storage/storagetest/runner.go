@@ -25,6 +25,10 @@ func SetTeamRunner(t *testing.T, store *storage.Store) storage.ExecutionDefaults
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, err = store.ConnectRunner(ctx, runner.ID, storage.RunnerConnection{StorageID: runner.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true,"fingerprint":"test-runtime"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defaults, err := store.SetExecutionDefault(ctx, storage.ExecutionDefaultInput{Scope: "team", RunnerID: runner.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +44,15 @@ func StartAttempt(t *testing.T, store *storage.Store, queued storage.Run) (stora
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, err := json.Marshal(map[string]string{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start"})
+	runner, err := store.GetRunner(ctx, run.RunnerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var caps struct{ Fingerprint string }
+	if err = json.Unmarshal(runner.Capabilities, &caps); err != nil {
+		t.Fatal(err)
+	}
+	command, err := json.Marshal(map[string]any{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start", "spec": map[string]string{"runnerFingerprint": caps.Fingerprint}})
 	if err != nil {
 		t.Fatal(err)
 	}

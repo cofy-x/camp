@@ -3,21 +3,8 @@ import type { WorkActionInput, WorkActionName } from './api';
 export type WorkActionDraft = Omit<WorkActionInput, 'requestId'> & {
   intent?: WorkActionName | '';
   section?: string;
-  // Keep earlier private drafts readable across this presentation change.
-  kind?: string;
-  reason?: string;
-  question?: string;
 };
 
-export const legacyWorkIntent: Record<string, WorkActionName> = {
-  execute: 'start',
-  answer: 'answer',
-  wait: 'wait',
-  evidence: 'attach',
-  follow: 'follow',
-  cancel: 'stop',
-  complete: 'complete',
-};
 const management: Record<string, string> = {
   completion: 'completion',
   wait: 'reminder',
@@ -51,31 +38,13 @@ export function workSectionIntent(
   return intents[section] ?? '';
 }
 
-export function restoreWorkActionDraft(
-  value: WorkActionDraft,
-): WorkActionDraft {
-  const intent = value.intent ?? legacyWorkIntent[value.kind ?? ''] ?? '';
-  return {
-    ...value,
-    intent,
-    content:
-      value.content ??
-      (intent === 'answer' || intent === 'answer_continue'
-        ? value.reason
-        : undefined),
-    comment: value.comment ?? value.reason,
-  };
-}
-
-export function workActionDraftPreview(value: WorkActionDraft | null) {
-  if (!value) return '';
-  const draft = restoreWorkActionDraft(value);
+export function workActionDraftPreview(draft: WorkActionDraft | null) {
+  if (!draft) return '';
   if (draft.intent === 'complete') return draft.comment ?? '';
   return (
     draft.content ||
     draft.comment ||
     draft.waitCondition ||
-    draft.question ||
     (draft.evidenceIds ?? []).join('\n')
   );
 }

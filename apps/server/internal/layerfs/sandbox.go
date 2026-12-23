@@ -237,9 +237,6 @@ func (s *Sandbox) Setup(ctx context.Context, helper []byte) error {
 	if uid <= 0 || gid <= 0 || !strings.HasPrefix(s.Roots.Workspace, "/workspaces/") || path.Clean(s.Roots.Workspace) != s.Roots.Workspace || (s.Roots.References != "" && s.Roots.References != "/references") {
 		return errors.New("Sandbox setup requires a non-root user and LayerFS workspace path")
 	}
-	if err := s.Docker.Limit(ctx, s.ContainerID); err != nil {
-		return err
-	}
 	if err := s.Docker.InstallFile(ctx, s.ContainerID, helperPath, helper, 0555); err != nil {
 		return err
 	}

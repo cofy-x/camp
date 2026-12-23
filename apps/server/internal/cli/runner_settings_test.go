@@ -86,7 +86,7 @@ func TestRepeatedSetupExplicitSourceUpdatesAndLocalViews(t *testing.T) {
 	if err = json.Unmarshal(output.Bytes(), &visible); err != nil {
 		t.Fatal(err)
 	}
-	for _, private := range []string{original.Credential, original.StorageID, original.RegistrationID, "credential", "pendingToken", "bundleDir", "dockerSocket"} {
+	for _, private := range []string{original.Credential, original.StorageID, original.RegistrationID, "credential", "pendingToken", "nodePath", "sourceRoot", "dockerSocket"} {
 		if private != "" && strings.Contains(output.String(), private) {
 			t.Fatal("Local config leaked excluded field", private)
 		}
@@ -103,7 +103,7 @@ func TestRepeatedSetupExplicitSourceUpdatesAndLocalViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	var status runnerStatusReport
-	if err = json.Unmarshal(output.Bytes(), &status); err != nil || status.Schema != 1 || status.Installed.State != "development" {
+	if err = json.Unmarshal(output.Bytes(), &status); err != nil || status.Schema != 1 || status.Configured.Workspace != "fixture" {
 		t.Fatal("JSON status", output.String(), err)
 	}
 	after, _ = os.ReadFile(filepath.Join(directory, "daemon.json"))
@@ -119,16 +119,5 @@ func TestRepeatedSetupExplicitSourceUpdatesAndLocalViews(t *testing.T) {
 	}
 	if bytes, err := os.ReadFile(journal); err != nil || string(bytes) != "preserved" {
 		t.Fatal("Setup changed retained journal", err)
-	}
-}
-
-func TestIncompletePinProvenanceRemainsUnknown(t *testing.T) {
-	pin := runtimePin{ReleaseVersion: "v0.1.0-alpha.10", SHA256: strings.Repeat("b", 64)}
-	if installationFromPin(pin) != nil {
-		t.Fatal("Older pin fabricated a source commit")
-	}
-	pin.SourceCommit = strings.Repeat("a", 40)
-	if value := installationFromPin(pin); value == nil || value.SourceCommit != pin.SourceCommit || value.RuntimeSHA256 != pin.SHA256 {
-		t.Fatal("Complete verified provenance was lost", value)
 	}
 }

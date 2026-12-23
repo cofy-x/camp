@@ -1,16 +1,11 @@
 import { useId, useState } from 'react';
-import {
-  Button,
-  Checkbox,
-  Select,
-  Tabs,
-  type DesktopAPI,
-} from '@cofy-x/camp-platinum';
+import { Button, Tabs, type DesktopAPI } from '@cofy-x/camp-platinum';
 import { taskFinished, taskStatusLabel } from '../../shared/api/taskStatus';
 import { Report } from '../../shared/content/Report';
 import { TaskHistory } from './TaskHistory';
 import { useTaskController } from './useTaskController';
-import { TaskAutomation } from '../automation/TaskAutomation';
+import { TaskContinuation } from './TaskContinuation';
+import { TaskSetup } from './TaskSetup';
 import { TaskAllowanceNotice } from './TaskAllowanceNotice';
 import { GoalHeading } from '../../shared/content/GoalHeading';
 
@@ -29,6 +24,7 @@ export function TaskDetail({
 }) {
   const inputId = useId();
   const [tab, setTab] = useState('overview');
+  const controller = useTaskController(id, desktop);
   const {
     team,
     user,
@@ -39,37 +35,17 @@ export function TaskDetail({
     pending,
     content,
     setContent,
-    setAgentId,
     continueOpen,
     setContinueOpen,
-    fromLatest,
-    setFromLatest,
     fromRunId,
-    setFromRunId,
     recoveryRun,
     recoveryLoaded,
-    refreshRoutes,
-    setRefreshRoutes,
-    refreshModelSettings,
-    setRefreshModelSettings,
-    addTurns,
-    setAddTurns,
-    addModelRequests,
-    setAddModelRequests,
     retryAvailable,
-    setParticipantIds,
-    roomAgents,
-    membersError,
-    retryMembers,
-    selectedParticipantIds,
-    nextAgents,
-    nextAgentId,
     invalidParticipants,
-    participantOptions,
     submit,
     retry,
     cancel,
-  } = useTaskController(id, desktop);
+  } = controller;
   const mutationLocked = pending || retryAvailable;
   const invalidStartingFiles = Boolean(
     fromRunId &&
@@ -276,234 +252,12 @@ export function TaskDetail({
             </section>
           )}
           {continueOpen && manage && (
-            <fieldset className="collaboration-form" disabled={mutationLocked}>
-              <legend>Continue collaboration</legend>
-              <p className="collaboration-budget">
-                Used {task.turnsUsed} of {task.maxTurns} turns and{' '}
-                {task.modelRequestsUsed} of {task.maxModelRequests} model
-                requests.
-              </p>
-              <Select
-                label="Next Agent"
-                value={
-                  nextAgents.some((agent) => agent.id === nextAgentId)
-                    ? nextAgentId
-                    : ''
-                }
-                disabled={mutationLocked}
-                onChange={(event) => setAgentId(event.target.value)}
-              >
-                <option value="" disabled>
-                  Choose an Agent
-                </option>
-                {nextAgents.map((agent) => (
-                  <option key={agent.id} value={agent.id}>
-                    {agent.name}
-                  </option>
-                ))}
-              </Select>
-              <div className="collaboration-limits">
-                <label>
-                  Additional turns
-                  <input
-                    className="p9-field"
-                    type="number"
-                    min={0}
-                    max={24}
-                    value={addTurns}
-                    onChange={(event) =>
-                      setAddTurns(Number(event.target.value))
-                    }
-                  />
-                </label>
-                <label>
-                  Additional model requests
-                  <input
-                    className="p9-field"
-                    type="number"
-                    min={0}
-                    max={96}
-                    value={addModelRequests}
-                    onChange={(event) =>
-                      setAddModelRequests(Number(event.target.value))
-                    }
-                  />
-                </label>
-              </div>
-              <Checkbox
-                label="Use current model settings"
-                checked={refreshModelSettings}
-                disabled={mutationLocked || Boolean(task.activeRunId)}
-                onChange={(event) =>
-                  setRefreshModelSettings(event.target.checked)
-                }
-              />
-              {refreshModelSettings && (
-                <p className="workspace-description">
-                  New work uses the current model, reasoning and per-request
-                  limits. Earlier executions keep their settings.
-                </p>
-              )}
-              <Checkbox
-                label="Change participants or Runners"
-                checked={refreshRoutes}
-                disabled={mutationLocked || Boolean(task.activeRunId)}
-                onChange={(event) => setRefreshRoutes(event.target.checked)}
-              />
-              {task.activeRunId && (
-                <p>
-                  Wait for the current turn to finish before changing
-                  participants or Runners.
-                </p>
-              )}
-              {refreshRoutes && (
-                <div
-                  className="collaboration-participants"
-                  role="group"
-                  aria-label="Participants for future turns"
-                >
-                  <p>
-                    Choose the Agents for future turns. Continuing records their
-                    current instructions and Runners. Saved task drafts stay
-                    available.
-                  </p>
-                  {!roomAgents && !membersError && (
-                    <p role="status">Loading Room Agents…</p>
-                  )}
-                  {membersError && (
-                    <p className="app-error" role="alert">
-                      {membersError}{' '}
-                      <Button
-                        type="button"
-                        disabled={mutationLocked}
-                        onClick={retryMembers}
-                      >
-                        Retry Agents
-                      </Button>
-                    </p>
-                  )}
-                  {roomAgents &&
-                    participantOptions.map((agent) => {
-                      const available = roomAgents.some(
-                        (current) => current.id === agent.id && current.enabled,
-                      );
-                      const selected = selectedParticipantIds.includes(
-                        agent.id,
-                      );
-                      return (
-                        <div
-                          className="collaboration-participant"
-                          key={agent.id}
-                        >
-                          <Checkbox
-                            label={agent.name}
-                            checked={selected}
-                            disabled={
-                              mutationLocked || (!available && !selected)
-                            }
-                            onChange={(event) => {
-                              const next = event.target.checked
-                                ? [...selectedParticipantIds, agent.id]
-                                : selectedParticipantIds.filter(
-                                    (id) => id !== agent.id,
-                                  );
-                              setParticipantIds(next);
-                              if (!next.includes(nextAgentId))
-                                setAgentId(
-                                  next.find((id) =>
-                                    roomAgents.some(
-                                      (current) =>
-                                        current.id === id && current.enabled,
-                                    ),
-                                  ) ?? '',
-                                );
-                            }}
-                          />
-                          {!available && (
-                            <small>
-                              No longer available in this Room. Remove this
-                              participant to continue.
-                            </small>
-                          )}
-                        </div>
-                      );
-                    })}
-                  {roomAgents && invalidParticipants && (
-                    <p>
-                      Select available participants and a Next Agent from that
-                      selection.
-                    </p>
-                  )}
-                </div>
-              )}
-              <Select
-                label="Starting files"
-                value={
-                  fromRunId
-                    ? `run:${fromRunId}`
-                    : fromLatest
-                      ? 'latest'
-                      : 'draft'
-                }
-                disabled={mutationLocked}
-                onChange={(event) => {
-                  setFromLatest(event.target.value === 'latest');
-                  setFromRunId(
-                    event.target.value.startsWith('run:')
-                      ? event.target.value.slice(4)
-                      : '',
-                  );
-                }}
-              >
-                <option value="draft">Task draft</option>
-                {recoveryRun && (
-                  <option value={`run:${recoveryRun.runId}`}>
-                    Saved work from last attempt
-                  </option>
-                )}
-                {fromRunId && recoveryRun?.runId !== fromRunId && (
-                  <option value={`run:${fromRunId}`} disabled>
-                    Saved work from selected attempt
-                  </option>
-                )}
-                <option value="latest">Latest Room files</option>
-              </Select>
-              {invalidStartingFiles && (
-                <p className="app-error" role="alert">
-                  The selected saved work is no longer available. Choose
-                  starting files again.
-                </p>
-              )}
-              {fromRunId && !invalidStartingFiles && (
-                <div>
-                  <p className="workspace-description">
-                    Continue with partial files from the failed attempt. Checks
-                    have not passed; Room files stay unchanged.
-                  </p>
-                  {recoveryRun?.runId === fromRunId && recoveryRun.commit && (
-                    <Button
-                      onClick={() =>
-                        void team.navigate({
-                          app: 'library',
-                          resourceId: task.resourceId,
-                          commit: recoveryRun.commit,
-                          contextRoomId: task.roomId,
-                        })
-                      }
-                    >
-                      Review Saved Files
-                    </Button>
-                  )}
-                </div>
-              )}
-              {fromLatest && (
-                <p>
-                  Start a new draft from current Room files. The previous task
-                  draft remains available as a reference; it will not overwrite
-                  or merge into the latest files automatically.
-                </p>
-              )}
-            </fieldset>
+            <TaskContinuation
+              controller={controller}
+              task={task}
+              mutationLocked={mutationLocked}
+              invalidStartingFiles={invalidStartingFiles}
+            />
           )}
           {continueOpen && inputForm}
           <Tabs
@@ -554,47 +308,7 @@ export function TaskDetail({
               onInspect={onInspect}
             />
             {tab === 'setup' && (
-              <div className="collaboration-tab-content">
-                <section aria-label="Collaboration participants">
-                  <h3>Participants</h3>
-                  <ul className="collaboration-roster">
-                    {task.participants.map(({ agent, runnerName }) => (
-                      <li key={agent.id}>
-                        <strong>{agent.name}</strong>
-                        <span>{runnerName}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-                <section aria-label="Collaboration allowance">
-                  <h3>Allowance</h3>
-                  <dl className="collaboration-allowance">
-                    <dt>Turns</dt>
-                    <dd>
-                      {task.turnsUsed} / {task.maxTurns}
-                    </dd>
-                    <dt>Model requests</dt>
-                    <dd>
-                      {task.modelRequestsUsed} / {task.maxModelRequests}
-                    </dd>
-                  </dl>
-                </section>
-                {task.previousDraftCommit && (
-                  <Button
-                    onClick={() =>
-                      void team.navigate({
-                        app: 'library',
-                        resourceId: task.resourceId,
-                        commit: task.previousDraftCommit,
-                        contextRoomId: task.roomId,
-                      })
-                    }
-                  >
-                    Open Previous Task Draft
-                  </Button>
-                )}
-                <TaskAutomation task={task} manage={manage} desktop={desktop} />
-              </div>
+              <TaskSetup task={task} manage={manage} desktop={desktop} />
             )}
           </Tabs>
         </>

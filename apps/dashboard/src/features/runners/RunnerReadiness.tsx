@@ -38,15 +38,13 @@ export function RunnerReadiness({
   const native =
     runner.runtime === 'native' && runner.capabilities.executor !== 'fixture';
   const own = runner.ownerUserId === user.id;
-  const needsUpgrade = runner.modelUpgradeRequired && !lockedRoomId;
   const canTest =
     own &&
     runner.enabled &&
     !runner.revoked &&
     native &&
     runner.capabilities.ready &&
-    runner.modelConfigured &&
-    !needsUpgrade;
+    runner.modelConfigured;
   const canSubmit = admitted || (canTest && Boolean(roomId));
 
   if (!native) return null;
@@ -95,10 +93,6 @@ export function RunnerReadiness({
                   Configure Model…
                 </Button>
               )}
-            </div>
-          ) : needsUpgrade ? (
-            <div className="camp-runner-next-step">
-              <p>Update this Runner to use the Server’s reasoning setting.</p>
             </div>
           ) : (
             <div className="camp-runner-next-step">

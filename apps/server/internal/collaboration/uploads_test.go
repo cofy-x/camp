@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/remoteruns"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
@@ -97,7 +98,7 @@ func TestUploadPostOnlyAndParallelRetriesWithoutModelConfiguration(t *testing.T)
 		content []byte
 	}{{"changed.md", content}, {"Customer brief.md", []byte("Changed bytes")}} {
 		_, err := s.Upload(ctx, room.ID, "same-upload", change.name, change.content)
-		var failure *storage.Error
+		var failure *rejection.Error
 		if !errors.As(err, &failure) || failure.Code != "request_conflict" {
 			t.Fatalf("changed retry %v", err)
 		}
@@ -109,7 +110,7 @@ func TestUploadPostOnlyAndParallelRetriesWithoutModelConfiguration(t *testing.T)
 		t.Fatalf("retry without Git %+v %v", replayed, err)
 	}
 	_, err = s.Upload(ctx, room.ID, "new-upload", "note.md", []byte("new"))
-	var failure *storage.Error
+	var failure *rejection.Error
 	if !errors.As(err, &failure) || failure.Code != "execution_unavailable" {
 		t.Fatalf("missing Git %v", err)
 	}

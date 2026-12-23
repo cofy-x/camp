@@ -50,15 +50,6 @@ func HostChecks(config Config) p.ReadinessReport {
 			_, err := exec.LookPath(tool.name)
 			add(tool.id, tool.label, err)
 		}
-		if config.WorkspaceBackend == "layerfs-worker" {
-			_, err := SelectedDockerClient(config.DockerBinary)
-			add("worker-client", "Checkpoint worker Docker client", err)
-			info, err := os.Stat(config.DockerSocket)
-			if err == nil && info.Mode()&os.ModeSocket == 0 {
-				err = errors.New("Select a local Docker Unix socket for the checkpoint worker")
-			}
-			add("worker-engine", "Selected checkpoint engine socket", err)
-		}
 		return report
 	}
 	var platformErr error
@@ -148,10 +139,10 @@ func (e *layerRuntime) SelfTest(ctx context.Context) (report p.ReadinessReport) 
 			cleanupErr = tools.Close()
 		}
 		if workspace.WorkspaceID != "" {
-			cleanupErr = errors.Join(cleanupErr, e.bridge.CloseWorkspace(cleanup, workspace.WorkspaceID, true))
+			cleanupErr = errors.Join(cleanupErr, e.layer.CloseWorkspace(cleanup, workspace.WorkspaceID, true))
 		}
 		if prepared.ProjectID != "" {
-			cleanupErr = errors.Join(cleanupErr, e.bridge.RemoveProject(cleanup, prepared.ProjectID))
+			cleanupErr = errors.Join(cleanupErr, e.layer.RemoveProject(cleanup, prepared.ProjectID))
 		}
 		add("cleanup", "Execution cleanup", cleanupErr)
 		if cleanupErr != nil {
@@ -164,9 +155,9 @@ func (e *layerRuntime) SelfTest(ctx context.Context) (report p.ReadinessReport) 
 			}
 		}
 	}()
-	prepared, err = e.bridge.Prepare(ctx, layerfs.PrepareRequest{SourceDir: source, BaselineKey: id})
+	prepared, err = e.layer.Prepare(ctx, layerfs.PrepareRequest{SourceDir: source, BaselineKey: id})
 	if err == nil {
-		workspace, err = e.bridge.Create(ctx, layerfs.CreateRequest{ProjectID: prepared.ProjectID, RunID: id})
+		workspace, err = e.layer.Create(ctx, layerfs.CreateRequest{ProjectID: prepared.ProjectID, RunID: id})
 	}
 	add("workspace", "Isolated workspace", err)
 	if err != nil {
@@ -193,11 +184,11 @@ func (e *layerRuntime) SelfTest(ctx context.Context) (report p.ReadinessReport) 
 		tools = nil
 	}
 	if err == nil {
-		_, err = e.bridge.Checkpoint(ctx, workspace.WorkspaceID, "Camp Runner self-test")
+		_, err = e.layer.Checkpoint(ctx, workspace.WorkspaceID, "Camp Runner self-test")
 	}
 	var archive layerfs.ExportedArchive
 	if err == nil {
-		archive, err = e.bridge.ExportWithPolicy(ctx, workspace.WorkspaceID, filepath.Join(dir, "result.tar"), nil)
+		archive, err = e.layer.ExportWithPolicy(ctx, workspace.WorkspaceID, filepath.Join(dir, "result.tar"), nil)
 	}
 	if err == nil {
 		err = persistExport(archive)

@@ -14,10 +14,8 @@ import (
 )
 
 func TestWorkSnapshotSeparatesSavedStateFromOriginalResponse(t *testing.T) {
-	// Older snapshots included empty history fields. A retained response can
-	// also contain the view as it looked when the command was accepted.
-	legacy := `{"goal":"Deliver the brief","deadline":"2028-01-01T00:00:00Z","evidence":null,"actions":[],"execution":{"taskId":"previous"},"currentDecision":null}`
-	w, err := workItemRow(sqlgen.WorkItem{ID: "matter", Status: "waiting", Revision: 2, Value: legacy})
+	response := `{"goal":"Deliver the brief","expiresAt":"2028-01-01T00:00:00Z","completionMode":"human","evidence":[],"actions":[],"execution":{"taskId":"previous"},"currentDecision":null}`
+	w, err := workItemRow(sqlgen.WorkItem{ID: "matter", Status: "waiting", Revision: 2, Value: response})
 	if err != nil || w.Goal != "Deliver the brief" || w.ExpiresAt != "2028-01-01T00:00:00Z" || w.Execution != nil {
 		t.Fatal(w, err)
 	}
@@ -37,9 +35,9 @@ func TestWorkSnapshotSeparatesSavedStateFromOriginalResponse(t *testing.T) {
 			t.Fatalf("display field %q entered the durable Work state", key)
 		}
 	}
-	receipt, err := readWorkReceipt(legacy)
+	receipt, err := readWorkReceipt(response)
 	if err != nil || receipt.Execution == nil || receipt.Execution.TaskID != "previous" || receipt.CompletionWait != "" {
-		t.Fatal("legacy receipt lost its original view", receipt, err)
+		t.Fatal("recorded receipt lost its original view", receipt, err)
 	}
 }
 
@@ -47,22 +45,21 @@ func TestWorkCurrentDecisionSharesQuestionAndCompletionAcrossReads(t *testing.T)
 	s, owner, teammate, room, writer, _ := taskFixture(t)
 	work, err := s.CreateWorkItem(owner, room.ID, orchestration.WorkItemInput{
 		RequestID: newID(), Goal: "Prepare the reviewed brief.", CompletionMode: "human",
-	})
+	}, orchestration.ExecutionBudget{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	work = decideTestWork(t, s, owner, work, orchestration.WorkItemOperation{
 		Kind: "execute", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID,
 	})
-	task, err := s.GetTaskState(owner, work.ActiveTaskID)
+	task, err := s.GetTask(owner, work.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
-	finishTaskTestRound(t, s, task, "", CoordinationIntent{
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{
 		CallID: newID(), Kind: "ask_person", Question: "Which scope?", Options: []string{"Small", "Large"},
 	})
-	task, err = s.GetTaskState(owner, task.ID)
+	task, err = s.GetTask(owner, task.ID)
 	if err != nil || task.Question == nil {
 		t.Fatal("collaboration lost its current question", err)
 	}
@@ -80,9 +77,9 @@ func TestWorkCurrentDecisionSharesQuestionAndCompletionAcrossReads(t *testing.T)
 		if err != nil || len(list.Items) != 1 || list.Items[0].Status != current.Status || !reflect.DeepEqual(list.Items[0].CurrentDecision, want) {
 			t.Fatal("Work list disagreed with current", list, err)
 		}
-		legacyList, err := s.WorkItems(owner, room.ID, 0, 1)
-		if err != nil || len(legacyList.Items) != 1 || !reflect.DeepEqual(legacyList.Items[0].CurrentDecision, want) {
-			t.Fatal("Room Work list disagreed with current", legacyList, err)
+		roomList, err := s.WorkItems(owner, room.ID, 0, 1)
+		if err != nil || len(roomList.Items) != 1 || !reflect.DeepEqual(roomList.Items[0].CurrentDecision, want) {
+			t.Fatal("Room Work list disagreed with current", roomList, err)
 		}
 		attention := attentionFor(t, s, owner, AttentionOptions{RoomID: room.ID, Kind: "judgment"})
 		if want != nil && (len(attention.Items) != 1 || attention.Items[0].Summary != want.Text || !reflect.DeepEqual(attention.Items[0].CurrentDecision, want)) {
@@ -117,11 +114,11 @@ func TestWorkCurrentDecisionSharesQuestionAndCompletionAcrossReads(t *testing.T)
 		t.Fatal("answer left a stale decision on its receipt", answered.CurrentDecision, err)
 	}
 	assertDecision(nil)
-	task, err = s.GetTaskState(owner, task.ID)
+	task, err = s.GetTask(owner, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Saved the brief."})
+	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Saved the brief."})
 	if err = s.ReconcileTask(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -145,14 +142,13 @@ func TestWorkViewReadsMetadataWithoutFrozenContentAndKeepsExactFacts(t *testing.
 	s, actor, _, room, writer, _ := taskFixture(t)
 	w := createTestWork(t, s, actor, room)
 	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "execute", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
-	task, err := s.GetTaskState(actor, w.ActiveTaskID)
+	task, err := s.GetTask(actor, w.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	commit := strings.Repeat("b", 40)
-	run, _ := finishTaskTestRound(t, s, task, commit, CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which scope?", Options: []string{"Small", "Large"}})
-	task, err = s.GetTaskState(actor, task.ID)
+	run, _ := finishTaskTestRound(t, s, task, commit, orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which scope?", Options: []string{"Small", "Large"}})
+	task, err = s.GetTask(actor, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,13 +208,12 @@ func TestWorkViewPinsResultAndAnswersAtTheMatter(t *testing.T) {
 	if w.Result != nil {
 		t.Fatal("queued execution presented its starting files as a saved result", w.Result)
 	}
-	task, err := s.GetTaskState(admin, w.ActiveTaskID)
+	task, err := s.GetTask(admin, w.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	checkpoint := strings.Repeat("b", 40)
-	run, _ := finishTaskTestRound(t, s, task, checkpoint, CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Include the preview feature?", Options: []string{"Include", "Leave out"}})
+	run, _ := finishTaskTestRound(t, s, task, checkpoint, orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Include the preview feature?", Options: []string{"Include", "Leave out"}})
 	if err := s.transaction(admin, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		for index := range 23 {
@@ -244,11 +239,11 @@ func TestWorkViewPinsResultAndAnswersAtTheMatter(t *testing.T) {
 	if err != nil || strings.Contains(raw.Value, `"execution"`) || strings.Contains(raw.Value, `"result"`) {
 		t.Fatal("execution projection was persisted into the matter", raw.Value, err)
 	}
-	task, err = s.GetTaskState(admin, task.ID)
+	task, err = s.GetTask(admin, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.OperateTask(admin, task.ID, "answers", TaskOperation{RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "Leave it out.", InputProtocol: 1, PagedResponse: true}); err != nil {
+	if _, err = s.OperateTask(admin, task.ID, "answers", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "Leave it out."}); err != nil {
 		t.Fatal(err)
 	}
 	inbox, err = s.ListInbox(admin)
@@ -265,25 +260,22 @@ func TestWorkViewKeepsDeclaredArtifactFromEarlierRound(t *testing.T) {
 	s, actor, _, room, writer, reviewer := taskFixture(t)
 	w := createTestWork(t, s, actor, room)
 	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "execute", ParticipantAgentIDs: []string{writer.ID, reviewer.ID}, FirstAgentID: writer.ID})
-	task, err := s.GetTaskState(actor, w.ActiveTaskID)
+	task, err := s.GetTask(actor, w.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
-	}
-	for _, participant := range task.Participants {
-		enableTaskInputs(t, s, participant.RunnerID)
 	}
 	checkpoint := strings.Repeat("b", 40)
-	finishTaskTestRound(t, s, task, checkpoint, CoordinationIntent{CallID: newID(), Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: "Check the saved notebook.", ArtifactPaths: []string{"notes.mjs"}})
-	task, err = s.GetTaskState(actor, task.ID)
+	finishTaskTestRound(t, s, task, checkpoint, orchestration.CoordinationIntent{CallID: newID(), Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: "Check the saved notebook.", ArtifactPaths: []string{"notes.mjs"}})
+	task, err = s.GetTask(actor, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: newID(), Kind: "handoff", TargetAgentID: writer.ID, Instruction: "Publish the checked version."})
-	task, err = s.GetTaskState(actor, task.ID)
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "handoff", TargetAgentID: writer.ID, Instruction: "Publish the checked version."})
+	task, err = s.GetTask(actor, task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	final, _ := finishTaskTestRound(t, s, task, checkpoint, CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Notebook verified.", ArtifactPaths: []string{"notes.mjs", "notes.mjs"}})
+	final, _ := finishTaskTestRound(t, s, task, checkpoint, orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Notebook verified.", ArtifactPaths: []string{"notes.mjs", "notes.mjs"}})
 	if len(final.Files) != 0 {
 		t.Fatal("final checks unexpectedly changed the checkpoint", final.Files)
 	}
@@ -301,12 +293,11 @@ func TestWorkViewKeepsDeclaredReadOnlyArtifactAtItsBaseline(t *testing.T) {
 	s, actor, _, room, _, reader := taskFixture(t)
 	w := createTestWork(t, s, actor, room)
 	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "execute", ParticipantAgentIDs: []string{reader.ID}, FirstAgentID: reader.ID})
-	task, err := s.GetTaskState(actor, w.ActiveTaskID)
+	task, err := s.GetTask(actor, w.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
-	finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Existing notebook checked.", ArtifactPaths: []string{"notes.mjs"}})
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Existing notebook checked.", ArtifactPaths: []string{"notes.mjs"}})
 	if err := s.ReconcileTask(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -320,15 +311,14 @@ func TestWorkListFiltersBeforePagingAndKeepsCurrentTaskQuestions(t *testing.T) {
 	s, admin, _, room, writer, _ := taskFixture(t)
 	questionWork := createTestWork(t, s, admin, room)
 	questionWork = decideTestWork(t, s, admin, questionWork, orchestration.WorkItemOperation{Kind: "execute", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
-	task, err := s.GetTaskState(admin, questionWork.ActiveTaskID)
+	task, err := s.GetTask(admin, questionWork.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
-	finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which audience?"})
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which audience?"})
 	for range 22 {
 		w := createTestWork(t, s, admin, room)
-		decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "cancel"})
+		decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "stop"})
 	}
 	attention, err := s.WorkItemsFiltered(admin, room.ID, 0, 1, "needs_attention")
 	if err != nil || len(attention.Items) != 1 || attention.HasMore || attention.Items[0].ID != questionWork.ID || attention.Items[0].Execution.Question.Text != "Which audience?" {

@@ -32,7 +32,7 @@ func preparedTestInput(t *testing.T, attempt Attempt) PreparedAttempt {
 	if attempt.Preparation == nil {
 		t.Fatal("claim did not freeze preparation")
 	}
-	command, err := json.Marshal(map[string]string{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start"})
+	command, err := json.Marshal(map[string]any{"id": attempt.CommandID, "operationId": attempt.ID, "kind": "run.start", "spec": map[string]string{"runnerFingerprint": "v1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func preparedTestInput(t *testing.T, attempt Attempt) PreparedAttempt {
 func TestAttemptPreparationFreezeAndAtomicActivation(t *testing.T) {
 	s, _, run, a, in := preparationFixture(t, "write")
 	for range 3 {
-		frozen, err := s.FreezeAttemptPreparation(ctx, a.ID)
+		frozen, err := s.PreparingAttempt(ctx, a.ID)
 		if err != nil || frozen.Preparation == nil || *frozen.Preparation != in.Conversation {
 			t.Fatal("allocated another session during rebuild", frozen, err)
 		}
@@ -134,7 +134,7 @@ func TestPreparationActivationRechecksAuthorityAndFrozenIdentity(t *testing.T) {
 			}
 			// The running fingerprint matches the claim again, but the input
 			// builder observed a different one while the runtime was changing.
-			if _, err = s.ConnectRunner(ctx, runner.ID, RunnerConnection{StorageID: runner.StorageID, Runtime: runner.Runtime, Slots: runner.Slots, Capabilities: json.RawMessage(`{"ready":true,"executor":"fixture","fingerprint":"v1","runtimeFenceVersion":1}`)}); err != nil {
+			if _, err = s.ConnectRunner(ctx, runner.ID, RunnerConnection{StorageID: runner.StorageID, Runtime: runner.Runtime, Slots: runner.Slots, Capabilities: json.RawMessage(`{"ready":true,"executor":"fixture","fingerprint":"v1"}`)}); err != nil {
 				t.Fatal(err)
 			}
 			in.Command, _ = json.Marshal(map[string]any{"id": a.CommandID, "operationId": a.ID, "kind": "run.start", "spec": map[string]string{"runnerFingerprint": "transient-runtime"}})
@@ -171,7 +171,7 @@ func TestRunnerChangeFencesPreparedExecutionAndRetainsReceipts(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			reconnect(`{"ready":true,"executor":"fixture","fingerprint":"v1","taskInputsVersion":1}`)
+			reconnect(`{"ready":true,"executor":"fixture","fingerprint":"v1"}`)
 			same, err := s.GetAttempt(ctx, a.ID)
 			if err != nil || same.Phase != "dispatching" || string(same.Command) != string(input.Command) {
 				t.Fatal("reconnecting the same runtime changed its command", same, err)
@@ -242,7 +242,7 @@ func TestReadonlyAndTaskPreparationRetainPinnedBaselines(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			command, _ := json.Marshal(map[string]string{"id": a.CommandID, "operationId": a.ID, "kind": "run.start"})
+			command, _ := json.Marshal(map[string]any{"id": a.CommandID, "operationId": a.ID, "kind": "run.start", "spec": map[string]string{"runnerFingerprint": "v1"}})
 			in := PreparedAttempt{Conversation: *a.Preparation, InputDigest: strings.Repeat("a", 64), InputPath: filepath.Join(t.TempDir(), "project.tar"), Command: command, ModelTokenHash: strings.Repeat("b", 64)}
 			if _, err = s.db.Exec("UPDATE resources SET current_commit=? WHERE id=?", strings.Repeat("d", 40), run.ResourceID); err != nil {
 				t.Fatal(err)
@@ -262,23 +262,6 @@ func TestReadonlyAndTaskPreparationRetainPinnedBaselines(t *testing.T) {
 	}
 }
 
-func TestLegacyUnsentPreparationRetainsPreviouslySavedSession(t *testing.T) {
-	s, _, run, a, in := preparationFixture(t, "write")
-	run.SessionID, run.SessionGeneration, run.SessionMode = in.Conversation.SessionID, in.Conversation.Generation, "new"
-	if err := saveRun(ctx, s.queries(), run); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec("UPDATE run_attempts SET preparation_context='' WHERE id=?", a.ID); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		frozen, err := s.FreezeAttemptPreparation(ctx, a.ID)
-		if err != nil || frozen.Preparation == nil || *frozen.Preparation != in.Conversation {
-			t.Fatal("legacy rebuild changed session identity", frozen, err)
-		}
-	}
-}
-
 func TestFrozenPreparationSurvivesStoreReopen(t *testing.T) {
 	s, _, _, a, in := preparationFixture(t, "write")
 	var filename string
@@ -293,7 +276,7 @@ func TestFrozenPreparationSurvivesStoreReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	frozen, err := reopened.FreezeAttemptPreparation(ctx, a.ID)
+	frozen, err := reopened.PreparingAttempt(ctx, a.ID)
 	if err != nil || frozen.Preparation == nil || *frozen.Preparation != in.Conversation || frozen.CommandID != a.CommandID {
 		t.Fatal("restart allocated another session", frozen, err)
 	}

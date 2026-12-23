@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -108,13 +109,13 @@ func (s *Service) password(ctx context.Context, password string) (string, error)
 	}
 	v, e := hashPassword(password)
 	if e != nil {
-		return "", &storage.Error{Code: "invalid_password", Message: e.Error()}
+		return "", rejection.New("invalid_password", e.Error())
 	}
 	return v, nil
 }
 func (s *Service) Setup(ctx context.Context, token, username, name, password string, teamNames ...string) (storage.User, string, error) {
 	if !validToken(token) {
-		return storage.User{}, "", &storage.Error{Code: "invalid_credentials", Message: "The setup token is invalid."}
+		return storage.User{}, "", rejection.New("invalid_credentials", "The setup token is invalid.")
 	}
 	hash, e := s.password(ctx, password)
 	if e != nil {
@@ -143,7 +144,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (storage
 	valid := verifyPassword(password, hash)
 	<-s.passwordSlots
 	if e != nil || !valid || !u.Enabled {
-		return storage.User{}, "", &storage.Error{Code: "invalid_credentials", Message: "The username or password is incorrect."}
+		return storage.User{}, "", rejection.New("invalid_credentials", "The username or password is incorrect.")
 	}
 	token, e := randomToken()
 	if e != nil {
@@ -154,7 +155,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (storage
 }
 func (s *Service) Authenticate(ctx context.Context, token string) (storage.User, error) {
 	if !validToken(token) {
-		return storage.User{}, &storage.Error{Code: "unauthenticated", Message: "Sign in to Camp."}
+		return storage.User{}, rejection.New("unauthenticated", "Sign in to Camp.")
 	}
 	return s.store.SessionUser(ctx, tokenHash(token))
 }
@@ -216,7 +217,7 @@ func (s *Service) CreateInvite(ctx context.Context, hours int) (storage.Invite, 
 		hours = 48
 	}
 	if hours < 1 || hours > 168 {
-		return storage.Invite{}, "", &storage.Error{Code: "invalid_invite", Message: "Invitations expire in 1 to 168 hours."}
+		return storage.Invite{}, "", rejection.New("invalid_invite", "Invitations expire in 1 to 168 hours.")
 	}
 	token, e := randomToken()
 	if e != nil {
@@ -227,7 +228,7 @@ func (s *Service) CreateInvite(ctx context.Context, hours int) (storage.Invite, 
 }
 func (s *Service) AcceptInvite(ctx context.Context, token, username, name, password string) (storage.User, string, error) {
 	if !validToken(token) {
-		return storage.User{}, "", &storage.Error{Code: "invalid_invite", Message: "This invitation is invalid or has expired."}
+		return storage.User{}, "", rejection.New("invalid_invite", "This invitation is invalid or has expired.")
 	}
 	hash, e := s.password(ctx, password)
 	if e != nil {
@@ -252,7 +253,7 @@ func (s *Service) UpdateUser(ctx context.Context, id string, role *string, enabl
 }
 
 func revokedSession(err error) bool {
-	var rejected *storage.Error
+	var rejected *rejection.Error
 	return errors.As(err, &rejected) && rejected.Code == "unauthenticated"
 }
 func (s *Service) RevalidateSession(ctx context.Context, token string) {

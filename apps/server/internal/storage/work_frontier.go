@@ -22,10 +22,10 @@ func workAssessmentFrontier(ctx context.Context, q *sqlgen.Queries, w orchestrat
 		return "", err
 	}
 	semantic := struct {
-		ID, RoomID, OwnerUserID, PolicyID, Goal, CompletionCriteria, Status, ActiveTaskID, Question, WaitCondition, Deadline string
-		Budget                                                                                                               orchestration.WorkBudget
-		Evidence, Decisions                                                                                                  int64
-	}{w.ID, w.RoomID, w.OwnerUserID, w.PolicyID, w.Goal, w.CompletionCriteria, w.Status, w.ActiveTaskID, w.Question, w.WaitCondition, w.Deadline, w.Budget, evidence, decisions}
+		ID, RoomID, OwnerUserID, PolicyID, Goal, CompletionMode, CompletionCriteria, Status, ActiveTaskID, Question, WaitCondition, ExpiresAt string
+		Budget                                                                                                                                orchestration.WorkBudget
+		Evidence, Decisions                                                                                                                   int64
+	}{w.ID, w.RoomID, w.OwnerUserID, w.PolicyID, w.Goal, w.CompletionMode, w.CompletionCriteria, w.Status, w.ActiveTaskID, w.Question, w.WaitCondition, w.ExpiresAt, w.Budget, evidence, decisions}
 	raw, err := json.Marshal(semantic)
 	if err != nil {
 		return "", err

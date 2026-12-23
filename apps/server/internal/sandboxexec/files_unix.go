@@ -3,7 +3,7 @@
 package sandboxexec
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -153,16 +153,24 @@ func files(ctx context.Context, request Request) (Frame, error) {
 		defer file.Close()
 		info, err := metadata(file, root.virtual)
 		return Frame{Type: "result", Info: &info}, err
-	case "list":
-		entries := []FileInfo{}
-		err := walk(ctx, root, request.Recursive, func(file *os.File, name string) error {
-			info, err := metadata(file, name)
-			if err == nil {
-				entries = append(entries, info)
-			}
-			return err
+	case "list", "discover":
+		frame := Frame{Type: "result"}
+		limit := MaxEntries
+		if request.Operation == "discover" {
+			limit = discoveryEntries
+		}
+		err := walk(ctx, root, request.Recursive, limit, func(info FileInfo) error {
+			frame.Entries = append(frame.Entries, info)
+			return nil
 		})
-		return Frame{Type: "result", Entries: entries}, err
+		if errors.Is(err, errTraversalLimit) {
+			if request.Operation == "list" {
+				return Frame{}, problem("operation_limit", "The directory exceeds the helper traversal limit.")
+			}
+			frame.Truncated = true
+			err = nil
+		}
+		return frame, err
 	case "write":
 		return writeFile(request, root)
 	case "mkdir":
@@ -406,114 +414,134 @@ func renamePath(request Request, root rootedPath) (Frame, error) {
 	return Frame{Type: "result"}, fileError(renameAt(int(sourceDir.Fd()), sourceName, int(destinationDir.Fd()), destinationName, true))
 }
 
-func walk(ctx context.Context, root rootedPath, recursive bool, visit func(*os.File, string) error) error {
-	visited := 0
-	var descend func(string, string, int) error
-	descend = func(relative, virtual string, depth int) error {
-		if depth > 64 {
-			return problem("operation_limit", "The directory exceeds the helper traversal limit.")
+const (
+	discoveryEntries = 2000
+	searchFileBytes  = 256 << 10
+	searchTotalBytes = 8 << 20
+	previewRunes     = 500
+)
+
+var errTraversalLimit = errors.New("file traversal limit reached")
+
+// Breadth-first order keeps top-level results visible when a large subtree
+// exhausts the budget. Each lookup stays relative to the same trusted root.
+func walk(ctx context.Context, root rootedPath, recursive bool, remaining int, visit func(FileInfo) error) error {
+	type directory struct {
+		relative, virtual string
+		depth             int
+	}
+	queue := []directory{{root.rel, root.virtual, 0}}
+	for len(queue) > 0 {
+		if ctx.Err() != nil {
+			return problem("cancelled", "The file operation was cancelled.")
 		}
-		directory, err := openRelative(int(root.root.Fd()), relative, unix.O_RDONLY|unix.O_DIRECTORY)
+		dir := queue[0]
+		queue = queue[1:]
+		if dir.depth > 64 {
+			return errTraversalLimit
+		}
+		file, err := openRelative(int(root.root.Fd()), dir.relative, unix.O_RDONLY|unix.O_DIRECTORY)
 		if err != nil {
 			return err
 		}
-		names, err := directory.Readdirnames(MaxEntries + 1)
-		_ = directory.Close()
+		names, err := file.Readdirnames(remaining + 1)
+		_ = file.Close()
 		if err != nil && err != io.EOF {
 			return fileError(err)
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			visited++
-			if visited > MaxEntries {
-				return problem("operation_limit", "The directory exceeds the helper traversal limit.")
+			if remaining == 0 {
+				return errTraversalLimit
 			}
+			remaining--
 			if ctx.Err() != nil {
 				return problem("cancelled", "The file operation was cancelled.")
 			}
-			relativeName, virtualName := path.Join(relative, name), path.Join(virtual, name)
-			file, err := openMetadata(int(root.root.Fd()), relativeName)
+			relative, virtual := path.Join(dir.relative, name), path.Join(dir.virtual, name)
+			child, err := openMetadata(int(root.root.Fd()), relative)
 			if err != nil {
 				return err
 			}
-			info, statErr := file.Stat()
-			err = visit(file, virtualName)
-			_ = file.Close()
+			info, err := metadata(child, virtual)
+			_ = child.Close()
 			if err != nil {
 				return err
 			}
-			if statErr != nil {
-				return fileError(statErr)
+			if err = visit(info); err != nil {
+				return err
 			}
-			if recursive && info.IsDir() {
-				if err := descend(relativeName, virtualName, depth+1); err != nil {
-					return err
-				}
+			if recursive && info.Kind == "directory" {
+				queue = append(queue, directory{relative, virtual, dir.depth + 1})
 			}
 		}
-		return nil
 	}
-	return descend(root.rel, root.virtual, 0)
+	return nil
 }
 
 func search(ctx context.Context, request Request, root rootedPath) (Frame, error) {
-	if request.Pattern == "" || len(request.Pattern) > 4096 || !utf8.ValidString(request.Pattern) {
-		return Frame{}, problem("invalid_pattern", "Provide a nonempty UTF-8 literal search string of at most 4096 bytes.")
+	query := request.Pattern
+	if query == "" || !utf8.ValidString(query) || utf8.RuneCountInString(query) > 1000 {
+		return Frame{}, problem("invalid_pattern", "Provide a literal search query of 1 to 1000 characters.")
 	}
-	frame := Frame{Type: "result", Matches: []Match{}}
-	scanned := int64(0)
-	stopped := errors.New("search limit")
-	err := walk(ctx, root, true, func(file *os.File, name string) error {
-		info, err := file.Stat()
-		if err != nil {
-			return fileError(err)
-		}
-		if info.IsDir() {
+	if !request.CaseSensitive {
+		query = strings.ToLower(query)
+	}
+	frame := Frame{Type: "result"}
+	remaining := int64(searchTotalBytes)
+	err := walk(ctx, root, true, discoveryEntries, func(info FileInfo) error {
+		if info.Kind != "file" {
 			return nil
 		}
-		if !info.Mode().IsRegular() {
+		if info.Size > searchFileBytes {
+			frame.Skipped++
 			return nil
 		}
-		if info.Size() > MaxFileBytes || scanned+info.Size() > MaxFileBytes {
-			frame.Truncated = true
-			return stopped
+		if info.Size > remaining {
+			return errTraversalLimit
 		}
-		scanned += info.Size()
-		readable, err := openRelative(int(root.root.Fd()), path.Join(root.rel, strings.TrimPrefix(name, root.virtual+"/")), unix.O_RDONLY)
+		relative := path.Join(root.rel, strings.TrimPrefix(info.Path, root.virtual+"/"))
+		file, err := openRelative(int(root.root.Fd()), relative, unix.O_RDONLY)
 		if err != nil {
 			return err
 		}
-		defer readable.Close()
-		reader := bufio.NewScanner(readable)
-		reader.Buffer(make([]byte, 4096), 1<<20)
-		line := 0
-		for reader.Scan() {
-			line++
-			text := reader.Text()
-			if strings.IndexByte(text, 0) >= 0 || !utf8.ValidString(text) {
-				return nil
-			}
-			if strings.Contains(text, request.Pattern) {
-				if len(frame.Matches) >= MaxMatches {
-					frame.Truncated = true
-					return stopped
-				}
-				if len(text) > 4096 {
-					text = text[:4096]
-					for !utf8.ValidString(text) {
-						text = text[:len(text)-1]
-					}
-					frame.Truncated = true
-				}
-				frame.Matches = append(frame.Matches, Match{Path: name, Line: line, Text: text})
-			}
+		data, err := io.ReadAll(io.LimitReader(file, min(searchFileBytes+1, remaining)))
+		_ = file.Close()
+		if err != nil {
+			return fileError(err)
 		}
-		if reader.Err() != nil {
-			frame.Truncated = true
+		remaining -= int64(len(data))
+		if int64(len(data)) != info.Size {
+			return problem("version_conflict", "The file size changed during search.")
+		}
+		if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
+			frame.Skipped++
+			return nil
+		}
+		line := 0
+		for text := range strings.SplitSeq(string(data), "\n") {
+			line++
+			text = strings.TrimSuffix(text, "\r")
+			candidate := text
+			if !request.CaseSensitive {
+				candidate = strings.ToLower(text)
+			}
+			if !strings.Contains(candidate, query) {
+				continue
+			}
+			if len(frame.Matches) >= MaxMatches {
+				return errTraversalLimit
+			}
+			if utf8.RuneCountInString(text) > previewRunes {
+				text = string([]rune(text)[:previewRunes])
+				frame.Truncated = true
+			}
+			frame.Matches = append(frame.Matches, Match{Path: info.Path, Line: line, Text: text})
 		}
 		return nil
 	})
-	if errors.Is(err, stopped) {
+	if errors.Is(err, errTraversalLimit) {
+		frame.Truncated = true
 		err = nil
 	}
 	return frame, err

@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"unicode/utf8"
 
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
-	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
 func (a *API) write(w http.ResponseWriter, status int, value any) {
@@ -42,7 +42,7 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func publicError(err error) (code, message string) {
-	var e *storage.Error
+	var e *rejection.Error
 	switch {
 	case errors.As(err, &e):
 		return e.Code, e.Message

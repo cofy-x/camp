@@ -739,6 +739,42 @@ func (q *Queries) CloseTaskAutomationSubscriptions(ctx context.Context, taskID s
 	return err
 }
 
+const deliveredTaskQuestion = `-- name: DeliveredTaskQuestion :one
+SELECT t.snapshot
+FROM collaboration_tasks t
+JOIN automation_subscriptions s ON s.task_id=t.id
+WHERE t.room_id = ?1 AND t.status = 'waiting_for_person'
+ AND s.enabled=1 AND s.source_id = ?2 AND s.thread_key = ?3
+ AND json_extract(t.snapshot,'$.question.id') = CAST(?4 AS TEXT)
+ AND EXISTS (
+  SELECT 1 FROM automation_deliveries d
+  WHERE d.task_id=t.id AND d.source_id=s.source_id AND d.policy_id=?5
+   AND d.status='sent' AND json_extract(d.value,'$.questionId')=CAST(?4 AS TEXT)
+   AND CAST(json_extract(d.value,'$.repositoryId') AS TEXT)||':'||CAST(json_extract(d.value,'$.number') AS TEXT)=s.thread_key
+ )
+`
+
+type DeliveredTaskQuestionParams struct {
+	RoomID     string
+	SourceID   string
+	ThreadKey  string
+	QuestionID string
+	PolicyID   string
+}
+
+func (q *Queries) DeliveredTaskQuestion(ctx context.Context, arg DeliveredTaskQuestionParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, deliveredTaskQuestion,
+		arg.RoomID,
+		arg.SourceID,
+		arg.ThreadKey,
+		arg.QuestionID,
+		arg.PolicyID,
+	)
+	var snapshot string
+	err := row.Scan(&snapshot)
+	return snapshot, err
+}
+
 const ensureAutomationUsage = `-- name: EnsureAutomationUsage :exec
 INSERT INTO automation_usage(policy_id,day) VALUES(?,?) ON CONFLICT DO NOTHING
 `

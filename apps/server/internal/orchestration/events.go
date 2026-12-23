@@ -122,8 +122,8 @@ type ExecutionBudget struct {
 	TimeoutSeconds int    `json:"timeoutSeconds"`
 }
 
-// Assessment is advisory. Only accept/ignore are model outcomes; unavailable
-// records transport, timeout, parse or recovery failure without retrying it.
+// Assessment is advisory. Only the Server records unavailable, for example
+// after a timeout or parse failure, without retrying the model request.
 type Assessment struct {
 	WorkItemID         string `json:"workItemId,omitempty"`
 	CompletionCriteria string `json:"completionCriteria,omitempty"`

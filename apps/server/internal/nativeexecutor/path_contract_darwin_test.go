@@ -82,7 +82,7 @@ import {pathToFileURL} from 'node:url';
 const runtime=process.argv[2];
 const require=createRequire(realpathSync(join(runtime,'node_modules/@deepseek-ai/dsh-fs/package.json')));
 const {Context}=await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')));
-const moduleURL=name=>pathToFileURL(join(runtime,'camp-tools',name+'.mjs'));
+const moduleURL=name=>pathToFileURL(join(runtime,'dist',name+'.js'));
 const {default:FileSystem}=await import(moduleURL('filesystem'));
 const {default:Shell}=await import(moduleURL('shell'));
 const {apply,listFiles,searchFiles}=await import(moduleURL('discovery'));

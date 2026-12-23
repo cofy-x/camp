@@ -27,20 +27,8 @@ func runnerShellArgument(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
-func runnerNextSteps(output io.Writer, bundle, directory string) error {
-	var executable string
-	var err error
-	if bundle != "" {
-		// The release launcher supplies the pinned Node and runtime environment.
-		// The embedded binary is not a substitute, and neither is a PATH lookup.
-		executable = filepath.Join(bundle, "camp")
-	} else {
-		executable, err = os.Executable()
-		if err != nil {
-			return err
-		}
-	}
-	executable, err = filepath.Abs(executable)
+func runnerNextSteps(output io.Writer, executable, directory string) error {
+	executable, err := filepath.Abs(executable)
 	if err != nil {
 		return err
 	}

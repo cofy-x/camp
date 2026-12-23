@@ -178,8 +178,7 @@
   flex-direction: column;
   gap: 6px;
 }
-.camp-runner-connect input,
-.camp-runner-connect .p9-select {
+.camp-runner-connect input {
   width: 100%;
   max-width: 320px;
 }
@@ -208,12 +207,10 @@
   color: var(--p9-muted);
   font-size: 11px;
 }
-.camp-runner-install-options,
 .camp-runner-pending-codes {
   margin-top: 16px;
   font-size: 11px;
 }
-.camp-runner-install-options summary,
 .camp-runner-pending-codes summary {
   cursor: pointer;
   line-height: 1.5;

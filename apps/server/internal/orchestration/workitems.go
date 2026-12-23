@@ -26,7 +26,6 @@ type WorkItemState struct {
 	ActiveTaskID                string                 `json:"activeTaskId,omitempty"`
 	Question                    string                 `json:"question,omitempty"`
 	WaitCondition               string                 `json:"waitCondition,omitempty"`
-	Deadline                    string                 `json:"deadline"`
 	Budget                      WorkBudget             `json:"budget"`
 	Usage                       WorkUsage              `json:"usage"`
 	CreatedAt                   string                 `json:"createdAt"`
@@ -115,7 +114,7 @@ type WorkDecision struct {
 	PolicyID       string      `json:"policyId,omitempty"`
 	ReasonSource   string      `json:"reasonSource,omitempty"`
 	Budget         *WorkBudget `json:"budget,omitempty"`
-	Deadline       string      `json:"deadline,omitempty"`
+	ExpiresAt      string      `json:"expiresAt,omitempty"`
 	Seq            int64       `json:"seq"`
 	ID             string      `json:"id"`
 	Kind           string      `json:"kind"`
@@ -180,7 +179,6 @@ type WorkItemInput struct {
 	CompletionCriteria  string              `json:"completionCriteria"`
 	PolicyID            string              `json:"policyId,omitempty"`
 	EvidenceIDs         []string            `json:"evidenceIds"`
-	Deadline            string              `json:"deadline,omitempty"`
 	Budget              WorkBudget          `json:"budget"`
 }
 
@@ -200,11 +198,9 @@ type WorkItemOperation struct {
 	SourceEventID       string      `json:"sourceEventId,omitempty"`
 	MessageID           string      `json:"messageId,omitempty"`
 	Budget              *WorkBudget `json:"budget,omitempty"`
-	Deadline            string      `json:"deadline,omitempty"`
 	RequestID           string      `json:"requestId"`
 	Revision            int64       `json:"revision"`
-	Kind                string      `json:"kind"`
-	Reason              string      `json:"reason"`
+	Kind                string      `json:"-"`
 	EvidenceIDs         []string    `json:"evidenceIds,omitempty"`
 	WaitCondition       string      `json:"waitCondition,omitempty"`
 	ResumeAt            string      `json:"resumeAt,omitempty"`
@@ -242,7 +238,6 @@ type WorkItemSummary struct {
 	Question           string           `json:"question,omitempty"`
 	Budget             WorkBudget       `json:"budget"`
 	Usage              WorkUsage        `json:"usage"`
-	Deadline           string           `json:"deadline"`
 }
 
 // Defaults are an advisory, server-owned finite proposal. Only an explicit

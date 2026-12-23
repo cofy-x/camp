@@ -96,7 +96,7 @@ func TestGitHubConfirmationAtomicityConcurrentDecisionAndFrozenContext(t *testin
 	source := testGitHubSource(t, s, admin, room)
 	body := strings.Repeat("  external 你好\n", 3000)
 	event := receiveTestGitHub(t, s, source, testGitHubPayload("Context title", body))
-	in := CreateTaskInput{InputProtocol: 1, PagedResponse: true, RequestID: newID(), SourceEventID: event.ID, Goal: "Prepare the explicitly requested report.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
+	in := CreateTaskInput{RequestID: newID(), SourceEventID: event.ID, Goal: "Prepare the explicitly requested report.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
 	if _, err := s.db.Exec("CREATE TRIGGER fail_github_admission BEFORE INSERT ON orchestration_records BEGIN SELECT RAISE(ABORT,'forced admission failure'); END"); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestGitHubConfirmationAtomicityConcurrentDecisionAndFrozenContext(t *testin
 	if task.SourceEventID != event.ID || task.InputRevision < 2 {
 		t.Fatal(task)
 	}
-	inputs, err := s.TaskInputs(ctx, task.ID, 0, task.InputRevision)
+	inputs, err := s.TaskBatchInputs(ctx, task.ID, 0, task.InputRevision)
 	if err != nil {
 		t.Fatal(err)
 	}

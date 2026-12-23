@@ -12,7 +12,6 @@ export type WorkCreationOptionValues = Pick<
   | 'budget'
   | 'completionCriteria'
   | 'completionMode'
-  | 'deadline'
   | 'dueAt'
   | 'evidenceIds'
   | 'expiresAt'
@@ -43,10 +42,7 @@ export function WorkCreationOptions({
 }) {
   const group = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const legacyCriteria =
-    !values.completionMode && Boolean(values.completionCriteria?.trim());
-  const completion =
-    values.completionMode ?? (legacyCriteria ? 'criteria' : 'human');
+  const completion = values.completionMode ?? 'human';
   return (
     <fieldset
       className="work-creation-options"
@@ -81,9 +77,6 @@ export function WorkCreationOptions({
                 >
                   <option value="automatic">When the goal is met</option>
                   <option value="human">I'll confirm</option>
-                  {legacyCriteria && (
-                    <option value="criteria">Saved completion criteria</option>
-                  )}
                 </Select>
                 <Select
                   label="Destination"
@@ -120,10 +113,7 @@ export function WorkCreationOptions({
                     values.expiryEdited
                       ? (values.expiresAt ?? '')
                       : localDateTime(
-                          values.expiresAt ??
-                            values.deadline ??
-                            defaults?.expiresAt ??
-                            '',
+                          values.expiresAt ?? defaults?.expiresAt ?? '',
                         )
                   }
                   onChange={(event) =>

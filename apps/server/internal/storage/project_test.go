@@ -9,7 +9,7 @@ import (
 
 func TestProjectDefaultsArePersonalAdvisoryAndReplayable(t *testing.T) {
 	s, actor, other, room, writer, _ := taskFixture(t)
-	input := orchestration.ProjectSettingsInput{RequestID: newID(), ProjectSettings: orchestration.ProjectSettings{RoomID: room.ID, Enabled: true, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID, Budget: defaultWorkBudget(orchestration.WorkBudget{}), CompletionMode: "automatic"}}
+	input := orchestration.ProjectSettingsInput{RequestID: newID(), ProjectSettings: orchestration.ProjectSettings{RoomID: room.ID, Enabled: true, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID, Budget: orchestration.WorkBudget{}.WithDefaults(), CompletionMode: "automatic"}}
 	input.Budget.MaxModelRequests = 36
 	first, err := s.SaveProjectSettings(actor, room.ID, input)
 	if err != nil || first.Settings == nil || first.Settings.Revision != 1 {
@@ -26,7 +26,7 @@ func TestProjectDefaultsArePersonalAdvisoryAndReplayable(t *testing.T) {
 	if err != nil || personal.Project != nil || personal.Budget.MaxModelRequests == 36 {
 		t.Fatal("personal defaults leaked", personal, err)
 	}
-	tasks, err := s.ListRoomTaskStates(ctx, room.ID)
+	tasks, err := s.ListRoomTasks(ctx, room.ID)
 	if err != nil || len(tasks) != 0 {
 		t.Fatal("saving defaults started work", tasks, err)
 	}
@@ -35,7 +35,7 @@ func TestProjectDefaultsArePersonalAdvisoryAndReplayable(t *testing.T) {
 	if _, err = s.SaveProjectSettings(actor, room.ID, input); err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), ProjectRevision: 1, Goal: "Do not accept a stale project proposal", CompletionMode: "automatic"})
+	_, err = s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), ProjectRevision: 1, Goal: "Do not accept a stale project proposal", CompletionMode: "automatic"}, orchestration.ExecutionBudget{})
 	if err == nil {
 		t.Fatal("stale defaults accepted")
 	}
@@ -51,16 +51,12 @@ func TestProjectDefaultsArePersonalAdvisoryAndReplayable(t *testing.T) {
 
 func TestProjectRuleDeliveryRequiresExplicitCurrentGrantAndKeepsPolicyAllowance(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
-	_, err := s.db.Exec("UPDATE runners SET capabilities=json_set(capabilities,'$.workItemCompletionVersion',1,'$.taskInputsVersion',1)")
-	if err != nil {
-		t.Fatal(err)
-	}
 	policy := testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	repo, err := s.SaveGitHubRepository(actor, orchestration.GitHubRepositoryInput{RequestID: newID(), Repository: "acme/notes", Enabled: true}, orchestration.GitHubRepository{Repository: "acme/notes", RepositoryID: 12, ActorID: 7, CIWorkflowID: 23, Enabled: true}, strings.Repeat("a", 48))
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := orchestration.ProjectSettingsInput{RequestID: newID(), ProjectSettings: orchestration.ProjectSettings{RoomID: room.ID, Enabled: true, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID, Budget: defaultWorkBudget(orchestration.WorkBudget{}), CompletionMode: "automatic", GitHubDelivery: &orchestration.GitHubDeliverySpec{ConnectionID: repo.ID, ConnectionRevision: repo.Revision, BaseBranch: "main", Mode: "merge", MaxRepairs: 1}}}
+	in := orchestration.ProjectSettingsInput{RequestID: newID(), ProjectSettings: orchestration.ProjectSettings{RoomID: room.ID, Enabled: true, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID, Budget: orchestration.WorkBudget{}.WithDefaults(), CompletionMode: "automatic", GitHubDelivery: &orchestration.GitHubDeliverySpec{ConnectionID: repo.ID, ConnectionRevision: repo.Revision, BaseBranch: "main", Mode: "merge", MaxRepairs: 1}}}
 	if _, err = s.SaveProjectSettings(actor, room.ID, in); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +87,7 @@ func TestProjectRuleDeliveryRequiresExplicitCurrentGrantAndKeepsPolicyAllowance(
 		t.Fatal(items, err)
 	}
 	w, err = s.GetWorkItem(actor, items.Items[1].ID)
-	if err != nil || w.GitHubDelivery == nil || w.GitHubDelivery.ProjectRevision != 2 || w.Usage.Actions != 3 || w.Budget != defaultWorkBudget(policy.ItemBudget) {
+	if err != nil || w.GitHubDelivery == nil || w.GitHubDelivery.ProjectRevision != 2 || w.Usage.Actions != 3 || w.Budget != policy.ItemBudget.WithDefaults() {
 		t.Fatal(w, err)
 	}
 }
@@ -108,9 +104,6 @@ func TestProjectRuleDeliveryReferencesOnlyAnIssueInItsDestination(t *testing.T) 
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			s, actor, _, room, writer, _ := taskFixture(t)
-			if _, err := s.db.Exec("UPDATE runners SET capabilities=json_set(capabilities,'$.workItemCompletionVersion',1,'$.taskInputsVersion',1)"); err != nil {
-				t.Fatal(err)
-			}
 			source := testGitHubSource(t, s, actor, room)
 			policy, err := s.SaveAutomationPolicy(actor, room.ID, source.ID, orchestration.PolicyInput{
 				RequestID: newID(), Enabled: true, Mode: "auto", Rules: "Handle approved note maintenance.",
@@ -132,7 +125,7 @@ func TestProjectRuleDeliveryReferencesOnlyAnIssueInItsDestination(t *testing.T) 
 				ProjectSettings: orchestration.ProjectSettings{
 					RoomID: room.ID, Enabled: true, RuleID: policy.ID, RuleRevision: policy.Revision,
 					ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID,
-					Budget: defaultWorkBudget(orchestration.WorkBudget{}), CompletionMode: "automatic",
+					Budget: orchestration.WorkBudget{}.WithDefaults(), CompletionMode: "automatic",
 					GitHubDelivery: &orchestration.GitHubDeliverySpec{
 						ConnectionID: connection.ID, ConnectionRevision: connection.Revision, BaseBranch: "main", Mode: "pr",
 					},
@@ -144,7 +137,7 @@ func TestProjectRuleDeliveryReferencesOnlyAnIssueInItsDestination(t *testing.T) 
 			receiveTestGitHub(t, s, source, testGitHubPayload(issueTitle, "Use issue #99 and a new title instead."))
 			c := claimAutomation(t, s)
 			if err := s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{
-				Outcome: "accept", Goal: goal, Reason: "In scope.", CompletionCriteria: "The patch passes the project checks.",
+				Outcome: "execute", Goal: goal, Reason: "In scope.", CompletionCriteria: "The patch passes the project checks.",
 			}); err != nil {
 				t.Fatal(err)
 			}

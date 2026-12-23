@@ -12,28 +12,9 @@ func freezeAttemptPreparation(ctx context.Context, q *sqlgen.Queries, r Run, a A
 	if a.Preparation != nil {
 		return a, nil
 	}
-	var conv Conversation
-	var err error
-	// Older versions could save session metadata before committing the start
-	// command. Preserve that reservation when upgrading an unsent Attempt.
-	if r.SessionID != "" && r.SessionGeneration > 0 {
-		old, e := q.GetConversation(ctx, sqlgen.GetConversationParams{AgentID: r.AgentID, RoomID: r.RoomID, ThreadRootID: conversationScope(r)})
-		if e != nil {
-			return a, e
-		}
-		key, e := conversationRuntimeKey(ctx, q, r)
-		if e != nil {
-			return a, e
-		}
-		if old.SessionID != r.SessionID || old.Generation != r.SessionGeneration || old.RuntimeKey != key || old.ResourceID != r.ResourceID || old.AgentRevision != r.AgentSnapshot.Revision {
-			return a, problem("stale_attempt", "The previously prepared session is no longer current.")
-		}
-		conv = Conversation{ID: old.ID, RuntimeKey: key, AgentID: r.AgentID, RoomID: r.RoomID, ThreadRootID: conversationScope(r), ResourceID: r.ResourceID, AgentRevision: r.AgentSnapshot.Revision, Generation: old.Generation, ContextSeq: old.ContextSeq, SessionID: old.SessionID, Resumable: r.SessionMode == "resume"}
-	} else {
-		conv, err = prepareConversation(ctx, q, r)
-		if err != nil {
-			return a, err
-		}
+	conv, err := prepareConversation(ctx, q, r)
+	if err != nil {
+		return a, err
 	}
 	raw, err := json.Marshal(conv)
 	if err != nil {
@@ -50,10 +31,9 @@ func freezeAttemptPreparation(ctx context.Context, q *sqlgen.Queries, r Run, a A
 	return a, nil
 }
 
-// FreezeAttemptPreparation upgrades an eligible legacy unsent Attempt once.
-// New claims reserve this context inside their original admission transaction.
-func (s *Store) FreezeAttemptPreparation(ctx context.Context, id string) (out Attempt, err error) {
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
+// PreparingAttempt rechecks authorization before reading frozen inputs.
+func (s *Store) PreparingAttempt(ctx context.Context, id string) (out Attempt, err error) {
+	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		a, e := getAttempt(ctx, q, id)
 		if e != nil {
@@ -65,12 +45,11 @@ func (s *Store) FreezeAttemptPreparation(ctx context.Context, id string) (out At
 		if a.Phase != "dispatching" || len(a.Command) > 0 || remoteExpired(a.Deadline) {
 			return problem("attempt_conflict", "Only an unsent authorized Attempt can prepare inputs.")
 		}
-		r, e := getRun(ctx, q, a.RunID)
-		if e != nil {
-			return e
+		if a.Preparation == nil {
+			return problem("stale_attempt", "The Attempt has no frozen preparation.")
 		}
-		out, e = freezeAttemptPreparation(ctx, q, r, a)
-		return e
+		out = a
+		return nil
 	})
 	return
 }

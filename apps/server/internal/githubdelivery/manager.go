@@ -9,6 +9,7 @@ import (
 
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -100,7 +101,7 @@ func (m *Manager) Connect(ctx context.Context, input orchestration.GitHubReposit
 			return old, err
 		}
 		if old.Revision != input.Revision {
-			return old, &storage.Error{Code: "revision_conflict", Message: "The repository connection changed. Reload its settings."}
+			return old, rejection.New("revision_conflict", "The repository connection changed. Reload its settings.")
 		}
 		if token == "" && input.Enabled {
 			credential, err := m.credentials.Read(ref)
@@ -115,10 +116,10 @@ func (m *Manager) Connect(ctx context.Context, input orchestration.GitHubReposit
 		var err error
 		verified, err = m.client.Verify(ctx, token, input)
 		if err != nil {
-			return verified, &storage.Error{Code: "invalid_repository", Message: err.Error()}
+			return verified, rejection.New("invalid_repository", err.Error())
 		}
 	} else if input.Repository != old.Repository || input.CIWorkflow != old.CIWorkflow || input.DeploymentWorkflow != old.DeploymentWorkflow {
-		return old, &storage.Error{Code: "invalid_repository", Message: "Disable the saved connection without changing its repository or workflows."}
+		return old, rejection.New("invalid_repository", "Disable the saved connection without changing its repository or workflows.")
 	}
 	if input.Token != "" {
 		var err error

@@ -89,7 +89,7 @@ func (a *API) workItemRoutes(mux *http.ServeMux) {
 		if in.Start && a.remote != nil {
 			item, err = a.remote.CreateWorkItem(r.Context(), r.PathValue("id"), in)
 		} else {
-			item, err = a.store.CreateWorkItem(r.Context(), r.PathValue("id"), in)
+			item, err = a.store.CreateWorkItem(r.Context(), r.PathValue("id"), in, orchestration.ExecutionBudget{})
 		}
 		a.respond(w, r, map[string]any{"item": item}, err)
 	})
@@ -123,42 +123,36 @@ func (a *API) workItemRoutes(mux *http.ServeMux) {
 			writeError(w, 400, "invalid_work_item", "Choose automatic completion or human confirmation.")
 			return
 		}
-		issue, err := a.store.CheckWorkExecution(r.Context(), r.PathValue("id"), query["agentId"], mode == "automatic")
+		issue, err := a.store.CheckWorkExecution(r.Context(), r.PathValue("id"), query["agentId"])
 		a.respond(w, r, struct {
 			Issue *storage.WorkExecutionIssue `json:"issue,omitempty"`
 		}{issue}, err)
 	})
-	operate := func(typed bool) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			var in orchestration.WorkItemOperation
-			if !decode(w, r, &in, 128<<10) {
-				return
-			}
-			if typed {
-				if in.Kind != "" {
-					writeError(w, 400, "invalid_work_item", "Choose the action through its typed route.")
-					return
-				}
-				kinds := map[string]string{"start": "execute", "answer": "answer", "answer_continue": "answer_continue", "wait": "wait", "complete": "complete", "stop": "stop", "delegate": "delegate", "attach": "evidence", "follow": "follow", "unfollow": "unfollow", "authorize": "authorize", "completion": "completion", "retry_delivery": "retry_delivery", "repair_delivery": "repair_delivery"}
-				var ok bool
-				in.Kind, ok = kinds[r.PathValue("action")]
-				if !ok {
-					writeError(w, 400, "invalid_work_item", "Choose a supported matter action.")
-					return
-				}
-			}
-			var item orchestration.WorkItem
-			var err error
-			if a.remote != nil {
-				item, err = a.remote.OperateWorkItem(r.Context(), r.PathValue("id"), in)
-			} else {
-				item, err = a.store.OperateWorkItem(r.Context(), r.PathValue("id"), in, orchestration.ExecutionBudget{})
-			}
-			a.respond(w, r, map[string]any{"item": item}, err)
+	register("POST /api/work-items/{id}/actions/{action}", func(w http.ResponseWriter, r *http.Request) {
+		var in orchestration.WorkItemOperation
+		if !decode(w, r, &in, 128<<10) {
+			return
 		}
-	}
-	register("POST /api/work-items/{id}/decisions", operate(false))
-	register("POST /api/work-items/{id}/actions/{action}", operate(true))
+		in.Kind = r.PathValue("action")
+		switch in.Kind {
+		case "start":
+			in.Kind = "execute"
+		case "attach":
+			in.Kind = "evidence"
+		case "answer", "answer_continue", "wait", "complete", "stop", "delegate", "follow", "unfollow", "authorize", "completion", "retry_delivery", "repair_delivery", "request_judgment", "ignore":
+		default:
+			writeError(w, 400, "invalid_work_item", "Choose a supported matter action.")
+			return
+		}
+		var item orchestration.WorkItem
+		var err error
+		if a.remote != nil {
+			item, err = a.remote.OperateWorkItem(r.Context(), r.PathValue("id"), in)
+		} else {
+			item, err = a.store.OperateWorkItem(r.Context(), r.PathValue("id"), in, orchestration.ExecutionBudget{})
+		}
+		a.respond(w, r, map[string]any{"item": item}, err)
+	})
 	register("GET /api/work-item-requests/{id}", func(w http.ResponseWriter, r *http.Request) {
 		item, err := a.store.WorkItemRequest(r.Context(), r.PathValue("id"))
 		a.respond(w, r, map[string]any{"item": item}, err)

@@ -16,11 +16,8 @@ import (
 )
 
 func (e *layerRuntime) installSandbox(ctx context.Context, workspace layerfs.Workspace, references string) (*layerfs.Sandbox, error) {
-	id, err := e.docker.Resolve(ctx, workspace.ContainerName)
-	if err != nil {
-		return nil, err
-	}
-	sandbox := &layerfs.Sandbox{Docker: e.docker, ContainerID: id, User: strconv.Itoa(workspace.UID) + ":" + strconv.Itoa(workspace.GID), Roots: sandboxexec.Roots{Workspace: workspace.MountPath, References: "/references"}}
+	var err error
+	sandbox := &layerfs.Sandbox{Docker: e.layer.Docker, ContainerID: workspace.ContainerID, User: strconv.Itoa(workspace.UID) + ":" + strconv.Itoa(workspace.GID), Roots: sandboxexec.Roots{Workspace: workspace.MountPath, References: "/references"}}
 	if err = sandbox.Setup(ctx, e.helper); err != nil {
 		return sandbox, err
 	}
@@ -38,7 +35,7 @@ func (e *layerRuntime) installSandbox(ctx context.Context, workspace layerfs.Wor
 			}
 			target := path.Join("/references", filepath.ToSlash(relative))
 			if entry.IsDir() {
-				code, err := e.docker.Exec(ctx, sandbox.ContainerID, "0:0", []string{"/bin/mkdir", "-p", "-m", "0555", "--", target}, io.Discard, io.Discard)
+				code, err := e.layer.Docker.Exec(ctx, sandbox.ContainerID, "0:0", []string{"/bin/mkdir", "-p", "-m", "0555", "--", target}, io.Discard, io.Discard)
 				if err != nil || code != 0 {
 					return errors.Join(err, fmt.Errorf("Cannot install reference directory (exit %d)", code))
 				}
@@ -52,7 +49,7 @@ func (e *layerRuntime) installSandbox(ctx context.Context, workspace layerfs.Wor
 			if err != nil {
 				return err
 			}
-			return e.docker.InstallFile(ctx, sandbox.ContainerID, target, data, 0444)
+			return e.layer.Docker.InstallFile(ctx, sandbox.ContainerID, target, data, 0444)
 		})
 		if err != nil {
 			return sandbox, err

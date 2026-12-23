@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
 
@@ -33,7 +34,7 @@ func startTask(t *testing.T, s *Store, actor context.Context, room Room, agents 
 	}
 	return task
 }
-func finishTaskTestRound(t *testing.T, s *Store, task CollaborationTask, commit string, intent CoordinationIntent) (Run, Attempt) {
+func finishTaskTestRound(t *testing.T, s *Store, task CollaborationTask, commit string, intent orchestration.CoordinationIntent) (Run, Attempt) {
 	t.Helper()
 	r, e := s.GetRun(ctx, task.ActiveRunID)
 	if e != nil {
@@ -53,7 +54,7 @@ func TestTaskHandoffDraftAndIndependentPublication(t *testing.T) {
 	s, admin, _, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, admin, room, writer, reviewer)
 	original := task.BaseSharedCommit
-	first, a := finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: "call-1", Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: "Review the draft."})
+	first, a := finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "call-1", Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: "Review the draft."})
 	task, e := s.GetTask(ctx, task.ID)
 	if e != nil {
 		t.Fatal(e)
@@ -78,9 +79,9 @@ func TestTaskHandoffDraftAndIndependentPublication(t *testing.T) {
 		t.Fatal("duplicate handoff", len(runs))
 	}
 	// Read-only review can hand work back, but cannot publish changed drafts.
-	finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: "call-2", Kind: "handoff", TargetAgentID: writer.ID, Instruction: "Review passed. Run final checks and finish."})
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: "call-2", Kind: "handoff", TargetAgentID: writer.ID, Instruction: "Review passed. Run final checks and finish."})
 	task, _ = s.GetTask(ctx, task.ID)
-	last, _ := finishTaskTestRound(t, s, task, strings.Repeat("c", 40), CoordinationIntent{CallID: "call-3", Kind: "finish", Summary: "Document ready for human review."})
+	last, _ := finishTaskTestRound(t, s, task, strings.Repeat("c", 40), orchestration.CoordinationIntent{CallID: "call-3", Kind: "finish", Summary: "Document ready for human review."})
 	task, _ = s.GetTask(ctx, task.ID)
 	if task.Status != "publishing" || task.ActiveRunID != "" {
 		t.Fatal(task)
@@ -108,7 +109,7 @@ func TestTaskHandoffDraftAndIndependentPublication(t *testing.T) {
 func TestTaskWaitingQuestionFirstAnswerAndFiniteBudget(t *testing.T) {
 	s, admin, member, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, admin, room, writer, reviewer)
-	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: "ask", Kind: "ask_person", Question: "Which title?", Options: []string{"A", "B"}})
+	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "ask", Kind: "ask_person", Question: "Which title?", Options: []string{"A", "B"}})
 	task, _ = s.GetTask(ctx, task.ID)
 	if task.Status != "waiting_for_person" || task.ActiveRunID != "" || task.ActiveAttemptID != "" {
 		t.Fatal(task)
@@ -116,9 +117,9 @@ func TestTaskWaitingQuestionFirstAnswerAndFiniteBudget(t *testing.T) {
 	if _, e := s.AcquirePublicationLease(ctx, room.ResourceID); e != nil {
 		t.Fatal("wait holds shared writer", e)
 	}
-	_, e := s.OperateTask(member, task.ID, "cancel", TaskOperation{RequestID: "forbidden", Revision: task.Revision})
+	_, e := s.OperateTask(member, task.ID, "cancel", orchestration.TaskOperation{RequestID: "forbidden", Revision: task.Revision})
 	requireCode(t, e, "forbidden")
-	answer := TaskOperation{RequestID: "answer", Revision: task.Revision, QuestionID: task.Question.ID, Content: "A"}
+	answer := orchestration.TaskOperation{RequestID: "answer", Revision: task.Revision, QuestionID: task.Question.ID, Content: "A"}
 	answered, e := s.OperateTask(member, task.ID, "answers", answer)
 	if e != nil {
 		t.Fatal(e)
@@ -166,7 +167,7 @@ func TestTaskDraftDoesNotBlockHumanAndConflictPreservesDraft(t *testing.T) {
 	}
 	r.Status = "succeeded"
 	r.ResultCommit = strings.Repeat("b", 40)
-	r.Intent = &CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Ready"}
+	r.Intent = &orchestration.CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Ready"}
 	if _, e = s.FinishRemoteRun(ctx, a.ID, r.RunnerID, "done", strings.Repeat("f", 64), r, "Ready", true, true); e != nil {
 		t.Fatal(e)
 	}
@@ -181,7 +182,7 @@ func TestTaskDraftDoesNotBlockHumanAndConflictPreservesDraft(t *testing.T) {
 	if resource.CurrentCommit != humanCommit {
 		t.Fatal("human files overwritten")
 	}
-	continued, e := s.OperateTask(admin, task.ID, "continue", TaskOperation{RequestID: "latest", Revision: task.Revision, AgentID: writer.ID, FromLatest: true})
+	continued, e := s.OperateTask(admin, task.ID, "continue", orchestration.TaskOperation{RequestID: "latest", Revision: task.Revision, AgentID: writer.ID, FromLatest: true})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -194,13 +195,13 @@ func TestTaskCancelWinsAndLateInputRequiresAnotherRound(t *testing.T) {
 	task := startTask(t, s, admin, room, writer, reviewer)
 	r, _ := s.GetRun(ctx, task.ActiveRunID)
 	r, a := prepareTestAttempt(t, s, r)
-	task, e := s.OperateTask(member, task.ID, "inputs", TaskOperation{RequestID: "more", Content: "Add a recovery section."})
+	task, e := s.OperateTask(member, task.ID, "inputs", orchestration.TaskOperation{RequestID: "more", Content: "Add a recovery section."})
 	if e != nil {
 		t.Fatal(e)
 	}
 	r.Status = "succeeded"
 	r.ResultCommit = strings.Repeat("b", 40)
-	r.Intent = &CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Ready"}
+	r.Intent = &orchestration.CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Ready"}
 	if _, e = s.FinishRemoteRun(ctx, a.ID, r.RunnerID, "done", strings.Repeat("f", 64), r, "Ready", true, true); e != nil {
 		t.Fatal(e)
 	}
@@ -211,14 +212,14 @@ func TestTaskCancelWinsAndLateInputRequiresAnotherRound(t *testing.T) {
 	r, _ = s.GetRun(ctx, task.ActiveRunID)
 	r, a = prepareTestAttempt(t, s, r)
 	task, _ = s.GetTask(ctx, task.ID)
-	task, e = s.OperateTask(admin, task.ID, "cancel", TaskOperation{RequestID: "stop", Revision: task.Revision})
+	task, e = s.OperateTask(admin, task.ID, "cancel", orchestration.TaskOperation{RequestID: "stop", Revision: task.Revision})
 	if e != nil {
 		t.Fatal(e)
 	}
 	requireCode(t, s.BeginAttemptModel(ctx, a.ID, r.RunnerID), "run_cancelled")
 	r.Status = "succeeded"
 	r.ResultCommit = strings.Repeat("c", 40)
-	r.Intent = &CoordinationIntent{CallID: "late", Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: "Do not dispatch"}
+	r.Intent = &orchestration.CoordinationIntent{CallID: "late", Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: "Do not dispatch"}
 	if _, e = s.FinishRemoteRun(ctx, a.ID, r.RunnerID, "late", strings.Repeat("e", 64), r, "late", true, true); e != nil {
 		t.Fatal(e)
 	}
@@ -248,7 +249,7 @@ func TestTaskWaitingRevocationIsStickyAndSessionsAreIsolated(t *testing.T) {
 		t.Fatal("task shared native session with chat")
 	}
 	r.Status = "succeeded"
-	r.Intent = &CoordinationIntent{CallID: "ask", Kind: "ask_person", Question: "Approve title?"}
+	r.Intent = &orchestration.CoordinationIntent{CallID: "ask", Kind: "ask_person", Question: "Approve title?"}
 	r.ResultCommit = strings.Repeat("b", 40)
 	if _, e = s.FinishRemoteRun(ctx, a.ID, r.RunnerID, "done", strings.Repeat("f", 64), r, "Question", true, true); e != nil {
 		t.Fatal(e)
@@ -266,7 +267,7 @@ func TestTaskWaitingRevocationIsStickyAndSessionsAreIsolated(t *testing.T) {
 	if task.Status != "needs_attention" || task.ActiveRunID != "" {
 		t.Fatal("regrant revived waiting task", task)
 	}
-	_, e = s.OperateTask(admin, task.ID, "answers", TaskOperation{RequestID: "stale-answer", Revision: task.Revision, QuestionID: task.Question.ID, Content: "Yes"})
+	_, e = s.OperateTask(admin, task.ID, "answers", orchestration.TaskOperation{RequestID: "stale-answer", Revision: task.Revision, QuestionID: task.Question.ID, Content: "Yes"})
 	requireCode(t, e, "question_answered")
 }
 
@@ -274,16 +275,16 @@ func TestTaskBudgetPauseRetainsApprovedHandoffTargetAndInstruction(t *testing.T)
 	s, admin, _, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, admin, room, writer, reviewer)
 	for turn := 1; turn < task.MaxTurns; turn++ {
-		finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: "self", Kind: "handoff", TargetAgentID: writer.ID, Instruction: "Keep drafting."})
+		finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "self", Kind: "handoff", TargetAgentID: writer.ID, Instruction: "Keep drafting."})
 		task, _ = s.GetTask(ctx, task.ID)
 	}
 	const instruction = "Review the draft for missing recovery instructions."
-	finishTaskTestRound(t, s, task, strings.Repeat("c", 40), CoordinationIntent{CallID: "review", Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: instruction})
+	finishTaskTestRound(t, s, task, strings.Repeat("c", 40), orchestration.CoordinationIntent{CallID: "review", Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: instruction})
 	task, _ = s.GetTask(ctx, task.ID)
 	if task.Status != "needs_attention" || task.CurrentAgentID != reviewer.ID || task.Handoff != instruction || task.ActiveRunID != "" {
 		t.Fatal("quota pause lost approved handoff", task)
 	}
-	resumed, err := s.OperateTask(admin, task.ID, "continue", TaskOperation{RequestID: "more-budget", Revision: task.Revision, AddTurns: 1})
+	resumed, err := s.OperateTask(admin, task.ID, "continue", orchestration.TaskOperation{RequestID: "more-budget", Revision: task.Revision, AddTurns: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +307,7 @@ func TestTaskHandoffDatabaseFailureRollsBackCompletionAndRetriesSameReceipt(t *t
 	}
 	run.Status = "succeeded"
 	run.ResultCommit = strings.Repeat("b", 40)
-	run.Intent = &CoordinationIntent{CallID: "handoff", Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: "Review."}
+	run.Intent = &orchestration.CoordinationIntent{CallID: "handoff", Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: "Review."}
 	_, err = s.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, "completion", strings.Repeat("f", 64), run, "Done", true, true)
 	if err == nil {
 		t.Fatal("database failure became committed task attention")
@@ -337,7 +338,7 @@ func TestTaskHandoffDatabaseFailureRollsBackCompletionAndRetriesSameReceipt(t *t
 func TestTaskPublicationRollsBackIfWriterLeaseCannotRelease(t *testing.T) {
 	s, admin, _, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, admin, room, writer, reviewer)
-	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Ready."})
+	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Ready."})
 	if _, err := s.db.Exec(`CREATE TRIGGER reject_task_lease_release BEFORE UPDATE ON resource_writer_leases WHEN NEW.owner='' BEGIN SELECT RAISE(ABORT,'injected release failure'); END;`); err != nil {
 		t.Fatal(err)
 	}
@@ -371,8 +372,8 @@ func TestTaskPublicationRollsBackIfWriterLeaseCannotRelease(t *testing.T) {
 func TestTaskInputsBeforePublicationUseClaimedContextSnapshot(t *testing.T) {
 	s, admin, member, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, admin, room, writer, reviewer)
-	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Ready."})
-	task, err := s.OperateTask(member, task.ID, "inputs", TaskOperation{RequestID: "before-publication", Content: "Include a concrete recovery procedure."})
+	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Ready."})
+	task, err := s.OperateTask(member, task.ID, "inputs", orchestration.TaskOperation{RequestID: "before-publication", Content: "Include a concrete recovery procedure."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,11 +390,11 @@ func TestTaskInputsBeforePublicationUseClaimedContextSnapshot(t *testing.T) {
 	}
 	run, _ := s.GetRun(ctx, task.ActiveRunID)
 	run, _ = prepareTestAttempt(t, s, run)
-	task, err = s.OperateTask(member, task.ID, "inputs", TaskOperation{RequestID: "after-claim", Content: "This later input must wait for another round."})
+	task, err = s.OperateTask(member, task.ID, "inputs", orchestration.TaskOperation{RequestID: "after-claim", Content: "This later input must wait for another round."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.TaskInputRevision != 1 || len(task.Inputs) != 2 {
+	if run.TaskInputRevision != 1 || task.InputRevision != 2 {
 		t.Fatal("task input revision changed after claim", task, run.TaskInputRevision)
 	}
 	messages, err := s.ContextMessages(ctx, run.RoomID, run.ThreadRootID, 0, run.ContextThroughSeq)
@@ -410,7 +411,7 @@ func TestTaskPublicationRevocationIsStickyAndReaderCompletionDoesNotWrite(t *tes
 	t.Run("revoke before publication", func(t *testing.T) {
 		s, admin, _, room, writer, reviewer := taskFixture(t)
 		task := startTask(t, s, admin, room, writer, reviewer)
-		finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Ready."})
+		finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "finish", Kind: "finish", Summary: "Ready."})
 		reviewer.Enabled = false
 		reviewer, err := s.SaveAgent(admin, reviewer)
 		if err != nil {
@@ -432,7 +433,7 @@ func TestTaskPublicationRevocationIsStickyAndReaderCompletionDoesNotWrite(t *tes
 	t.Run("reader keeps concurrent human edit", func(t *testing.T) {
 		s, admin, _, room, _, reader := taskFixture(t)
 		task := startTask(t, s, admin, room, reader)
-		finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: "read-only-finish", Kind: "finish", Summary: "Reviewed the supplied snapshot."})
+		finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: "read-only-finish", Kind: "finish", Summary: "Reviewed the supplied snapshot."})
 		_, err := publishTestVersion(t, s, admin, PublishInput{ResourceID: room.ResourceID, ExpectedCommit: task.BaseSharedCommit, Commit: strings.Repeat("e", 40), Kind: "edit", RequestID: "human", RequestHash: strings.Repeat("f", 64)})
 		if err != nil {
 			t.Fatal(err)

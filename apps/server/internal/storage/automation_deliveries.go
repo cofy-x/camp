@@ -140,7 +140,7 @@ func queueAutomationTaskNotice(ctx context.Context, q *sqlgen.Queries, t Collabo
 	return nil
 }
 func (s *Store) TaskAutomationDeliveries(ctx context.Context, id string) ([]orchestration.Delivery, error) {
-	if _, e := s.GetTaskState(ctx, id); e != nil {
+	if _, e := s.GetTask(ctx, id); e != nil {
 		return nil, e
 	}
 	rows, e := s.queries().ListAutomationDeliveries(ctx, id)

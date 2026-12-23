@@ -304,48 +304,6 @@ func (q *Queries) InsertWorkTimer(ctx context.Context, arg InsertWorkTimerParams
 	return err
 }
 
-const legacyWorkRecovery = `-- name: LegacyWorkRecovery :one
-SELECT d.value AS decision,CAST(coalesce(t.status,'') AS TEXT) AS task_status,
- CAST(coalesce(p.source_id,'') AS TEXT) AS source_id,
- CAST(coalesce(json_extract(a.assessment,'$.outcome'),'') AS TEXT) AS assessment_outcome,
- CAST(coalesce(json_extract(a.assessment,'$.workItemId'),'') AS TEXT) AS assessed_work_item_id,
- CAST(EXISTS(SELECT 1 FROM json_each(a.candidate,'$.events')
-  WHERE json_extract(value,'$.workItemId')=d.work_item_id) AS INTEGER) AS targeted
-FROM work_item_decisions d
-JOIN work_items w ON w.id=d.work_item_id
-LEFT JOIN work_item_tasks linked ON linked.work_item_id=d.work_item_id AND linked.task_id=json_extract(d.value,'$.taskId')
-LEFT JOIN collaboration_tasks t ON t.id=linked.task_id
-LEFT JOIN automation_policies p ON p.id=w.policy_id AND p.room_id=w.room_id AND p.owner_user_id=w.owner_user_id
-LEFT JOIN automation_evaluations a ON a.id=json_extract(d.value,'$.evaluationId')
- AND a.status='needs_attention'
- AND json_extract(d.value,'$.actorKind')='system' AND json_extract(d.value,'$.reason')='work_budget_exhausted'
-WHERE d.work_item_id=? AND json_extract(d.value,'$.kind') IN ('request_judgment','result','wait','execute','accept','complete','cancel','stop','answer','answer_continue','create','delegate')
-ORDER BY d.seq DESC LIMIT 1
-`
-
-type LegacyWorkRecoveryRow struct {
-	Decision           string
-	TaskStatus         string
-	SourceID           string
-	AssessmentOutcome  string
-	AssessedWorkItemID string
-	Targeted           int64
-}
-
-func (q *Queries) LegacyWorkRecovery(ctx context.Context, workItemID string) (LegacyWorkRecoveryRow, error) {
-	row := q.db.QueryRowContext(ctx, legacyWorkRecovery, workItemID)
-	var i LegacyWorkRecoveryRow
-	err := row.Scan(
-		&i.Decision,
-		&i.TaskStatus,
-		&i.SourceID,
-		&i.AssessmentOutcome,
-		&i.AssessedWorkItemID,
-		&i.Targeted,
-	)
-	return i, err
-}
-
 const pendingWorkTimer = `-- name: PendingWorkTimer :one
 SELECT seq, id, work_item_id, due_at, condition, status, event_id, created_at FROM work_item_timers WHERE work_item_id=? AND status='pending' ORDER BY due_at,id LIMIT 1
 `
@@ -758,17 +716,6 @@ WHERE e.id=? AND (
 func (q *Queries) WorkInternalEvent(ctx context.Context, id string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, workInternalEvent, id)
 	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const workItemActiveTask = `-- name: WorkItemActiveTask :one
-SELECT CAST(coalesce(json_extract(value,'$.activeTaskId'),'') AS TEXT) FROM work_items WHERE id=?
-`
-
-func (q *Queries) WorkItemActiveTask(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRowContext(ctx, workItemActiveTask, id)
-	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err
 }

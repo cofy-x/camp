@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 )
 
 var ctx = context.Background()
@@ -51,7 +53,7 @@ func testStore(t *testing.T) *Store {
 
 func requireCode(t *testing.T, err error, code string) {
 	t.Helper()
-	var e *Error
+	var e *rejection.Error
 	if !errors.As(err, &e) || e.Code != code {
 		t.Fatalf("want %s, got %v", code, err)
 	}

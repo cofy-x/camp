@@ -58,12 +58,12 @@ func TestAssessmentUsesFrozenModelAndOneBoundedToolFreeRequest(t *testing.T) {
 		if string(body["model"]) != `"configured-model"` {
 			t.Error("frozen model was not used")
 		}
-		assessmentMessage(w, `{"outcome":"accept","goal":"Prepare release notes.","reason":"Matches the release policy."}`)
+		assessmentMessage(w, `{"outcome":"execute","goal":"Prepare release notes.","reason":"Matches the release policy."}`)
 	}))
 	defer server.Close()
 	manager := &Manager{models: frozenModels{model: configuration.Model{BaseURL: server.URL, APIKey: "private-model-key", Model: "configured-model", MaxTokens: 4096, TimeoutSeconds: 180}}}
 	result := manager.assess(context.Background(), assessmentCandidate())
-	if result.Outcome != "accept" || result.Goal != "Prepare release notes." || calls.Load() != 1 {
+	if result.Outcome != "execute" || result.Goal != "Prepare release notes." || calls.Load() != 1 {
 		t.Fatalf("assessment: %+v, calls=%d", result, calls.Load())
 	}
 }

@@ -27,7 +27,7 @@ func (m *Manager) CreateTask(ctx context.Context, room string, in storage.Create
 	}
 	return t, err
 }
-func (m *Manager) OperateTask(ctx context.Context, id, action string, in storage.TaskOperation) (storage.CollaborationTask, error) {
+func (m *Manager) OperateTask(ctx context.Context, id, action string, in orchestration.TaskOperation) (storage.CollaborationTask, error) {
 	if in.FromRunID != "" {
 		if task, found, err := m.store.FindTaskOperation(ctx, id, action, in); err != nil || found {
 			return task, err

@@ -63,7 +63,10 @@ services:
       - test-control:/control
     networks: [camp]
 networks:
-  camp: {}
+  camp:
+    ipam:
+      config:
+        - subnet: "${CAMP_REMOTE_SUBNET:-}"
 volumes:
   server-data: {}
   server-certificates: {}

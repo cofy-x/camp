@@ -61,28 +61,6 @@ func (q *Queries) FirstRunnerSuccess(ctx context.Context, runnerID string) (Firs
 	return i, err
 }
 
-const firstRunnerUnrecordedSuccess = `-- name: FirstRunnerUnrecordedSuccess :one
-SELECT r.id,r.updated_at FROM runs r JOIN run_attempts a ON a.run_id=r.id
-WHERE a.runner_id=? AND a.status='finished' AND r.status='succeeded'
- AND coalesce(json_extract(r.snapshot,'$.executor'),'')=''
- AND a.result_id<>'' AND length(a.result_hash)=64
- AND json_extract(a.result,'$.disposition')='committed'
- AND json_extract(a.result,'$.status')='succeeded'
-ORDER BY r.updated_at,r.id LIMIT 1
-`
-
-type FirstRunnerUnrecordedSuccessRow struct {
-	ID        string
-	UpdatedAt string
-}
-
-func (q *Queries) FirstRunnerUnrecordedSuccess(ctx context.Context, runnerID string) (FirstRunnerUnrecordedSuccessRow, error) {
-	row := q.db.QueryRowContext(ctx, firstRunnerUnrecordedSuccess, runnerID)
-	var i FirstRunnerUnrecordedSuccessRow
-	err := row.Scan(&i.ID, &i.UpdatedAt)
-	return i, err
-}
-
 const getTask = `-- name: GetTask :one
 SELECT snapshot FROM collaboration_tasks WHERE id=?
 `

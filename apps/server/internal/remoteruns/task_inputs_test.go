@@ -23,16 +23,16 @@ func TestTaskInputHTTPSCapabilityPreservesFrozenScopeAcrossRestart(t *testing.T)
 	<-h.manager.Load().done
 	config := h.join(t, "history-owner", "fixture", nil, nativeexecutor.Config{})
 	other := h.join(t, "history-other", "fixture", nil, nativeexecutor.Config{})
-	if _, err := h.store.ConnectRunner(h.ctx, config.RunnerID, storage.RunnerConnection{StorageID: config.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true,"taskInputsVersion":1}`)}); err != nil {
+	if _, err := h.store.ConnectRunner(h.ctx, config.RunnerID, storage.RunnerConnection{StorageID: config.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true,"fingerprint":"v1"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	room, writer := h.room(t, "Input history", config.RunnerID)
-	task, err := h.manager.Load().CreateTask(h.actor, room.ID, storage.CreateTaskInput{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Goal: "Keep original constraints.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
+	task, err := h.manager.Load().CreateTask(h.actor, room.ID, storage.CreateTaskInput{RequestID: newID(), Goal: "Keep original constraints.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 25 {
-		task, err = h.store.OperateTask(h.actor, task.ID, "inputs", storage.TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Content: strings.Repeat("x", 3000) + " Immutable original <content>"})
+		task, err = h.store.OperateTask(h.actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: newID(), Content: strings.Repeat("x", 3000) + " Immutable original <content>"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +87,7 @@ func TestTaskInputHTTPSCapabilityPreservesFrozenScopeAcrossRestart(t *testing.T)
 	if status != 200 || json.Unmarshal(data, &replay) != nil || replay != grant {
 		t.Fatal("restart rotated the existing grant", status, string(data))
 	}
-	task, err = h.store.OperateTask(h.actor, task.ID, "inputs", storage.TaskOperation{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Content: "Late input must remain invisible"})
+	task, err = h.store.OperateTask(h.actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: newID(), Content: "Late input must remain invisible"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestTaskInputHTTPSCapabilityPreservesFrozenScopeAcrossRestart(t *testing.T)
 			t.Fatal("foreign or oversized range read", query)
 		}
 	}
-	if _, err = h.store.OperateTask(h.actor, task.ID, "cancel", storage.TaskOperation{PagedResponse: true, RequestID: newID(), Revision: task.Revision}); err != nil {
+	if _, err = h.store.OperateTask(h.actor, task.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if status, _ = get(pagePath, grant.Token, nil); status != 410 {
@@ -127,7 +127,7 @@ func TestTaskInputHTTPSPreservesExternalProvenance(t *testing.T) {
 	h.manager.Load().cancel()
 	<-h.manager.Load().done
 	config := h.join(t, "external-history-owner", "fixture", nil, nativeexecutor.Config{})
-	if _, err := h.store.ConnectRunner(h.ctx, config.RunnerID, storage.RunnerConnection{StorageID: config.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true,"taskInputsVersion":1}`)}); err != nil {
+	if _, err := h.store.ConnectRunner(h.ctx, config.RunnerID, storage.RunnerConnection{StorageID: config.StorageID, Runtime: "fixture", Slots: 1, Capabilities: json.RawMessage(`{"executor":"fixture","ready":true,"fingerprint":"v1"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	room, writer := h.room(t, "External input history", config.RunnerID)
@@ -139,7 +139,7 @@ func TestTaskInputHTTPSPreservesExternalProvenance(t *testing.T) {
 	if _, _, err := h.store.ReceiveGitHubDelivery(h.ctx, source.ID, credential, "00000000-0000-4000-8000-000000000001", "issues", automationPayload("issues", "opened", "Original issue", 123, 70)); err != nil {
 		t.Fatal(err)
 	}
-	task, err := h.manager.Load().CreateTask(h.actor, room.ID, storage.CreateTaskInput{InputProtocol: 1, PagedResponse: true, RequestID: newID(), Goal: "Preserve external input identities.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
+	task, err := h.manager.Load().CreateTask(h.actor, room.ID, storage.CreateTaskInput{RequestID: newID(), Goal: "Preserve external input identities.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

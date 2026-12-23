@@ -67,27 +67,9 @@ func runMacRunnerService(ctx context.Context, args []string, output io.Writer) e
 			return err
 		}
 		defer lock.Close()
-		if hasRuntimePin() {
-			pin, err := compiledRuntimePin()
-			if err != nil {
-				return err
-			}
-			if err := verifyServiceRuntime(directory, config.BundleDir, pin); err != nil {
-				return err
-			}
-		} else {
-			bundle := runnerBundleDirectory()
-			if bundle == "" {
-				bundle = config.BundleDir
-			}
-			if bundle == "" {
-				return errors.New("Install the background service from a complete Camp Runner package; source runtimes support foreground execution")
-			}
-			binary = filepath.Join(bundle, "camp")
-		}
-		info, err := os.Stat(binary)
-		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
-			return errors.New("The Camp Runner launcher is not executable")
+		binary, err = serviceRunnerBinary(config, binary)
+		if err != nil {
+			return err
 		}
 	}
 	home, err := os.UserHomeDir()

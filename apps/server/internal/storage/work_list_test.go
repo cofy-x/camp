@@ -114,13 +114,13 @@ func TestWorkDesktopNeedsYouUsesCurrentOwnerAndActionableTaskState(t *testing.T)
 	s, admin, member, room, writer, _ := taskFixture(t)
 	w := createTestWork(t, s, admin, room)
 	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "execute", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
-	task, err := s.GetTaskState(admin, w.ActiveTaskID)
+	task, err := s.GetTask(admin, w.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, scenario := range []struct {
 		name, status, run string
-		question          *TaskQuestion
+		question          *orchestration.TaskQuestion
 		want              bool
 	}{
 		{name: "queued work is not a human action", status: "queued"},
@@ -128,8 +128,8 @@ func TestWorkDesktopNeedsYouUsesCurrentOwnerAndActionableTaskState(t *testing.T)
 		{name: "blocked work without a live run", status: "needs_attention", want: true},
 		{name: "blocked work still has a live run", status: "needs_attention", run: "live-run"},
 		{name: "retained interruption needs recovery", status: "interrupted", want: true},
-		{name: "unanswered active question", status: "waiting_for_person", question: &TaskQuestion{ID: "q", Text: "Which release?"}, want: true},
-		{name: "answered question", status: "waiting_for_person", question: &TaskQuestion{ID: "q", Text: "Which release?", Answer: "Stable"}},
+		{name: "unanswered active question", status: "waiting_for_person", question: &orchestration.TaskQuestion{ID: "q", Text: "Which release?"}, want: true},
+		{name: "answered question", status: "waiting_for_person", question: &orchestration.TaskQuestion{ID: "q", Text: "Which release?", Answer: "Stable"}},
 		{name: "no actionable question", status: "waiting_for_person"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -233,13 +233,12 @@ func TestWorkDesktopRetainsExactExecutionQuestionAndSavedResult(t *testing.T) {
 	s, admin, _, room, writer, _ := taskFixture(t)
 	w := createTestWork(t, s, admin, room)
 	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "execute", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
-	task, err := s.GetTaskState(admin, w.ActiveTaskID)
+	task, err := s.GetTask(admin, w.ActiveTaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkpoint := strings.Repeat("b", 40)
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
-	finishTaskTestRound(t, s, task, checkpoint, CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which launch date?"})
+	finishTaskTestRound(t, s, task, checkpoint, orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which launch date?"})
 	page, err := s.ListWorkItems(admin, WorkListOptions{View: "needs_you"})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatal(page, err)

@@ -16,7 +16,7 @@ func TestAttentionHTTPBusinessStateSurvivesReadAndCurrentActorControlsVisibility
 	f := newTeamFixture(t)
 	member := storage.WithUser(context.Background(), f.member)
 	for index := range 2 {
-		item, err := f.store.CreateWorkItem(member, f.room.ID, orchestration.WorkItemInput{RequestID: fmt.Sprintf("attention-create-%d", index), Goal: "Confirm the release audience"})
+		item, err := f.store.CreateWorkItem(member, f.room.ID, orchestration.WorkItemInput{RequestID: fmt.Sprintf("attention-create-%d", index), Goal: "Confirm the release audience"}, orchestration.ExecutionBudget{})
 		if err != nil {
 			t.Fatal(err)
 		}

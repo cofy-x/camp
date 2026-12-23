@@ -16,7 +16,8 @@ import (
 )
 
 func testCommand() p.Command {
-	return p.Command{ID: "command-1", Kind: "run.start", OperationID: "attempt-1", Deadline: time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano), Spec: &p.ExecutionSpec{AttemptID: "attempt-1", RunID: "run-1", TimeoutSeconds: 30, ModelToken: "opaque-test-capability"}}
+	fixture := &Daemon{config: Config{Executor: "fixture"}}
+	return p.Command{ID: "command-1", Kind: "run.start", OperationID: "attempt-1", Deadline: time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano), Spec: &p.ExecutionSpec{RunnerFingerprint: fixture.capabilities().Fingerprint, AttemptID: "attempt-1", RunID: "run-1", TimeoutSeconds: 30, ModelToken: "opaque-test-capability"}}
 }
 
 func TestJournalDurableDeduplicationAndRecovery(t *testing.T) {
@@ -294,14 +295,14 @@ func TestAcceptedRuntimeMismatchDoesNotStartExecutor(t *testing.T) {
 	}
 }
 
-func TestRestartRetainsBoundCommandsAndSettlesUnboundResumes(t *testing.T) {
+func TestRestartRetainsOnlyRuntimeBoundCommands(t *testing.T) {
 	for _, test := range []struct {
 		name, fingerprint   string
 		resume, interrupted bool
 	}{
 		{name: "bound resume", fingerprint: "fixed-runtime", resume: true},
-		{name: "legacy new session"},
-		{name: "legacy resume", resume: true, interrupted: true},
+		{name: "unbound new session", interrupted: true},
+		{name: "unbound resume", resume: true, interrupted: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := context.Background()

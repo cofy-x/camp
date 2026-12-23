@@ -14,7 +14,7 @@ func TestAutomationEvaluationContextHTTPFrozenReadsAndBounds(t *testing.T) {
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/runners/"+runner.ID, map[string]any{"teamShared": true}), 200)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/execution-defaults", map[string]any{"scope": "team", "runnerId": runner.ID, "revision": 0}), 200)
 	actor := storage.WithUser(context.Background(), f.admin)
-	policy, err := f.store.SaveAutomationPolicy(actor, f.room.ID, "room", orchestration.PolicyInput{RequestID: "context-policy", Enabled: true, Mode: "observe", Rules: "Observe clear requests", AllowedActorIDs: []string{f.admin.ID}, ParticipantAgentIDs: []string{f.room.DefaultAgentID}, FirstAgentID: f.room.DefaultAgentID, DailyEvaluations: 5, DailyTasks: 2})
+	_, err := f.store.SaveAutomationPolicy(actor, f.room.ID, "room", orchestration.PolicyInput{RequestID: "context-policy", Enabled: true, Mode: "observe", Rules: "Observe clear requests", AllowedActorIDs: []string{f.admin.ID}, ParticipantAgentIDs: []string{f.room.DefaultAgentID}, FirstAgentID: f.room.DefaultAgentID, DailyEvaluations: 5, DailyTasks: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestAutomationEvaluationContextHTTPFrozenReadsAndBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.store.CreateWorkItem(actor, f.room.ID, orchestration.WorkItemInput{RequestID: "matter", Goal: "Follow request", CompletionCriteria: "A confirmed answer", PolicyID: policy.ID, EvidenceIDs: []string{"room:" + message.Message.ID}}); err != nil {
+	if _, err = f.store.CreateWorkItem(actor, f.room.ID, orchestration.WorkItemInput{RequestID: "matter", Goal: "Follow request", CompletionCriteria: "A confirmed answer", EvidenceIDs: []string{"room:" + message.Message.ID}}, orchestration.ExecutionBudget{}); err != nil {
 		t.Fatal(err)
 	}
 	candidate, err := f.store.ClaimAutomationEvaluation(context.Background(), "frozen-model", orchestration.ExecutionBudget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180})

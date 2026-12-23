@@ -11,6 +11,6 @@ import (
 
 func executionPaths(string, string, string) dsh.Paths { return dsh.Paths{} }
 func (e *Executor) dshCommand(ctx context.Context, config execution.Config, dir string) (*exec.Cmd, func() error, error) {
-	cmd, err := execution.Command(config, dir, e.config.Lock, false)
+	cmd, err := execution.Command(config, dir, e.config.Lock)
 	return cmd, func() error { return nil }, err
 }

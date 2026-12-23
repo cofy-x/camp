@@ -53,8 +53,6 @@ func TestDockerStdinAndFrozenIdentity(t *testing.T) {
 	received := make(chan string, 1)
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case dockerAPIVersion + "/containers/camp-test/json":
-			_ = json.NewEncoder(w).Encode(map[string]any{"Id": id, "State": map[string]bool{"Running": true}})
 		case dockerAPIVersion + "/containers/" + id + "/exec":
 			var request map[string]any
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request["AttachStdin"] != true || request["User"] != "501:20" {
@@ -92,16 +90,12 @@ func TestDockerStdinAndFrozenIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer docker.Close()
-	resolved, err := docker.Resolve(context.Background(), "camp-test")
-	if err != nil || resolved != id {
-		t.Fatalf("Resolve: %s %v", resolved, err)
-	}
 	var out, stderr bytes.Buffer
 	code, err := docker.ExecInput(context.Background(), id, "501:20", []string{"/camp-sandbox", "request"}, strings.NewReader(input), &out, &stderr)
 	if err != nil || code != 7 || out.String() != "confirmed" || stderr.String() != "diagnostic" || <-received != input {
 		t.Fatalf("Exec: code=%d out=%q stderr=%q err=%v", code, out.String(), stderr.String(), err)
 	}
 	if _, err := docker.Exec(context.Background(), "camp-test", "501:20", []string{"true"}, nil, nil); err == nil {
-		t.Fatal("Container name accepted after identity freeze")
+		t.Fatal("Container name accepted instead of a full ID")
 	}
 }

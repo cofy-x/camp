@@ -15,15 +15,15 @@ func TestAutomationCancellationPreservesAnotherTasksPendingThreadRequest(t *test
 		subscribeTaskTest(t, s, actor, task, "room", room.ID+":room")
 	}
 	request := sendAutomationDiscussion(t, s, actor, room, "Start a separate third task to prepare a different document.")
-	before, err := s.GetTaskState(ctx, second.ID)
+	before, err := s.GetTask(ctx, second.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err = s.GetTaskState(ctx, first.ID)
+	first, err = s.GetTask(ctx, first.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.OperateTask(actor, first.ID, "cancel", TaskOperation{RequestID: newID(), Revision: first.Revision, InputProtocol: 1, PagedResponse: true}); err != nil {
+	if _, err = s.OperateTask(actor, first.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: first.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	candidate, err := s.ClaimAutomationEvaluation(ctx, "model-revision", roomBudget)
@@ -38,14 +38,14 @@ func TestAutomationCancellationPreservesAnotherTasksPendingThreadRequest(t *test
 			t.Fatal("cancellation changed the other task's routing facts", candidate.Tasks)
 		}
 	}
-	if err = s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "accept", Goal: "Prepare the separate third document.", Reason: "This is new work outside the two existing goals."}); err != nil {
+	if err = s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare the separate third document.", Reason: "This is new work outside the two existing goals."}); err != nil {
 		t.Fatal(err)
 	}
-	tasks, err := s.ListRoomTaskStates(ctx, room.ID)
+	tasks, err := s.ListRoomTasks(ctx, room.ID)
 	if err != nil || len(tasks) != 3 {
 		t.Fatal("the independent third request was lost", tasks, err)
 	}
-	after, err := s.GetTaskState(ctx, second.ID)
+	after, err := s.GetTask(ctx, second.ID)
 	if err != nil || after.Revision != before.Revision || after.ActiveRunID != before.ActiveRunID || after.Status != before.Status || after.InputRevision != 1 {
 		t.Fatal("cancelling the first task changed the second task", before, after, err)
 	}
@@ -61,14 +61,14 @@ func TestAutomationCancellationInvalidatesRunningAssessmentWithAnotherFollower(t
 	}
 	sendAutomationDiscussion(t, s, actor, room, "A request evaluated with both tasks still active.")
 	candidate := claimAutomation(t, s)
-	first, err := s.GetTaskState(ctx, first.ID)
+	first, err := s.GetTask(ctx, first.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.OperateTask(actor, first.ID, "cancel", TaskOperation{RequestID: newID(), Revision: first.Revision, InputProtocol: 1, PagedResponse: true}); err != nil {
+	if _, err = s.OperateTask(actor, first.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: first.Revision}); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "accept", Goal: "A stale third goal.", Reason: "Decided before the cancellation."}); err != nil {
+	if err = s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "execute", Goal: "A stale third goal.", Reason: "Decided before the cancellation."}); err != nil {
 		t.Fatal(err)
 	}
 	row, err := s.queries().GetAutomationEvaluation(ctx, candidate.ID)
@@ -81,7 +81,7 @@ func TestAutomationCancellationInvalidatesRunningAssessmentWithAnotherFollower(t
 	if len(next.Events) != 1 || next.Events[0].ID != "room:"+request.Message.ID {
 		t.Fatal("new intake replayed the old assessment or lost fresh authorization", next.Events)
 	}
-	if err = s.CompleteAutomationEvaluation(ctx, next.ID, orchestration.Assessment{Outcome: "accept", Goal: "A fresh third goal.", Reason: "Authorized after cancellation."}); err != nil {
+	if err = s.CompleteAutomationEvaluation(ctx, next.ID, orchestration.Assessment{Outcome: "execute", Goal: "A fresh third goal.", Reason: "Authorized after cancellation."}); err != nil {
 		t.Fatal(err)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 3)
@@ -95,21 +95,20 @@ func TestAutomationCancellationKeepsCutoffWhenOtherSubscriberHasFinished(t *test
 	for _, task := range []CollaborationTask{first, second} {
 		subscribeTaskTest(t, s, actor, task, "room", room.ID+":room")
 	}
-	enableTaskInputs(t, s, second.Participants[0].RunnerID)
-	finishTaskTestRound(t, s, second, "", CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "The second goal is complete."})
+	finishTaskTestRound(t, s, second, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "The second goal is complete."})
 	if err := s.ReconcileTask(ctx, second.ID); err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.GetTaskState(ctx, second.ID)
+	second, err := s.GetTask(ctx, second.ID)
 	if err != nil || second.Status != "completed" {
 		t.Fatal(second, err)
 	}
 	sendAutomationDiscussion(t, s, actor, room, "Old context before the last active task is cancelled.")
-	first, err = s.GetTaskState(ctx, first.ID)
+	first, err = s.GetTask(ctx, first.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.OperateTask(actor, first.ID, "cancel", TaskOperation{RequestID: newID(), Revision: first.Revision, InputProtocol: 1, PagedResponse: true}); err != nil {
+	if _, err = s.OperateTask(actor, first.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: first.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	if candidate, err := s.ClaimAutomationEvaluation(ctx, "model-revision", roomBudget); err != nil || candidate != nil {

@@ -53,10 +53,7 @@ func nativeRecoveryConfig(t *testing.T) nativeexecutor.Config {
 			t.Fatalf("build sandbox: %v %s", err, output)
 		}
 	}
-	config := nativeexecutor.Config{RuntimeDir: dshRuntime, LayerFSRuntimeDir: layerRuntime, DockerSocket: os.Getenv("CAMP_TEST_DOCKER_SOCKET"), SandboxHelper: helper, NodePath: node}
-	if runtime.GOOS == "darwin" {
-		config.WorkspaceBackend = "native-local"
-	}
+	config := nativeexecutor.Config{RuntimeDir: dshRuntime, ProjectRuntimeDir: "../../../../runtime/project", LayerFSRuntimeDir: layerRuntime, DockerSocket: os.Getenv("CAMP_TEST_DOCKER_SOCKET"), SandboxHelper: helper, NodePath: node}
 	return config
 }
 

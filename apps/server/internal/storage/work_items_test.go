@@ -14,7 +14,7 @@ import (
 
 func createTestWork(t *testing.T, s *Store, actor context.Context, room Room, evidence ...string) orchestration.WorkItem {
 	t.Helper()
-	w, e := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Prepare the release and follow its review.", CompletionCriteria: "The reviewed release document is ready.", EvidenceIDs: evidence})
+	w, e := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Prepare the release and follow its review.", CompletionCriteria: "The reviewed release document is ready.", EvidenceIDs: evidence}, orchestration.ExecutionBudget{})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -24,9 +24,6 @@ func decideTestWork(t *testing.T, s *Store, actor context.Context, w orchestrati
 	t.Helper()
 	op.RequestID = newID()
 	op.Revision = w.Revision
-	if op.Reason == "" {
-		op.Reason = "An explicit decision based on the recorded evidence."
-	}
 	next, e := s.OperateWorkItem(actor, w.ID, op, roomBudget)
 	if e != nil {
 		t.Fatal(e)
@@ -39,26 +36,26 @@ func TestWorkItemDecisionReceiptsAuthorityAndImmutableEvidence(t *testing.T) {
 	message := sendAutomationDiscussion(t, s, admin, room, "Please prepare the release.")
 	eventID := "room:" + message.Message.ID
 	in := orchestration.WorkItemInput{RequestID: newID(), Goal: "Prepare release", CompletionCriteria: "A reviewed release is ready.", EvidenceIDs: []string{eventID}}
-	w, e := s.CreateWorkItem(admin, room.ID, in)
+	w, e := s.CreateWorkItem(admin, room.ID, in, orchestration.ExecutionBudget{})
 	if e != nil {
 		t.Fatal(e)
 	}
-	replay, e := s.CreateWorkItem(admin, room.ID, in)
+	replay, e := s.CreateWorkItem(admin, room.ID, in, orchestration.ExecutionBudget{})
 	if e != nil || replay.ID != w.ID {
 		t.Fatal(replay, e)
 	}
 	changed := in
 	changed.Goal = "changed"
-	_, e = s.CreateWorkItem(admin, room.ID, changed)
+	_, e = s.CreateWorkItem(admin, room.ID, changed, orchestration.ExecutionBudget{})
 	requireCode(t, e, "request_conflict")
-	_, e = s.OperateWorkItem(member, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "request_judgment", Reason: "Choose", Question: "Approve?"}, roomBudget)
+	_, e = s.OperateWorkItem(member, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "request_judgment", Comment: "Choose", Question: "Approve?"}, roomBudget)
 	requireCode(t, e, "forbidden")
-	op := orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "request_judgment", Reason: "A choice is needed", Question: "Which release target?"}
+	op := orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "request_judgment", Comment: "A choice is needed", Question: "Which release target?"}
 	w, e = s.OperateWorkItem(admin, w.ID, op, roomBudget)
 	if e != nil || w.Status != "waiting_for_person" || len(w.Actions) != 1 {
 		t.Fatal(w, e)
 	}
-	_, e = s.OperateWorkItem(admin, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: op.Revision, Kind: "cancel", Reason: "Stale"}, roomBudget)
+	_, e = s.OperateWorkItem(admin, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: op.Revision, Kind: "stop", Comment: "Stale"}, roomBudget)
 	requireCode(t, e, "revision_conflict")
 	replayed, e := s.OperateWorkItem(admin, w.ID, op, roomBudget)
 	if e != nil || replayed.Revision != w.Revision {
@@ -74,15 +71,15 @@ func TestWorkItemDecisionReceiptsAuthorityAndImmutableEvidence(t *testing.T) {
 	if _, e = s.db.Exec("DELETE FROM work_item_decisions WHERE work_item_id=?", w.ID); e == nil {
 		t.Fatal("decision audit was mutable")
 	}
-	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "answer", Reason: "Use the stable target."})
+	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "answer", Content: "Use the stable target."})
 	if w.Status != "open" || len(w.Evidence) != 2 {
 		t.Fatal(w)
 	}
-	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "complete", Reason: "The linked evidence meets the release criteria."})
+	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "complete", Comment: "The linked evidence meets the release criteria."})
 	if w.Status != "completed" {
 		t.Fatal(w)
 	}
-	_, e = s.OperateWorkItem(admin, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "wait", Reason: "No grant", WaitCondition: "Later"}, roomBudget)
+	_, e = s.OperateWorkItem(admin, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "wait", Comment: "No grant", WaitCondition: "Later"}, roomBudget)
 	requireCode(t, e, "work_item_finished")
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 0)
 }
@@ -103,16 +100,15 @@ func TestWorkItemTaskResultIsEvidenceAndNewExecutionHasNewFiniteGrant(t *testing
 	if e != nil || w.Status != "running" || w.Usage.Tasks != 1 || w.Usage.ReservedModelRequests != 24 {
 		t.Fatal(w, e)
 	}
-	task, e := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, e := s.GetTask(ctx, w.ActiveTaskID)
 	if e != nil || task.WorkItemID != w.ID || task.WorkItemCompletionCriteria != w.CompletionCriteria {
 		t.Fatal(task, e)
 	}
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	r, e := s.GetRun(ctx, task.ActiveRunID)
 	if e != nil || r.TaskInputRevision != task.InputRevision {
 		t.Fatal("first round did not freeze attached evidence", r, e)
 	}
-	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "The first draft is ready."})
+	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "The first draft is ready."})
 	if e = s.ReconcileTask(ctx, task.ID); e != nil {
 		t.Fatal(e)
 	}
@@ -140,7 +136,7 @@ func TestWorkItemTaskResultIsEvidenceAndNewExecutionHasNewFiniteGrant(t *testing
 	if w.Usage.Tasks != 2 || w.ActiveTaskID == task.ID || w.Usage.ReservedModelRequests != 24 {
 		t.Fatal("the ended task resumed or allowance reset", w)
 	}
-	original, _ := s.GetTaskState(ctx, task.ID)
+	original, _ := s.GetTask(ctx, task.ID)
 	if original.Status != "completed" {
 		t.Fatal(original)
 	}
@@ -188,7 +184,7 @@ func TestWorkItemTimerFiresOnceAndCancellationFencesOldWait(t *testing.T) {
 	assertScalar(t, s, "SELECT count(*) FROM automation_events WHERE source_id='timer'", 1)
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 0)
 	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "wait", WaitCondition: "Another review", ResumeAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)})
-	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "cancel", Reason: "The release was cancelled."})
+	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "stop", Comment: "The release was cancelled."})
 	if _, e = s.db.Exec("UPDATE work_item_timers SET due_at=?", time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)); e != nil {
 		t.Fatal(e)
 	}
@@ -201,7 +197,7 @@ func TestWorkItemTimerFiresOnceAndCancellationFencesOldWait(t *testing.T) {
 func TestWorkItemConcurrentExecutionAndCumulativeModelCeiling(t *testing.T) {
 	s, admin, _, room, writer, _ := taskFixture(t)
 	w := createTestWork(t, s, admin, room)
-	op := orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "execute", Reason: "Prepare the release.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
+	op := orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "execute", Comment: "Prepare the release.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
 	var wg sync.WaitGroup
 	for range 6 {
 		wg.Go(func() {
@@ -216,11 +212,10 @@ func TestWorkItemConcurrentExecutionAndCumulativeModelCeiling(t *testing.T) {
 		t.Fatal(w, e)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 1)
-	task, e := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, e := s.GetTask(ctx, w.ActiveTaskID)
 	if e != nil {
 		t.Fatal(e)
 	}
-	enableTaskInputs(t, s, task.Participants[0].RunnerID)
 	if e = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		matter, e := getWorkItem(ctx, q, w.ID)
@@ -232,9 +227,9 @@ func TestWorkItemConcurrentExecutionAndCumulativeModelCeiling(t *testing.T) {
 	}); e != nil {
 		t.Fatal(e)
 	}
-	finishTaskTestRound(t, s, task, "", CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which target?"})
-	task, _ = s.GetTaskState(ctx, task.ID)
-	_, e = s.OperateTask(admin, task.ID, "continue", TaskOperation{RequestID: newID(), Revision: task.Revision, AddModelRequests: 1})
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "ask_person", Question: "Which target?"})
+	task, _ = s.GetTask(ctx, task.ID)
+	_, e = s.OperateTask(admin, task.ID, "continue", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision, AddModelRequests: 1})
 	requireCode(t, e, "work_budget_exhausted")
 	w, _ = s.GetWorkItem(admin, w.ID)
 	if w.Usage.ReservedModelRequests != task.MaxModelRequests {
@@ -274,14 +269,14 @@ func TestWorkItemAuthorizationPreservesConsumptionAndRequiresCurrentOwner(t *tes
 			return e
 		}
 		current.Usage = orchestration.WorkUsage{Evaluations: 12, Tasks: 4, ModelRequests: 60, ReservedModelRequests: 96, Actions: 16, FollowUps: 8}
-		markWorkRecovery(&current, workFailureRecovery(current, "work_budget_exhausted"), recoveryExecution)
+		current.MarkRecovery(current.FailureRecovery("work_budget_exhausted", time.Now()), orchestration.RecoveryExecution)
 		return saveWorkItem(ctx, q, &current)
 	}); e != nil {
 		t.Fatal(e)
 	}
 	w, _ = s.GetWorkItem(admin, w.ID)
 	more := orchestration.WorkBudget{MaxEvaluations: 24, MaxTasks: 8, MaxModelRequests: 192, MaxActions: 32, MaxFollowUps: 16}
-	op := orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "authorize", Reason: "Authorize another finite stage after reviewing progress.", Budget: &more}
+	op := orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "authorize", Comment: "Authorize another finite stage after reviewing progress.", Budget: &more}
 	_, e := s.OperateWorkItem(member, w.ID, op, roomBudget)
 	requireCode(t, e, "forbidden")
 	updated, e := s.OperateWorkItem(admin, w.ID, op, roomBudget)
@@ -297,7 +292,7 @@ func TestWorkItemAuthorizationPreservesConsumptionAndRequiresCurrentOwner(t *tes
 	}
 	less := more
 	less.MaxModelRequests = 95
-	_, e = s.OperateWorkItem(admin, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: updated.Revision, Kind: "authorize", Reason: "Cannot discard reservations", Budget: &less}, roomBudget)
+	_, e = s.OperateWorkItem(admin, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: updated.Revision, Kind: "authorize", Comment: "Cannot discard reservations", Budget: &less}, roomBudget)
 	requireCode(t, e, "invalid_work_item")
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 0)
 }
@@ -358,7 +353,7 @@ func TestWorkItemDeadlineEscalatesOnceWithoutATimerAndNeedsNewAuthorization(t *t
 		if e != nil {
 			return e
 		}
-		current.Deadline = time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+		current.ExpiresAt = time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
 		return saveWorkItem(ctx, q, &current)
 	}); e != nil {
 		t.Fatal(e)
@@ -373,11 +368,11 @@ func TestWorkItemDeadlineEscalatesOnceWithoutATimerAndNeedsNewAuthorization(t *t
 		w.WorkRecovery == nil || w.WorkRecovery.Kind != orchestration.WorkRecoveryRenewAuthorization || w.Question != "" {
 		t.Fatal(w, e)
 	}
-	_, e = s.OperateWorkItem(admin, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "answer", Reason: "Try again"}, roomBudget)
+	_, e = s.OperateWorkItem(admin, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "answer", Content: "Try again"}, roomBudget)
 	requireCode(t, e, "work_budget_exhausted")
-	_, e = s.OperateWorkItem(admin, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "authorize", Reason: "Add allowance", Budget: &w.Budget}, roomBudget)
+	_, e = s.OperateWorkItem(admin, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "authorize", Comment: "Add allowance", Budget: &w.Budget}, roomBudget)
 	requireCode(t, e, "invalid_work_item")
-	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "authorize", Reason: "Authorize a new finite stage with a future deadline.", Budget: &w.Budget, Deadline: time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339Nano)})
+	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "authorize", Comment: "Authorize a new finite stage with a future deadline.", Budget: &w.Budget, ExpiresAt: time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339Nano)})
 	if w.Status != "open" {
 		t.Fatal(w)
 	}
@@ -498,25 +493,25 @@ func TestWorkItemWatchesReachManualTasksAndUnfollowStopsActiveContext(t *testing
 	w := createTestWork(t, s, admin, room, "room:"+seed.Message.ID)
 	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "follow", SourceID: "room", ThreadKey: room.ID + ":room"})
 	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "execute", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
-	task, e := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, e := s.GetTask(ctx, w.ActiveTaskID)
 	if e != nil || task.InputRevision != 1 {
 		t.Fatal(task, e)
 	}
 	sendAutomationDiscussion(t, s, admin, room, "The followed conversation supplied another fact.")
-	task, e = s.GetTaskState(ctx, task.ID)
+	task, e = s.GetTask(ctx, task.ID)
 	if e != nil || task.InputRevision != 2 {
 		t.Fatal("manual finite task did not inherit the matter's explicit routes", task, e)
 	}
 	w, _ = s.GetWorkItem(admin, w.ID)
 	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "unfollow", SourceID: "room", ThreadKey: room.ID + ":room"})
 	sendAutomationDiscussion(t, s, admin, room, "This context is no longer followed.")
-	task, e = s.GetTaskState(ctx, task.ID)
+	task, e = s.GetTask(ctx, task.ID)
 	if e != nil || task.InputRevision != 2 {
 		t.Fatal("unfollow kept delivering to the active task", task, e)
 	}
 	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "follow", SourceID: "room", ThreadKey: room.ID + ":room"})
 	sendAutomationDiscussion(t, s, admin, room, "New context after explicit re-enable.")
-	task, e = s.GetTaskState(ctx, task.ID)
+	task, e = s.GetTask(ctx, task.ID)
 	if e != nil || task.InputRevision != 3 {
 		t.Fatal("re-enabled route did not deliver new context", task, e)
 	}

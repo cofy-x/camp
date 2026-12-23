@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
@@ -171,7 +172,7 @@ func TestRoomTaskPagesKeepAttentionDiscoverableAndAvoidFrozenInputs(t *testing.T
 			if i == 0 {
 				status = "waiting_for_person"
 			}
-			task := CollaborationTask{ID: id, RoomID: room.ID, RequestedByUserID: actorID(admin), Status: status, Revision: 1, Goal: "Prepare notes", Question: &TaskQuestion{Text: "Choose a date"}, Participants: []TaskParticipant{}, Inputs: []TaskInput{{Content: strings.Repeat("PRIVATE_INPUT ", 100)}}}
+			task := CollaborationTask{ID: id, RoomID: room.ID, RequestedByUserID: actorID(admin), TaskState: orchestration.TaskState{Status: status, Revision: 1, Question: &orchestration.TaskQuestion{Text: "Choose a date"}}, Goal: "Prepare notes", Participants: []TaskParticipant{}, Inputs: []TaskInput{{Content: strings.Repeat("PRIVATE_INPUT ", 100)}}}
 			raw, _ := json.Marshal(task)
 			if err := q.CreateTask(ctx, sqlgen.CreateTaskParams{ID: id, RoomID: room.ID, RequestedByUserID: actorID(admin), Status: status, Revision: 1, Snapshot: string(raw), CreatedAt: now, UpdatedAt: now}); err != nil {
 				return err

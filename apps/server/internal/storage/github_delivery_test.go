@@ -13,9 +13,6 @@ import (
 func deliveryFixture(t *testing.T, repairs ...int) (*Store, context.Context, orchestration.WorkItem, orchestration.GitHubRepository) {
 	t.Helper()
 	s, actor, _, room, writer, _ := taskFixture(t)
-	if _, e := s.db.Exec("UPDATE runners SET capabilities=json_set(capabilities,'$.workItemCompletionVersion',1,'$.taskInputsVersion',1)"); e != nil {
-		t.Fatal(e)
-	}
 	input := orchestration.GitHubRepositoryInput{RequestID: newID(), Repository: "acme/notes", Token: "a-private-repository-token", Enabled: true, CIWorkflow: "ci.yml"}
 	repo, e := s.SaveGitHubRepository(actor, input, orchestration.GitHubRepository{Repository: "acme/notes", RepositoryID: 12, ActorID: 7, DefaultBranch: "main", CIWorkflowID: 23, CIWorkflow: "ci.yml", Enabled: true}, strings.Repeat("a", 48))
 	if e != nil {
@@ -29,15 +26,15 @@ func deliveryFixture(t *testing.T, repairs ...int) (*Store, context.Context, orc
 	if len(repairs) > 0 {
 		maxRepairs = repairs[0]
 	}
-	w, e := s.CreateWorkItemWithBudget(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Improve the release notes", Start: true, CompletionMode: "automatic", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID, GitHubDelivery: &orchestration.GitHubDeliverySpec{ConnectionID: repo.ID, ConnectionRevision: repo.Revision, BaseBranch: "main", Mode: "release", Tag: "v0.1.1", MaxRepairs: maxRepairs}}, roomBudget)
+	w, e := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Improve the release notes", Start: true, CompletionMode: "automatic", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID, GitHubDelivery: &orchestration.GitHubDeliverySpec{ConnectionID: repo.ID, ConnectionRevision: repo.Revision, BaseBranch: "main", Mode: "release", Tag: "v0.1.1", MaxRepairs: maxRepairs}}, roomBudget)
 	if e != nil {
 		t.Fatal(e)
 	}
-	task, e := s.GetTaskState(ctx, w.ActiveTaskID)
+	task, e := s.GetTask(ctx, w.ActiveTaskID)
 	if e != nil {
 		t.Fatal(e)
 	}
-	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Verified notes saved.", WorkItemCompletion: &WorkItemCompletion{CriteriaMet: true, Reason: "The checked release note is ready."}})
+	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Verified notes saved.", WorkItemCompletion: &orchestration.WorkItemCompletion{CriteriaMet: true, Reason: "The checked release note is ready."}})
 	if e = s.ReconcileTask(ctx, task.ID); e != nil {
 		t.Fatal(e)
 	}
@@ -73,7 +70,7 @@ func TestConfirmedWorkStillNeedsAResultBeforeGitHubDelivery(t *testing.T) {
 	tracked, err := s.CreateWorkItem(actor, previous.RoomID, orchestration.WorkItemInput{
 		RequestID: newID(), Goal: "Track another release", CompletionMode: "automatic",
 		GitHubDelivery: &orchestration.GitHubDeliverySpec{ConnectionID: repo.ID, ConnectionRevision: repo.Revision, BaseBranch: "main", Mode: "pr"},
-	})
+	}, orchestration.ExecutionBudget{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,10 +25,10 @@ func TestAutomationSavedPolicySurvivesSponsorDemotionButNotExecutionGrantRevocat
 	requireCode(t, err, "forbidden")
 	sendAutomationDiscussion(t, s, actor, room, "Prepare a document under the existing team policy.")
 	candidate := claimAutomation(t, s)
-	if err = s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "accept", Goal: "Prepare the delegated document.", Reason: "Current membership and execution grants permit this goal."}); err != nil {
+	if err = s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare the delegated document.", Reason: "Current membership and execution grants permit this goal."}); err != nil {
 		t.Fatal(err)
 	}
-	tasks, err := s.ListRoomTaskStates(ctx, room.ID)
+	tasks, err := s.ListRoomTasks(ctx, room.ID)
 	if err != nil || len(tasks) != 1 || tasks[0].RequestedByUserID != sponsor.ID {
 		t.Fatal("configuration-role demotion silently erased a valid saved delegation", tasks, err)
 	}
@@ -38,7 +38,7 @@ func TestAutomationSavedPolicySurvivesSponsorDemotionButNotExecutionGrantRevocat
 	if _, err = s.UpdateRunner(actor, tasks[0].Participants[0].RunnerID, RunnerUpdate{TeamShared: &shared}); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.CompleteAutomationEvaluation(ctx, inFlight.ID, orchestration.Assessment{Outcome: "accept", Goal: "This no longer has execution authority.", Reason: "An earlier assessment result."}); err != nil {
+	if err = s.CompleteAutomationEvaluation(ctx, inFlight.ID, orchestration.Assessment{Outcome: "execute", Goal: "This no longer has execution authority.", Reason: "An earlier assessment result."}); err != nil {
 		t.Fatal(err)
 	}
 	row, err := s.queries().GetAutomationEvaluation(ctx, inFlight.ID)

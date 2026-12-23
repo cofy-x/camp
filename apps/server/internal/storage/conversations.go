@@ -12,29 +12,22 @@ import (
 )
 
 func conversationRuntimeKey(ctx context.Context, q *sqlgen.Queries, r Run) (string, error) {
-	var runner sqlgen.Runner
-	var err error
-	if r.RunnerID != "" {
-		runner, err = q.GetRunner(ctx, r.RunnerID)
-		if err != nil {
-			return "", err
-		}
+	runner, err := q.GetRunner(ctx, r.RunnerID)
+	if err != nil {
+		return "", err
 	}
 	return conversationRuntimeKeyForRunner(r, runner)
 }
 
 func conversationRuntimeKeyForRunner(r Run, runner sqlgen.Runner) (string, error) {
-	runnerKey := ""
-	if r.RunnerID != "" {
-		var capability struct {
-			Fingerprint string `json:"fingerprint"`
-		}
-		if err := json.Unmarshal([]byte(runner.Capabilities), &capability); err != nil {
-			return "", err
-		}
-		runnerKey = "\x00" + r.RunnerID + "\x00" + runner.StorageID + "\x00" + runner.Runtime + "\x00" + capability.Fingerprint
+	var capability struct {
+		Fingerprint string `json:"fingerprint"`
 	}
-	if r.TaskInputProtocol == 1 {
+	if err := json.Unmarshal([]byte(runner.Capabilities), &capability); err != nil {
+		return "", err
+	}
+	runnerKey := "\x00" + r.RunnerID + "\x00" + runner.StorageID + "\x00" + runner.Runtime + "\x00" + capability.Fingerprint
+	if r.TaskID != "" {
 		runnerKey += "\x00task-inputs-v1"
 	}
 	hash := sha256.Sum256([]byte(r.RuntimeKey + "\x00" + string(r.Environment) + runnerKey))

@@ -143,16 +143,12 @@ func claimRun(ctx context.Context, q *sqlgen.Queries, id string) (out Run, err e
 			}
 			r.BaselineCommit = t.CheckpointCommit
 			r.InputCommit = t.CheckpointCommit
-			r.TaskInputRevision = t.InputRevision
-			r.TaskInputProtocol = t.InputProtocol
-			if t.InputProtocol == 1 {
-				r.TaskInputAfter = t.CoveredInputRevision
-				_, end, err := taskInputBatch(ctx, q, t.ID, r.TaskInputAfter, t.InputRevision)
-				if err != nil {
-					return err
-				}
-				r.TaskInputRevision = end
+			r.TaskInputAfter = t.CoveredInputRevision
+			_, end, err := taskInputBatch(ctx, q, t.ID, r.TaskInputAfter, t.InputRevision)
+			if err != nil {
+				return err
 			}
+			r.TaskInputRevision = end
 			r.PreviousDraftCommit = t.PreviousDraftCommit
 			seq, e := q.NextMessageSequence(ctx, r.RoomID)
 			if e != nil {
@@ -177,7 +173,7 @@ func immutableRun(previous Run, r *Run) {
 	r.TaskID = previous.TaskID
 	r.InputCommit = previous.InputCommit
 	r.TaskInputRevision = previous.TaskInputRevision
-	r.TaskInputProtocol = previous.TaskInputProtocol
+
 	r.TaskInputAfter = previous.TaskInputAfter
 	r.RunnerID = previous.RunnerID
 	r.RunnerName = previous.RunnerName
@@ -230,40 +226,6 @@ func (s *Store) ListRunEvents(ctx context.Context, id string, after int64) ([]Ru
 	return out, e
 }
 
-// InterruptLegacyLocalRuns settles processes that cannot survive a Server restart.
-// Each original and its completion are committed together so recovery can resume after an interruption.
-func (s *Store) InterruptLegacyLocalRuns(ctx context.Context) error {
-	for {
-		var found bool
-		err := s.transaction(ctx, func(tx *sql.Tx) error {
-			q := sqlgen.New(tx)
-			id, err := q.NextUnfinishedLocalRunID(ctx)
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			run, err := getRun(ctx, q, id)
-			if err != nil {
-				return err
-			}
-			if run.ID != id || run.RunnerID != "" {
-				return problem("invalid_run", "The stored local execution identity does not match its record.")
-			}
-			found = true
-			run.Status = "interrupted"
-			run.Error = "The local execution ended before the remote-runner upgrade. Submit a new request after choosing a runner."
-			_, err = finishRun(ctx, q, run, "", false)
-			return err
-		})
-		if err != nil || !found {
-			return err
-		}
-	}
-}
-
-// A resource revision, terminal snapshot, final message, and session eligibility become visible together.
 func finishRun(ctx context.Context, q *sqlgen.Queries, r Run, summary string, resumable bool) (Run, error) {
 	if !runnerprotocol.ValidResultStatus(r.Status) {
 		return Run{}, problem("invalid_run", "A terminal status is required.")
@@ -374,10 +336,8 @@ func finishRun(ctx context.Context, q *sqlgen.Queries, r Run, summary string, re
 // Process cleanup follows revocation, so a late native completion must not
 // publish in the interval between revocation and the supervisor's cancellation.
 func completionCancellation(ctx context.Context, q *sqlgen.Queries, r Run) (string, error) {
-	if r.RunnerID != "" {
-		if e := authorizeRunExecution(ctx, q, r); e != nil {
-			return e.Error(), nil
-		}
+	if e := authorizeRunExecution(ctx, q, r); e != nil {
+		return e.Error(), nil
 	}
 	if r.CancellationReason != "" {
 		return r.CancellationReason, nil
@@ -426,18 +386,7 @@ func revokeRuns(ctx context.Context, q *sqlgen.Queries, reason string, matches f
 		if run.CancellationReason != "" || !matches(run) {
 			continue
 		}
-		if run.RunnerID != "" {
-			if _, err = cancelRemoteRun(ctx, q, run, reason); err != nil {
-				return err
-			}
-			continue
-		}
-		run.CancellationReason = reason
-		run.UpdatedAt = now()
-		if err = saveRun(ctx, q, run); err != nil {
-			return err
-		}
-		if err = event(ctx, q, "run.updated", run.RoomID, run.ID); err != nil {
+		if _, err = cancelRemoteRun(ctx, q, run, reason); err != nil {
 			return err
 		}
 	}

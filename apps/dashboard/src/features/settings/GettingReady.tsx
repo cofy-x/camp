@@ -37,9 +37,7 @@ export function GettingReady({
   const connection = component('connection');
   const runtime = component('execution');
   const firstTask = component('first-task');
-  const existingRunner =
-    runtime?.issue === 'runner_unavailable' ||
-    runtime?.issue === 'runner_upgrade_required';
+  const existingRunner = runtime?.issue === 'runner_unavailable';
   const next =
     model?.status !== 'ready'
       ? {
@@ -54,10 +52,7 @@ export function GettingReady({
         ? existingRunner
           ? {
               destination: 'runners',
-              title:
-                runtime.issue === 'runner_upgrade_required'
-                  ? 'Update a Runner'
-                  : 'Check your Runners',
+              title: 'Check your Runners',
               action: 'Open Runners',
               run: () => onRunners(),
             }

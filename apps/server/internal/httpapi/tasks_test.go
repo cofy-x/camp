@@ -94,21 +94,6 @@ func TestTaskHTTPAdmissionReplayAndMemberOperations(t *testing.T) {
 	requireHTTP(t, teamRequest(t, f, f.memberCookie, "POST", "/api/tasks/"+task.ID+"/cancel", map[string]any{"requestId": "cancel", "revision": response.Task.Revision}), 200)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", route, nil), 200)
 }
-func TestRunnerInstallationAuthenticationAndUnavailablePackage(t *testing.T) {
-	f, _ := remoteTeamFixture(t)
-	requireHTTP(t, teamRequest(t, f, nil, "GET", "/api/runner-installation", nil), 401)
-	response := teamRequest(t, f, f.memberCookie, "GET", "/api/runner-installation", nil)
-	requireHTTP(t, response, 200)
-	var data struct {
-		Available   bool   `json:"available"`
-		DownloadURL string `json:"downloadUrl"`
-	}
-	if e := json.Unmarshal(response.Body.Bytes(), &data); e != nil || data.Available || data.DownloadURL != "" {
-		t.Fatal(data, e)
-	}
-	requireHTTP(t, teamRequest(t, f, f.memberCookie, "GET", "/api/runner-package", nil), 404)
-}
-
 func TestTaskSummaryAndBoundedHistoryHTTP(t *testing.T) {
 	f, runner := remoteTeamFixture(t)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/runners/"+runner.ID, map[string]any{"teamShared": true}), 200)
@@ -158,10 +143,9 @@ func TestTaskSummaryAndBoundedHistoryHTTP(t *testing.T) {
 		requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", path+"/runs?"+query, nil), 400)
 	}
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", path+"?view=unknown", nil), 400)
-	// Old clients keep the old detail response and originals.
-	legacy := teamRequest(t, f, f.memberCookie, "GET", path, nil)
-	requireHTTP(t, legacy, 200)
-	if err := json.Unmarshal(legacy.Body.Bytes(), &response); err != nil || len(response.Task.Inputs) != 2 {
-		t.Fatal(response, err)
+	summary := teamRequest(t, f, f.memberCookie, "GET", path, nil)
+	requireHTTP(t, summary, 200)
+	if err := json.Unmarshal(summary.Body.Bytes(), &detailRaw); err != nil || detailRaw["runs"] != nil {
+		t.Fatal("unbounded runs in default response", err)
 	}
 }

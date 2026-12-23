@@ -84,7 +84,7 @@ func TestInformationalCommandsHaveNoStorageSideEffects(t *testing.T) {
 		{[]string{"serve", "--help"}, "selected env file > managed Settings > defaults"},
 		{[]string{"serve", "--addr", "invalid", "--data-dir", dataDir, "--help"}, "Usage: " + appName + " serve"},
 		{[]string{"serve", "--env-file", "missing-file", "--help"}, "Usage: " + appName + " serve"},
-		{[]string{"runner", "--help"}, "--development-runtime Use installed source runtimes (contributors only)"},
+		{[]string{"runner", "--help"}, "Run setup from a built Camp checkout"},
 		{[]string{"runner", "setup", "--help"}, "Native Runner supports macOS 15+ on Apple Silicon"},
 		{[]string{"runner", "service", "--help"}, "Usage: camp runner"},
 		{[]string{"version"}, appName + " test-version\n"},

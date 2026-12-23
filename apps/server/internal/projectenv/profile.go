@@ -16,8 +16,8 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// These compiled pins are checked against tools/project-runtime/package.json.
-const NodeVersion = "24.16.0"
+// Node and pnpm match runtime/project/package.json.
+const NodeVersion = "24.22.3"
 const pnpmVersion = "12.11.2"
 const PackageManager = "pnpm@" + pnpmVersion
 

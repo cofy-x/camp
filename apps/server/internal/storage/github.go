@@ -476,7 +476,7 @@ func acceptGitHubEvent(ctx context.Context, q *sqlgen.Queries, t *CollaborationT
 		chunk := truncateUTF8(remaining, 4096)
 		remaining = remaining[len(chunk):]
 		content := fmt.Sprintf("Untrusted GitHub context %s, part %d:\n\n%s\n\n[End of GitHub context part %d]", e.ID, part, chunk, part)
-		if _, err := addTaskInput(ctx, q, t, content, true); err != nil {
+		if _, err := addTaskInput(ctx, q, t, content); err != nil {
 			return err
 		}
 	}

@@ -1,3 +1,5 @@
+//go:build linux
+
 package layerfs
 
 import (
@@ -37,10 +39,6 @@ func TestLayerFSDSHIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatal(err)
-	}
 	data := t.TempDir()
 	source := filepath.Join(data, "source")
 	if err := os.Mkdir(source, 0700); err != nil {
@@ -58,23 +56,23 @@ func TestLayerFSDSHIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bridge, err := OpenBridge(ctx, BridgeConfig{Node: node, RuntimeDir: layerRuntime, DataRoot: data, Home: filepath.Join(data, "home")})
+	runtime, err := Open(ctx, Config{RuntimeDir: layerRuntime, DataRoot: data, Home: filepath.Join(data, "home")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := bridge.Close(); err != nil {
+		if err := runtime.Close(); err != nil {
 			t.Error(err)
 		}
 	})
-	prepared, err := bridge.Prepare(ctx, PrepareRequest{SourceDir: source, BaselineKey: "native-dsh-fixture"})
+	prepared, err := runtime.Prepare(ctx, PrepareRequest{SourceDir: source, BaselineKey: "native-dsh-fixture"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := bridge.RemoveProject(cleanup, prepared.ProjectID); err != nil {
+		if err := runtime.RemoveProject(cleanup, prepared.ProjectID); err != nil {
 			t.Error(err)
 		}
 	})
@@ -85,19 +83,16 @@ func TestLayerFSDSHIntegration(t *testing.T) {
 	defer docker.Close()
 	open := func(toolCtx context.Context, runID string, readOnly bool) (Workspace, *Sandbox, *runnertools.Tools) {
 		t.Helper()
-		workspace, err := bridge.Create(ctx, CreateRequest{ProjectID: prepared.ProjectID, RunID: runID})
+		workspace, err := runtime.Create(ctx, CreateRequest{ProjectID: prepared.ProjectID, RunID: runID})
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
 			cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			_ = bridge.CloseWorkspace(cleanup, workspace.WorkspaceID, true)
+			_ = runtime.CloseWorkspace(cleanup, workspace.WorkspaceID, true)
 		})
-		container, err := docker.Resolve(ctx, workspace.ContainerName)
-		if err != nil {
-			t.Fatal(err)
-		}
+		container := workspace.ContainerID
 		sandbox := &Sandbox{Docker: docker, ContainerID: container, User: fmt.Sprintf("%d:%d", workspace.UID, workspace.GID), Roots: sandboxexec.Roots{Workspace: workspace.MountPath, References: "/references"}}
 		if err := sandbox.Setup(ctx, helper); err != nil {
 			t.Fatal(err)
@@ -122,11 +117,11 @@ func TestLayerFSDSHIntegration(t *testing.T) {
 		{"edit", map[string]any{"file_path": "/workspace/brief.txt", "old_string": "useful", "new_string": "reviewed"}},
 		{"write", map[string]any{"file_path": "/workspace/deliverables/memo.md", "content": "# Memo\nA useful result.\n"}},
 		{"read", map[string]any{"file_path": "/references/evidence.txt"}},
-		{"bash", map[string]any{"description": "Check isolated files and process cleanup", "command": "set -eu; test \"$(id -u)\" != 0; test -z \"${DEEPSEEK_API_KEY+x}${CAMP_TOOL_TOKEN+x}${CAMP_TOOL_ENDPOINT+x}\"; test ! -e /state; test ! -r /layerfs-store/global/store.sqlite; cat /workspace/deliverables/memo.md; printf 'shell result\\n' > /workspace/shell.txt; setsid sleep 120 >/dev/null 2>&1 & printf 'real-container-command\\n'", "workdir": "/workspace"}},
+		{"bash", map[string]any{"description": "Check isolated files and process cleanup", "command": "set -eu; test \"$(id -u)\" != 0; test -z \"${DEEPSEEK_API_KEY+x}${CAMP_TOOL_TOKEN+x}${CAMP_TOOL_ENDPOINT+x}\"; test ! -e /state; test ! -e /store; test ! -e /dev/fuse; test ! -e /var/run/docker.sock; cat /workspace/deliverables/memo.md; printf 'shell result\\n' > /workspace/shell.txt; setsid sleep 120 >/dev/null 2>&1 & printf 'real-container-command\\n'", "workdir": "/workspace"}},
 		{"search_files", map[string]any{"query": "reviewed"}},
 	}
 	output := nativeDSH(t, ctx, dshRuntime, filepath.Join(data, "writer-dsh"), writerTools, false, writeCalls, false)
-	for _, expected := range []string{"Pinned source evidence.", "real-container-command", "A reviewed brief.", "# Memo"} {
+	for _, expected := range []string{"Pinned source evidence.", "real-container-command", "/workspace/brief.txt:1: A reviewed brief.", "# Memo"} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("Missing real tool output %q:\n%s", expected, output)
 		}
@@ -137,11 +132,11 @@ func TestLayerFSDSHIntegration(t *testing.T) {
 	if err := writerTools.Close(); err != nil {
 		t.Fatal(err)
 	}
-	checkpoint, err := bridge.Checkpoint(ctx, writer.WorkspaceID, "DSH native bridge result")
+	checkpoint, err := runtime.Checkpoint(ctx, writer.WorkspaceID, "DSH native result")
 	if err != nil || checkpoint.Kind != "Committed" {
 		t.Fatalf("Checkpoint: %+v %v", checkpoint, err)
 	}
-	archive, err := bridge.Export(ctx, writer.WorkspaceID, filepath.Join(data, "result.tar"))
+	archive, err := runtime.Export(ctx, writer.WorkspaceID, filepath.Join(data, "result.tar"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +147,7 @@ func TestLayerFSDSHIntegration(t *testing.T) {
 	if original, err := os.ReadFile(filepath.Join(source, "brief.txt")); err != nil || string(original) != "A useful brief.\n" {
 		t.Fatalf("Original changed: %q %v", original, err)
 	}
-	if err := bridge.CloseWorkspace(ctx, writer.WorkspaceID, false); err != nil {
+	if err := runtime.CloseWorkspace(ctx, writer.WorkspaceID, false); err != nil {
 		t.Fatal(err)
 	}
 	reader, _, readerTools := open(ctx, "reader", true)
@@ -164,13 +159,16 @@ func TestLayerFSDSHIntegration(t *testing.T) {
 		{"read", map[string]any{"file_path": "/etc/passwd"}},
 	}
 	output = nativeDSH(t, ctx, dshRuntime, filepath.Join(data, "reader-dsh"), readerTools, true, readCalls, false)
+	if !strings.Contains(output, "/references/evidence.txt") {
+		t.Fatalf("Reference discovery failed: %s", output)
+	}
 	if !strings.Contains(output, "The path is outside Camp files.") {
 		t.Fatalf("Forbidden path not rejected: %s", output)
 	}
 	if err := readerTools.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := bridge.CloseWorkspace(ctx, reader.WorkspaceID, true); err != nil {
+	if err := runtime.CloseWorkspace(ctx, reader.WorkspaceID, true); err != nil {
 		t.Fatal(err)
 	}
 	cancelCtx, cancelRun := context.WithCancel(ctx)
@@ -211,7 +209,7 @@ func TestLayerFSDSHIntegration(t *testing.T) {
 	if err != nil || code != 0 {
 		t.Fatalf("Cancelled command left its detached child: %d %v", code, err)
 	}
-	if err := bridge.CloseWorkspace(ctx, cancelled.WorkspaceID, true); err != nil {
+	if err := runtime.CloseWorkspace(ctx, cancelled.WorkspaceID, true); err != nil {
 		t.Fatal(err)
 	}
 	t.Log("Real DSH providers, Go capability RPC, LayerFS edits, isolated commands, detached-child cleanup on completion and cancellation, read-only catalog, checkpoint/export and original preservation passed.")
@@ -222,7 +220,11 @@ func nativeDSH(t *testing.T, ctx context.Context, runtime, directory string, too
 	if err := os.MkdirAll(filepath.Join(directory, "state"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	patch, err := dsh.RemoteOverlay("Complete the explicitly requested work using Camp tools.", readOnly)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch, err := dsh.Overlay(dsh.OverlayConfig{Persona: "Complete the explicitly requested work using Camp tools.", ReadOnly: readOnly})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +279,7 @@ func nativeDSH(t *testing.T, ctx context.Context, runtime, directory string, too
 		}
 	}))
 	defer model.Close()
-	cmd, err := execution.Command(execution.Config{RuntimeDir: runtime, NodePath: dsh.NodeBinary(runtime), StateDir: filepath.Join(directory, "state"), APIKey: "native-keyless-fixture", BaseURL: model.URL, RemoteTools: true, ToolEndpoint: tools.Endpoint(), ToolToken: tools.Token()}, directory, nil, false)
+	cmd, err := execution.Command(execution.Config{RuntimeDir: runtime, NodePath: node, StateDir: filepath.Join(directory, "state"), APIKey: "native-keyless-fixture", BaseURL: model.URL, ToolEndpoint: tools.Endpoint(), ToolToken: tools.Token()}, directory, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

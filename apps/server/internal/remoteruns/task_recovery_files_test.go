@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
@@ -44,17 +45,17 @@ func TestCapturedFilesRecoveryVerifiesImmutableFilesAfterOriginalReceipt(t *test
 			if _, err = store.FinishRemoteRun(actor, attempt.ID, run.RunnerID, "capture-complete", strings.Repeat("e", 64), run, "Partial files captured.", false, true); err != nil {
 				t.Fatal(err)
 			}
-			paused, err := store.GetTaskState(actor, task.ID)
+			paused, err := store.GetTask(actor, task.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			in := storage.TaskOperation{RequestID: "recover-capture", Revision: paused.Revision, FromRunID: run.ID}
+			in := orchestration.TaskOperation{RequestID: "recover-capture", Revision: paused.Revision, FromRunID: run.ID}
 			continued, err := manager.OperateTask(actor, task.ID, "continue", in)
 			if missing {
 				if errorCode(err) != "invalid_task_recovery" {
 					t.Fatal("missing immutable files were authorized as a draft", err)
 				}
-				current, readErr := store.GetTaskState(actor, task.ID)
+				current, readErr := store.GetTask(actor, task.ID)
 				if readErr != nil || current.CheckpointCommit != paused.CheckpointCommit || current.ActiveRunID != "" {
 					t.Fatal("failed preflight partially adopted a draft", readErr)
 				}

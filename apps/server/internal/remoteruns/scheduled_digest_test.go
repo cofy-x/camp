@@ -135,7 +135,7 @@ func TestScheduledRoomFeedbackDigestPublishesOncePerPeriod(t *testing.T) {
 			len(completed.Result.Files) != 1 || completed.Result.Files[0].Path != "result.txt" {
 			t.Fatal("the digest needs one firing, bounded task, and published result", completed)
 		}
-		task, err := h.store.GetTaskState(h.ctx, completed.Result.TaskID)
+		task, err := h.store.GetTask(h.ctx, completed.Result.TaskID)
 		if err != nil || task.PublishedCommit != completed.Result.Commit || task.PublishedCommit == "" {
 			t.Fatal("Work does not point to the exact Library version", task, err)
 		}

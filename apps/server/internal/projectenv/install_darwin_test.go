@@ -22,7 +22,7 @@ func nativeInstallOptions(t *testing.T) Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pnpm, err := FindPnpm(filepath.Join(repository, "tools/dsh-runtime"))
+	pnpm, err := FindPnpm(filepath.Join(repository, "runtime/project"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func nativeInstallOptions(t *testing.T) Options {
 	put(t, project, "pnpm-workspace.yaml", "packages:\n  - packages/*\n")
 	put(t, project, "packages/inside/package.json", `{"name":"inside","version":"1.0.0","main":"index.js"}`)
 	put(t, project, "packages/inside/index.js", "module.exports=42;\n")
-	runtimeLock, err := os.ReadFile(filepath.Join(repository, "tools/project-runtime/pnpm-lock.yaml"))
+	runtimeLock, err := os.ReadFile(filepath.Join(repository, "runtime/project/pnpm-lock.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +88,8 @@ func TestNativeLockedPnpmInstallAndCacheWithoutAmbientConfiguration(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(environment.Mounts) != 1 {
-		t.Fatal("prepared dependencies were not returned", environment.Mounts)
+	if len(environment.Dependencies) != 1 {
+		t.Fatal("prepared dependencies were not returned", environment.Dependencies)
 	}
 	target := filepath.Join(options.CacheDir, environment.Key, "project")
 	for _, name := range []string{"is-number", "inside"} {

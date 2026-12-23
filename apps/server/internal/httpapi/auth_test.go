@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cofy-x/camp/apps/server/internal/remoteruns"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 	"github.com/cofy-x/camp/apps/server/internal/team"
@@ -175,10 +173,10 @@ func TestTeamPrivateStateAndDisableRevocation(t *testing.T) {
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/team/members/"+f.admin.ID, map[string]any{"enabled": false}), 409)
 }
 
-func TestDisableMemberRetainsHistoricalRevocationUntilSchedulerSettles(t *testing.T) {
+func TestDisableMemberCancelsQueuedRunBeforeReenable(t *testing.T) {
 	f := routedTeamFixture(t)
 	response := teamRequest(t, f, f.memberCookie, "POST", "/api/rooms/"+f.room.ID+"/messages", map[string]any{
-		"requestId": "historical-request", "content": "@assistant Keep the original request.",
+		"requestId": "original-request", "content": "@assistant Keep the original request.",
 	})
 	requireHTTP(t, response, http.StatusOK)
 	var sent storage.SendResult
@@ -186,14 +184,6 @@ func TestDisableMemberRetainsHistoricalRevocationUntilSchedulerSettles(t *testin
 		t.Fatal("expected one queued Run", response.Body, err)
 	}
 	id := sent.Runs[0].ID
-	db, err := sql.Open("sqlite", filepath.Join(f.directory, "team.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err = db.ExecContext(t.Context(), `UPDATE runs SET snapshot=json_remove(snapshot,'$.runnerId','$.runnerName') WHERE id=?`, id); err != nil {
-		t.Fatal(err)
-	}
 	member := "/api/team/members/" + f.member.ID
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", member, map[string]any{"enabled": false}), http.StatusOK)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", member, map[string]any{"enabled": true}), http.StatusOK)
@@ -211,27 +201,9 @@ func TestDisableMemberRetainsHistoricalRevocationUntilSchedulerSettles(t *testin
 	if err := json.Unmarshal(newRequest.Body.Bytes(), &fresh); err != nil || len(fresh.Runs) != 1 {
 		t.Fatal("newly authorized Run was not queued", err)
 	}
-	manager, err := remoteruns.New(t.Context(), f.store, remoteruns.Config{DataDir: f.directory}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		run, err := f.store.GetRun(t.Context(), id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if run.Status == "cancelled" {
-			if !strings.Contains(run.CancellationReason, "disabled") || run.RunnerID != "" || run.OriginMessageID != sent.Message.ID {
-				t.Fatalf("lost the historical request's revocation or origin: status=%s reason=%q runner=%q message=%q", run.Status, run.CancellationReason, run.RunnerID, run.OriginMessageID)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("scheduler did not settle the revoked request: %s", run.Status)
-		}
-		time.Sleep(10 * time.Millisecond)
+	run, err := f.store.GetRun(t.Context(), id)
+	if err != nil || run.Status != "cancelled" || !strings.Contains(run.CancellationReason, "disabled") || run.RunnerID != sent.Runs[0].RunnerID || run.OriginMessageID != sent.Message.ID {
+		t.Fatal("request lost its revocation or origin", run.Status, run.CancellationReason, err)
 	}
 	newRun, err := f.store.GetRun(t.Context(), fresh.Runs[0].ID)
 	if err != nil || newRun.CancellationReason != "" || newRun.Status != "queued" {
