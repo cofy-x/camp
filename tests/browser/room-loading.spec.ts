@@ -453,7 +453,7 @@ test('a late Thread body cannot replace a newer Thread or its unfinished reply',
   try {
     await win
       .locator(`[data-message-id="${first.id}"]`)
-      .getByRole('button', { name: 'Reply in thread', exact: true })
+      .getByRole('button', { name: '1 reply', exact: true })
       .click();
     await expect
       .poll(() =>
@@ -467,7 +467,7 @@ test('a late Thread body cannot replace a newer Thread or its unfinished reply',
     await selectRoom(page, value.room);
     await win
       .locator(`[data-message-id="${second.id}"]`)
-      .getByRole('button', { name: 'Reply in thread', exact: true })
+      .getByRole('button', { name: '1 reply', exact: true })
       .click();
     await expect(win.getByText(reply.content, { exact: true })).toBeVisible();
     const input = win.getByRole('textbox', {
@@ -916,7 +916,7 @@ test('ten thousand retained messages open one window and historical references s
 });
 
 for (const scope of ['members', 'messages'] as const)
-  test(`a revoked ${scope} read clears its accepted Workspace data and preserves the draft`, async ({
+  test(`a revoked ${scope} read clears its accepted Discussion data and preserves the draft`, async ({
     page,
   }, info) => {
     const value = await fixture(page, `revoked-${scope}`);

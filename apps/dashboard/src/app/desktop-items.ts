@@ -1,32 +1,19 @@
 import type { DesktopAPI, DesktopIcon, MenuItem } from '@cofy-x/camp-platinum';
-import { workApp } from '../features/workitems/definition';
+import { destinations } from './MainWindow';
 
 export function createDesktopIcons(): DesktopIcon[] {
   return [
+    ...destinations.map(({ id, title, icon }) => ({
+      id: 'system:' + id,
+      label: title,
+      icon,
+      appId: id,
+    })),
     {
       id: 'system:workspace',
-      label: 'Workspace',
+      label: 'Discussion',
       icon: 'conversation',
       appId: 'workspace',
-    },
-    {
-      id: 'system:work',
-      label: 'Work',
-      icon: workApp.icon,
-      appId: 'work',
-    },
-    {
-      id: 'system:library',
-      label: 'Library',
-      icon: 'folder',
-      appId: 'library',
-    },
-    { id: 'system:agents', label: 'Agents', icon: 'agent', appId: 'agents' },
-    {
-      id: 'system:runners',
-      label: 'Runners',
-      icon: 'runner',
-      appId: 'runners',
     },
     {
       id: 'system:settings',
@@ -39,11 +26,10 @@ export function createDesktopIcons(): DesktopIcon[] {
 
 export function createDesktopMenu(desktop: DesktopAPI): MenuItem[] {
   return [
-    { label: 'Open Workspace', action: () => desktop.openApp('workspace') },
-    { label: 'Open Work', action: () => desktop.openApp('work') },
-    { label: 'Open Library', action: () => desktop.openApp('library') },
-    { label: 'Manage Agents', action: () => desktop.openApp('agents') },
-    { label: 'Manage Runners', action: () => desktop.openApp('runners') },
+    ...destinations.map(({ id, title }) => ({
+      label: 'Open ' + title,
+      action: () => desktop.openApp(id),
+    })),
     { separator: true },
     ...(import.meta.env.DEV
       ? [

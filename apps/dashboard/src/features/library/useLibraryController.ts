@@ -2,6 +2,7 @@ import {
   createElement,
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -34,7 +35,10 @@ const emptyListing: LibraryListing = { rooms: [], resources: [] };
 // Owns reads, mutations and recovery for this mounted view.
 export function useLibraryController({ desktop, window }: AppWindowProps) {
   const team = useTeam();
-  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const { releaseNavigation } = team;
+  const [sourcesPane, setSourcesPane] = useState<'folders' | 'drafts' | null>(
+    null,
+  );
   const {
     importOpen,
     setImportOpen,
@@ -51,34 +55,52 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   } = useLibraryView();
   const sourcesId = useId();
   const sourcesToggle = useRef<HTMLButtonElement>(null);
-  const importLauncher = useRef<HTMLButtonElement>(null);
+  const draftsToggle = useRef<HTMLButtonElement>(null);
   const libraryActions = useRef<HTMLButtonElement>(null);
   const fileSelection = useRef<HTMLDivElement>(null);
+  const returningFromEditor = useRef(false);
+  useLayoutEffect(() => {
+    if (editor || !returningFromEditor.current) return;
+    returningFromEditor.current = false;
+    // The listing may still be refreshing after a publication. Keep the next
+    // Tab inside Library without moving focus again when the response arrives.
+    (fileSelection.current ?? libraryActions.current)?.focus({
+      preventScroll: true,
+    });
+  }, [editor]);
   const previewPosition = useRef<{ file: FileVersion; top: number } | null>(
     null,
   );
   const sourcesPanel = useRef<HTMLElement>(null);
   const closeSources = () => {
-    setSourcesOpen(false);
-    if (
-      sourcesPanel.current?.contains(document.activeElement) &&
-      sourcesToggle.current?.getClientRects().length
-    )
-      sourcesToggle.current.focus({ preventScroll: true });
+    setSourcesPane(null);
+    if (!sourcesPanel.current?.contains(document.activeElement)) return;
+    const target = sourcesPane === 'drafts' ? draftsToggle.current : null;
+    (target ?? sourcesToggle.current)?.focus({ preventScroll: true });
   };
-  useEffect(() => {
-    if (!sourcesOpen) return;
-    const selected = sourcesPanel.current?.querySelector<HTMLButtonElement>(
-      '[aria-current="true"]',
-    );
-    const target = selected ?? sourcesPanel.current?.querySelector('button');
-    target?.focus({ preventScroll: true });
-    selected?.scrollIntoView({ block: 'nearest' });
-  }, [sourcesOpen]);
+  const [origin, setOrigin] = useState<{
+    workId: string;
+    resourceId: string;
+    roomId: string;
+    create: boolean;
+    revision: number;
+  }>();
   const appliedNavigation = useRef(0);
   const selectedResource = useRef(window.params.resourceId ?? '');
   const { user } = useAccount();
   const [resourceId, setResourceId] = useState(window.params.resourceId ?? '');
+  useEffect(() => {
+    if (!sourcesPane) return;
+    const panel = sourcesPanel.current;
+    const target =
+      panel?.querySelector<HTMLButtonElement>(
+        sourcesPane === 'drafts'
+          ? '[data-drafts] button'
+          : '[aria-current="true"]',
+      ) ?? panel?.querySelector('button');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest' });
+  }, [sourcesPane]);
   const [requestedPath, setPath] = useState('');
   const historyRead = useRead<{ publications: Publication[] }>(
     resourceId ? `/resources/${encodeURIComponent(resourceId)}/history` : null,
@@ -167,19 +189,6 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   const openLibraryActions = (button: HTMLButtonElement) => {
     const items: MenuItem[] = [];
     const downloadCommit = version?.commit ?? commit;
-    const browsing =
-      reference?.commit &&
-      !pending &&
-      !editor &&
-      !requestReview &&
-      !history &&
-      !comparison &&
-      !environmentOpen &&
-      !filesLoading &&
-      !filesError &&
-      !loading &&
-      !libraryError &&
-      commit === (version?.commit ?? resource?.currentCommit);
     if (browsing && reference && resource) {
       // Commands retain the exact selected version while the menu is open.
       const selected = { ...reference };
@@ -191,7 +200,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
       if (resource.immutable) {
         items.push({
           label: 'Create Working Copy…',
-          disabled: !rooms.length || Boolean(publicationOperation.pending),
+          disabled: !copyAvailable,
           action: () => void handoff(selected, true),
         });
       } else {
@@ -268,7 +277,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
           action: () =>
             void flushTransition().then((saved) => {
               if (!saved) return;
-              setSourcesOpen(false);
+              setSourcesPane(null);
               setEnvironmentOpen(true);
             }),
         },
@@ -280,8 +289,14 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     desktop.contextMenu(items, { x: rect.left, y: rect.bottom });
   };
   useEffect(
-    () => desktop.beforeClose(window.id, flushPrivateDrafts),
-    [desktop, window.id],
+    () =>
+      desktop.beforeClose(window.id, async () => {
+        const revision = appliedNavigation.current;
+        if (!(await flushPrivateDrafts())) return false;
+        releaseNavigation(revision);
+        return true;
+      }),
+    [desktop, window.id, releaseNavigation],
   );
   const editingResource = Boolean(editor || requestReview || environmentOpen);
   useEffect(() => {
@@ -320,13 +335,24 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     // Navigation owns interaction state; list completion must not replay it
     // over actions taken while the initial read or its retry was pending.
     appliedNavigation.current = intent.revision;
+    setOrigin(
+      intent.fromWorkId && intent.resourceId && intent.contextRoomId
+        ? {
+            workId: intent.fromWorkId,
+            resourceId: intent.resourceId,
+            roomId: intent.contextRoomId,
+            create: !!intent.createDocument,
+            revision: intent.revision,
+          }
+        : undefined,
+    );
     invalidateEditorRequest();
     const context =
       rooms.find((room) => room.id === intent.contextRoomId) ??
       rooms.find((room) => room.resourceId === intent.resourceId);
     if (intent.contextRoomId) setTargetRoom(intent.contextRoomId);
     else if (context) setTargetRoom(context.id);
-    setSourcesOpen(false);
+    setSourcesPane(null);
     setRequestReview(null);
     setImportOpen(false);
     setEnvironmentOpen(false);
@@ -367,7 +393,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   const libraryError =
     libraryRead.error ||
     (editingResource && libraryRead.data && !resource
-      ? 'This resource is no longer listed in Library.'
+      ? 'This resource is no longer listed in Files.'
       : '');
   const location =
     (resource &&
@@ -382,12 +408,12 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     desktop.setTitle(
       window.id,
       importOpen
-        ? 'Import from Runner — Library'
+        ? 'Import from Runner — Files'
         : requestReview
-          ? ['Request Review', location, 'Library'].filter(Boolean).join(' — ')
+          ? ['Request Review', location, 'Files'].filter(Boolean).join(' — ')
           : location
-            ? `${location} — ${environmentOpen ? 'Environment' : 'Library'}`
-            : 'Library',
+            ? `${location} — ${environmentOpen ? 'Environment' : 'Files'}`
+            : 'Files',
     );
   }, [
     desktop,
@@ -404,6 +430,9 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     rooms.find(
       (item) => item.resourceId === resourceId && item.id === targetRoom,
     ) ?? rooms.find((item) => item.resourceId === resourceId);
+  const sourceRoom = resource?.immutable
+    ? rooms.find((room) => room.id === resource.uploadRoomId)
+    : reviewRoom;
   const reference =
     resource && path && commit
       ? ({
@@ -416,7 +445,43 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
         } satisfies Reference)
       : null;
 
-  async function selectResource(id: string) {
+  const browsing =
+    reference?.commit &&
+    !pending &&
+    !editor &&
+    !requestReview &&
+    !history &&
+    !comparison &&
+    !environmentOpen &&
+    !filesLoading &&
+    !filesError &&
+    !loading &&
+    !libraryError &&
+    commit === (version?.commit ?? resource?.currentCommit);
+
+  const writable = new Set(
+    resources
+      .filter((item) => !item.immutable && item.currentCommit)
+      .map((item) => item.id),
+  );
+  const copyRooms = rooms.filter((room) => writable.has(room.resourceId));
+  const copyAvailable = Boolean(
+    browsing &&
+    resource?.immutable &&
+    copyRooms.length &&
+    !publicationOperation.pending &&
+    !publicationOperation.busy,
+  );
+
+  function createWorkingCopy(trigger: HTMLButtonElement) {
+    if (copyAvailable && reference)
+      void handoff({ ...reference }, true, trigger);
+  }
+
+  async function selectResource(
+    id: string,
+    copied?: { roomId: string; path: string },
+  ) {
     if (!(await flushTransition())) return;
     closeSources();
     setRequestReview(null);
@@ -429,13 +494,51 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
       setHistory(false);
       return;
     }
+    setOrigin(undefined);
     setResourceId(id);
-    const owner = rooms.find((room) => room.resourceId === id);
-    if (owner) setTargetRoom(owner.id);
+    const ownerId =
+      copied?.roomId ?? rooms.find((room) => room.resourceId === id)?.id;
+    if (ownerId) setTargetRoom(ownerId);
     setEditor(null);
-    setPath('');
+    setPath(copied?.path ?? '');
     setError('');
     setHistory(false);
+  }
+
+  const startDocument = useEffectEvent(() => void edit(true));
+  const workOrigin = origin?.resourceId === resourceId ? origin : undefined;
+  const readyToCreate =
+    workOrigin?.create &&
+    team.navigation?.revision === workOrigin.revision &&
+    desktop.activeWindowId === window.id &&
+    resource &&
+    !resource.immutable &&
+    !version &&
+    commit === resource.currentCommit;
+  useEffect(() => {
+    if (!readyToCreate || !workOrigin) return;
+    setOrigin({ ...workOrigin, create: false });
+    startDocument();
+  }, [readyToCreate, workOrigin]);
+
+  async function backToWork(published?: string) {
+    if (!workOrigin) return;
+    const suggestedFile =
+      published && editor
+        ? { resourceId, commit: published, path: editor.path }
+        : undefined;
+    if (
+      !(await team.navigate({
+        app: 'work',
+        roomId: workOrigin.roomId,
+        workItemId: workOrigin.workId,
+        suggestedFile,
+      }))
+    )
+      return;
+    if (suggestedFile) setPath(suggestedFile.path);
+    setEditor(null);
+    setOrigin(undefined);
   }
 
   async function edit(newFile = false) {
@@ -516,12 +619,23 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     }
   }
 
-  async function handoff(source: Reference, copying = false) {
-    if (!source.resourceId || !source.path || !source.commit || !rooms.length)
+  async function handoff(
+    source: Reference,
+    copying = false,
+    trigger = libraryActions.current,
+  ) {
+    const destinations = copying ? copyRooms : rooms;
+    if (
+      !source.resourceId ||
+      !source.path ||
+      !source.commit ||
+      !destinations.length
+    )
       return;
-    let roomId = rooms.some((room) => room.id === targetRoom)
-      ? targetRoom
-      : rooms[0].id;
+    const preferredRoom = copying ? (sourceRoom?.id ?? targetRoom) : targetRoom;
+    let roomId = destinations.some((room) => room.id === preferredRoom)
+      ? preferredRoom
+      : destinations[0].id;
     const result = await desktop.dialog({
       title: copying ? 'Create Working Copy' : 'Add to Message',
       message: createElement(
@@ -537,7 +651,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
               roomId = event.target.value;
             },
           },
-          rooms.map((room) =>
+          destinations.map((room) =>
             createElement(
               'option',
               { key: room.id, value: room.id },
@@ -559,19 +673,17 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
       ],
     });
     if (result?.button !== 'continue') {
-      requestAnimationFrame(() =>
-        libraryActions.current?.focus({ preventScroll: true }),
-      );
+      requestAnimationFrame(() => trigger?.focus({ preventScroll: true }));
       return;
     }
     if (!copying) {
       await team.navigate({ roomId, reference: source });
       return;
     }
-    const room = rooms.find((item) => item.id === roomId);
+    const room = destinations.find((item) => item.id === roomId);
     const target = resources.find((item) => item.id === room?.resourceId);
     const targetPath = result.value.trim();
-    if (!target || !targetPath) return;
+    if (!target || target.immutable || !targetPath) return;
     setError('');
     const navigation = team.getNavigationRevision();
     const interaction = editorRequest.current;
@@ -593,7 +705,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
       interaction === editorRequest.current &&
       activation === desktop.getActivationRevision()
     )
-      await selectResource(target.id);
+      await selectResource(target.id, { roomId, path: saved.publication.path });
   }
 
   function viewVersion(publication: Publication, sourceId: string) {
@@ -604,7 +716,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     });
     setHistory(false);
     setComparison(null);
-    setPath('');
+    setPath(publication.path);
   }
 
   function compareVersion(publication: Publication, sourceId: string) {
@@ -648,7 +760,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     const resource = resources.find(
       (resource) => resource.id === item.resourceId,
     );
-    if (!resource) return;
+    if (!resource || resource.immutable) return;
     closeSources();
     setEnvironmentOpen(false);
     setRequestReview(null);
@@ -682,8 +794,11 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     if (await flushTransition()) setRequestReview(null);
   }
 
-  async function closeEditor() {
-    if (!(await flushTransition())) return;
+  async function closeEditor(published: boolean) {
+    if (!editor || !(await flushTransition())) return;
+    // A new private document has no shared preview until its first publication.
+    if (published || files.includes(editor.path)) setPath(editor.path);
+    returningFromEditor.current = true;
     setEditor(null);
   }
 
@@ -699,14 +814,15 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   }
 
   return {
+    onBackToWork: workOrigin ? backToWork : undefined,
     team,
-    sourcesOpen,
-    setSourcesOpen,
+    sourcesOpen: Boolean(sourcesPane),
+    setSourcesPane,
     importOpen,
     setImportOpen,
     sourcesId,
     sourcesToggle,
-    importLauncher,
+    draftsToggle,
     libraryActions,
     fileSelection,
     sourcesPanel,
@@ -755,8 +871,10 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     refresh,
     openLibraryActions,
     resource,
+    sourceRoom,
     reference,
     selectResource,
+    createWorkingCopy: copyAvailable ? createWorkingCopy : undefined,
     edit,
     openDraft,
     openImport,

@@ -41,14 +41,25 @@ export function createDesktopMenus(
 ): { groups: MenuGroup[]; windowItems: MenuItem[] } {
   const activeWindow = api.windows.find((win) => win.id === api.activeWindowId);
   const activeApp = props.apps.find((app) => app.id === activeWindow?.appId);
+  const home = props.apps.find((app) => app.home);
+  const windows = api.windows.filter((win) => win.appId !== home?.id);
   const windowItems: MenuItem[] = [
+    ...(home
+      ? [
+          {
+            label: 'Show Desktop',
+            disabled: activeApp?.home && !activeWindow?.shaded,
+            action: api.showDesktop,
+          },
+        ]
+      : []),
     {
       label: 'Show All Windows',
-      disabled: !api.windows.length,
+      disabled: !windows.length,
       action: api.showAllWindows,
     },
     { separator: true },
-    ...api.windows.map((win) => ({
+    ...windows.map((win) => ({
       id: win.id,
       label: win.title,
       checked: api.activeWindowId === win.id,
@@ -56,7 +67,7 @@ export function createDesktopMenus(
     })),
   ];
   const launcherItems: MenuItem[] = props.apps
-    .filter((app) => app.launchable !== false)
+    .filter((app) => !app.home && app.launchable !== false)
     .map((app) => ({ label: app.title, action: () => api.openApp(app.id) }));
   const aboutItems: MenuItem[] = props.onAbout
     ? [{ label: 'About This Desktop…', action: props.onAbout }]
@@ -114,7 +125,7 @@ export function createDesktopMenus(
         {
           label: 'Show All Windows',
           action: api.showAllWindows,
-          disabled: !api.windows.length,
+          disabled: !windows.length,
         },
         ...(props.onAppearance
           ? [

@@ -14,6 +14,7 @@ interface MenuBarProps {
   activeMenuId?: string;
   menuElementId?: string;
   overview: boolean;
+  hasWindows: boolean;
   onShowAllWindows: () => void;
   openMenu: (
     group: MenuGroup,
@@ -33,6 +34,7 @@ export function MenuBar({
   activeMenuId,
   menuElementId,
   overview,
+  hasWindows,
   onShowAllWindows,
   openMenu,
   dismissMenu,
@@ -131,8 +133,10 @@ export function MenuBar({
       <button
         className={`p9-overview-toggle ${overview ? 'is-pressed' : ''}`}
         aria-label="Show All Windows"
+        disabled={!hasWindows}
         aria-pressed={overview}
-        onClick={() => {
+        onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
           dismissMenu();
           onShowAllWindows();
         }}

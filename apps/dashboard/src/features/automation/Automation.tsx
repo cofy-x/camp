@@ -16,7 +16,6 @@ import {
 } from './api';
 import { sourceEventLabels as eventLabels } from '../source-events/event-labels';
 import { PolicyEditor } from './AutomationPolicy';
-import { CommentCredential } from './CommentCredential';
 import { EventHistory } from './EventHistory';
 import './automation.css';
 
@@ -217,7 +216,7 @@ export function Automation({
           <div hidden={view !== 'settings'} className="automation-settings">
             {!ready && !error && <p role="status">Loading settings…</p>}
             {ready && (
-              <>
+              <div className="automation-settings-scroll">
                 <GitHubSources roomId={room.id} sources={sources} />
                 <GitHubVerification
                   source={user.role === 'admin' ? githubSource : undefined}
@@ -235,6 +234,7 @@ export function Automation({
                     policy={policy}
                     members={members}
                     onSaved={saved}
+                    onEditingBlocked={() => setView('settings')}
                   />
                 ) : (
                   <div className="automation-policy-summary">
@@ -248,15 +248,7 @@ export function Automation({
                     {policy?.rules && <p>{policy.rules}</p>}
                   </div>
                 )}
-                {user.role === 'admin' && policy && sourceId !== 'room' && (
-                  <CommentCredential
-                    key={sourceId}
-                    policy={policy}
-                    onSaved={saved}
-                    onEditingBlocked={() => setView('settings')}
-                  />
-                )}
-              </>
+              </div>
             )}
           </div>
         )}

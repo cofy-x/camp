@@ -156,7 +156,7 @@ export function AuthGate({
         }}
       >
         <div className="camp-auth-heading">
-          <CampMark size={40} />
+          <CampMark size={48} />
           <h1>
             {signingOut
               ? 'Signing out…'

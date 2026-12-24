@@ -77,7 +77,7 @@ export function ResultFiles({
                         })
                       }
                     >
-                      Open in Library
+                      Open in Files
                     </Button>
                   </div>
                 )}

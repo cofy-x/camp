@@ -815,6 +815,17 @@ type WorkItemEvidence struct {
 	CreatedAt  string
 }
 
+type WorkItemFile struct {
+	Seq              int64
+	WorkItemID       string
+	ResourceID       string
+	CommitID         string
+	Path             string
+	AttachedByUserID string
+	AttachedByName   string
+	CreatedAt        string
+}
+
 type WorkItemRequest struct {
 	UserID      string
 	RequestID   string

@@ -53,6 +53,47 @@
 .camp-settings-form .app-actions {
   flex-wrap: wrap;
 }
+.camp-settings-content:has(> .camp-model-form) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.camp-model-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+}
+.camp-model-fields {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 16px 16px;
+}
+.camp-model-footer {
+  flex-shrink: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--p9-mid);
+  background: var(--p9-light);
+  box-shadow: inset 0 1px white;
+}
+.camp-model-footer .app-actions {
+  margin: 0;
+  gap: 8px 12px;
+}
+.camp-model-footer button[type='submit'] {
+  margin-inline-start: auto;
+}
+.camp-model-footer .app-error,
+.camp-model-footer p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.camp-model-footer .app-error {
+  padding: 5px 8px;
+}
 .camp-settings-field-heading {
   display: flex;
   flex-wrap: wrap;
@@ -253,6 +294,12 @@
   .camp-settings-content {
     padding: 12px;
   }
+  .camp-model-fields {
+    padding-inline: 12px;
+  }
+  .camp-model-footer {
+    padding: 8px 12px;
+  }
   .camp-budget-fields {
     grid-template-columns: 1fr;
     gap: 0;
@@ -268,7 +315,8 @@
     grid-template-columns: auto minmax(0, 1fr);
     gap: 8px 14px;
   }
-  .camp-settings-environment dd {
+  .camp-settings-environment dd,
+  .camp-model-fields dd {
     margin-bottom: 0;
   }
 }
@@ -302,6 +350,35 @@
 }
 .camp-preparation-next p {
   margin: 0;
+}
+.camp-room-setup,
+.camp-setup-agent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  align-items: center;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.camp-room-setup .p9-field-label {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  width: 100%;
+}
+.camp-room-setup .p9-select {
+  min-width: 0;
+}
+.camp-room-setup h3,
+.camp-room-setup .app-actions {
+  margin: 0;
+}
+.camp-setup-agent {
+  width: 100%;
+  border-top: 1px solid var(--p9-mid);
+  padding-top: 10px;
+}
+.camp-setup-agent .p9-checkbox input {
+  flex: none;
 }
 .camp-settings .camp-preparation-status {
   display: block;
@@ -374,8 +451,8 @@
 }
 @container (max-width: 460px) {
   .camp-preparation-status > div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 5px;
+    grid-template-columns: 124px minmax(0, 1fr);
+    gap: 6px;
   }
   .camp-preparation-status dd {
     margin: 0;

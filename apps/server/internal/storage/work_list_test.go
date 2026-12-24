@@ -110,6 +110,45 @@ func TestWorkDesktopListFiltersBeforePriorityPaginationAcrossRooms(t *testing.T)
 	}
 }
 
+func TestWorkDesktopDoneOrdersByRecentUpdateAcrossCursors(t *testing.T) {
+	s, admin, _, room, _, _ := taskFixture(t)
+	var ids []string
+	// The oldest work was finished last. Exercise subsecond precision, ties
+	// and exact seconds without relying on the test machine's clock.
+	for index, stamp := range []string{"2026-01-01T00:00:00.100000001Z", "2026-01-01T00:00:00.1Z", "2026-01-01T00:00:00.1Z", "2026-01-01T00:00:00Z"} {
+		w := createTestWork(t, s, admin, room)
+		kind := "complete"
+		if index == 2 {
+			kind = "stop"
+		}
+		decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: kind})
+		if _, err := s.db.Exec("UPDATE work_items SET updated_at=? WHERE id=?", stamp, w.ID); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, w.ID)
+	}
+	opts := WorkListOptions{View: "done", Query: "RELEASE", Limit: 1}
+	for index, id := range []string{ids[0], ids[2], ids[1], ids[3]} {
+		page, err := s.ListWorkItems(admin, opts)
+		more := index < len(ids)-1
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID != id || page.HasMore != more || (page.NextCursor != "") != more {
+			t.Fatalf("page %d: expected %s, got %+v, error %v", index, id, page, err)
+		}
+		opts.Cursor = page.NextCursor
+		if index == 0 {
+			cursor, err := decodeWorkListCursor(page.NextCursor, workListCursor{Actor: actorID(admin), Scope: "mine", View: "done", Query: opts.Query})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cursor.UpdatedAt = ""
+			bad := opts
+			bad.Cursor = encodePageCursor(cursor)
+			_, err = s.ListWorkItems(admin, bad)
+			requireCode(t, err, "invalid_page")
+		}
+	}
+}
+
 func TestWorkDesktopNeedsYouUsesCurrentOwnerAndActionableTaskState(t *testing.T) {
 	s, admin, member, room, writer, _ := taskFixture(t)
 	w := createTestWork(t, s, admin, room)

@@ -31,6 +31,16 @@ The [orchestration tests](../apps/server/internal/orchestration) exercise Work g
 
 Browser failure screenshots and traces go to `test-results/`. Open `pnpm exec playwright show-report` for the HTML report. The default project is Chromium. Add `--project=touch` for the 390 × 844 viewport. Individual tests also resize the browser to cover short windows.
 
+To inspect the Camp window and try a Room conversation with an Agent, run
+
+```sh
+make test-ui UI_ARGS='--project=chromium --project=touch tests/browser/desktop-runtime.spec.ts tests/browser/discussion-agent.spec.ts'
+```
+
+The [desktop scenario](../tests/browser/desktop-runtime.spec.ts) uses a temporary Server and a local fixture Runner. It opens Work, Inbox, a question, a pinned file and the Runner, then stops the job and checks the desktop update. Compare the `desktop-*.png` screenshots in each project’s result directory. The [window scenarios](../tests/browser/desktop-chrome.spec.ts) cover moving, zooming, folding and returning to the same private goal before recording it.
+
+The [Discussion scenario](../tests/browser/discussion-agent.spec.ts) checks that a mention in a **Post only** message starts no run, then sends a draft to a selected Agent and follows up in the same thread. The local Runner returns a fixed reply. Compare the `discussion-*.png` screenshots with the desktop views. These scenarios require no provider key.
+
 Compose records the project and result under `.data/remote/` and removes its own volumes on success. If Docker has no free default subnet, set `CAMP_REMOTE_SUBNET` to a free private subnet, for example `10.217.249.0/28`. After a failed run, use its printed project name to inspect or remove that specific fixture.
 
 ```sh

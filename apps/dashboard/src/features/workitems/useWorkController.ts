@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppWindowProps } from '@cofy-x/camp-platinum';
-import { useTeam } from '../../team/TeamContext';
+import { useTeam, type WorkReturn } from '../../team/TeamContext';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
-import type { AttentionItem, AttentionPage } from '../attention/api';
+import type { FileVersion } from '../../shared/content/fileVersion';
 import {
   workspaceApi,
   type Agent,
@@ -30,14 +30,24 @@ type Selection =
   | { kind: 'project'; roomId: string }
   | {
       kind: 'create';
+      returnTo?: WorkReturn;
       roomId: string;
       globalDraft?: boolean;
+      agentId?: string;
+      request?: number;
       sourceMessage?: Message;
       sourceEvent?: SourceEvent;
     }
-  | { kind: 'item'; id: string; roomId: string; request?: number };
+  | {
+      kind: 'item';
+      id: string;
+      roomId: string;
+      request?: number;
+      returnTo?: WorkReturn;
+      suggestedFile?: FileVersion;
+    };
 
-export type WorkView = 'mine' | 'needs_me' | 'completed' | 'all';
+export type WorkView = 'mine' | 'completed' | 'all';
 
 interface Inspection {
   taskId: string;
@@ -45,9 +55,10 @@ interface Inspection {
   fromItem?: boolean;
 }
 
+const pageSize = 20;
+
 const views: Record<WorkView, Pick<WorkListQuery, 'scope' | 'view'>> = {
   mine: { scope: 'mine', view: 'active' },
-  needs_me: { scope: 'mine', view: 'needs_you' },
   completed: { scope: 'mine', view: 'done' },
   all: { scope: 'team', view: 'all' },
 };
@@ -57,12 +68,9 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   const team = useTeam();
   const reads = useReadStore();
   const [view, setView] = useState<WorkView>(
-    window.params.view === 'needs_me'
-      ? 'needs_me'
-      : window.params.roomId
-        ? 'all'
-        : 'mine',
+    window.params.roomId ? 'all' : 'mine',
   );
+  const [search, setSearch] = useState('');
   const [roomFilter, setRoomFilter] = useState(window.params.roomId ?? '');
   const [selection, setSelection] = useState<Selection>(
     window.params.workItemId
@@ -80,8 +88,15 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   const appliedNavigation = useRef(0);
   const roomsRead = useRead<{ rooms: Room[] }>('/rooms');
   const rooms = roomsRead.data?.rooms ?? [];
+  const listVisible = selection.kind === 'list' && !inspection.taskId;
+  const home = listVisible && view === 'mine' && !cursor && !search;
+  const defaultRoomId =
+    roomFilter ||
+    rooms.find((room) => room.name === 'general')?.id ||
+    rooms[0]?.id ||
+    '';
   const statusRead = useRead<WorkspaceStatus>('/workspace/status', {
-    enabled: selection.kind !== 'list' || Boolean(inspection.taskId),
+    enabled: !listVisible || home,
   });
   const availability = statusRead.error
     ? { available: false, reason: statusRead.error, retry: statusRead.refresh }
@@ -91,7 +106,11 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   );
   const task = taskRead.data?.task;
   const activeRoomId =
-    selection.kind === 'list' ? (task?.roomId ?? '') : selection.roomId;
+    selection.kind === 'list'
+      ? home
+        ? defaultRoomId
+        : (task?.roomId ?? '')
+      : selection.roomId;
   const taskMismatch =
     task &&
     selection.kind === 'item' &&
@@ -115,35 +134,28 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
         }
       : undefined;
   const room = rooms.find((item) => item.id === activeRoomId);
-  const query = { ...views[view], roomId: roomFilter, cursor };
-  const listVisible = selection.kind === 'list' && !inspection.taskId;
+  const query = {
+    ...views[view],
+    ...(search ? { q: search } : {}),
+    roomId: roomFilter,
+    cursor,
+  };
   const listRead = useRead<WorkListPage>(
-    `/work-items?${new URLSearchParams({ ...query, limit: '20' })}`,
-    { enabled: listVisible && view !== 'needs_me' },
+    `/work-items?${new URLSearchParams({ ...query, limit: String(pageSize) })}`,
+    { enabled: listVisible },
   );
-  const page = listRead.data;
-  const sharedAttention = view === 'needs_me' && !roomFilter && !cursor;
-  const attentionParams = new URLSearchParams({ limit: '20' });
-  if (roomFilter) attentionParams.set('roomId', roomFilter);
-  if (cursor) attentionParams.set('cursor', cursor);
-  const attentionRead = useRead<AttentionPage>(
-    `/attention?${attentionParams}`,
-    {
-      enabled: listVisible && view === 'needs_me' && !sharedAttention,
-    },
+  const listing = listRead.data;
+  const finished = useRead<WorkListPage>(
+    '/work-items?' +
+      new URLSearchParams({
+        scope: 'mine',
+        view: 'done',
+        roomId: roomFilter,
+        cursor: '',
+        limit: '3',
+      }),
+    { enabled: home && !listing?.hasMore },
   );
-  const attentionPage =
-    view !== 'needs_me'
-      ? undefined
-      : sharedAttention
-        ? team.attention
-        : attentionRead.data;
-  const listing = view === 'needs_me' ? attentionPage : page;
-  const error = sharedAttention
-    ? team.attentionError
-    : view === 'needs_me'
-      ? attentionRead.error
-      : listRead.error;
 
   function resetPage() {
     setCursor('');
@@ -175,40 +187,51 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   useEffect(() => {
     const intent = team.navigation;
     if (!intent || appliedNavigation.current === intent.revision) return;
-    appliedNavigation.current = intent.revision;
     request.current++;
     if (intent.app !== 'work') return;
+    const useDefaultRoom =
+      intent.newWork &&
+      !intent.roomId &&
+      !intent.sourceMessage &&
+      !intent.sourceEvent;
+    if (useDefaultRoom && !roomsRead.data && !roomsRead.error) return;
+    appliedNavigation.current = intent.revision;
     setActionError('');
     const roomId =
       intent.sourceMessage?.roomId ??
       intent.sourceEvent?.roomId ??
       intent.roomId ??
-      '';
-    if (intent.view === 'needs_me') {
-      setRoomFilter(intent.roomId ?? '');
-      setView('needs_me');
-      setCursor('');
-      setPrevious([]);
-    } else if (
-      intent.roomId &&
+      (useDefaultRoom ? defaultRoomId : '');
+    if (
+      !intent.newWork &&
       !intent.workItemId &&
       !intent.taskId &&
       !intent.sourceMessage &&
       !intent.sourceEvent
     ) {
-      setRoomFilter(intent.roomId);
-      setView('all');
+      setRoomFilter(roomId);
+      setSearch('');
+      setView(roomId ? 'all' : 'mine');
       setCursor('');
       setPrevious([]);
     }
     setInspection({ taskId: intent.taskId ?? '', runId: '' });
-    if (intent.sourceMessage || intent.sourceEvent) {
-      setSelection({
+    if (intent.newWork || intent.sourceMessage || intent.sourceEvent) {
+      setSelection((current) => ({
         kind: 'create',
         roomId,
+        agentId: intent.agentId,
+        request: intent.revision,
+        returnTo: intent.returnTo,
+        globalDraft:
+          useDefaultRoom ||
+          (Boolean(intent.agentId) &&
+            (current.kind === 'create'
+              ? current.globalDraft
+              : current.kind === 'list' && !roomFilter)),
         sourceMessage: intent.sourceMessage,
         sourceEvent: intent.sourceEvent,
-      });
+      }));
     } else if (intent.workItemId) {
       // Resolve the owning Room from the item rather than trusting a hint.
       setSelection((current) => ({
@@ -219,9 +242,21 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
             ? current.roomId
             : '',
         request: intent.revision,
+        returnTo:
+          intent.returnTo ??
+          (current.kind === 'item' && current.id === intent.workItemId
+            ? current.returnTo
+            : undefined),
+        suggestedFile: intent.suggestedFile,
       }));
     } else setSelection({ kind: 'list' });
-  }, [team.navigation]);
+  }, [
+    team.navigation,
+    roomFilter,
+    defaultRoomId,
+    roomsRead.data,
+    roomsRead.error,
+  ]);
 
   const unresolvedItem =
     selection.kind === 'item' && !selection.roomId ? selection.id : '';
@@ -239,7 +274,8 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   }, [itemRead.data]);
 
   const location =
-    room?.name ?? rooms.find((item) => item.id === roomFilter)?.name;
+    (listVisible ? undefined : room?.name) ??
+    rooms.find((item) => item.id === roomFilter)?.name;
   useEffect(() => {
     desktop.setTitle(
       window.id,
@@ -257,7 +293,10 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
       desktop.beforeClose(window.id, async () => {
         team.cancelNavigation();
         request.current++;
-        return flushPrivateDrafts();
+        const revision = appliedNavigation.current;
+        if (!(await flushPrivateDrafts())) return false;
+        team.releaseNavigation(revision);
+        return true;
       }),
     [desktop, window.id, team],
   );
@@ -285,11 +324,17 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   function created(item: WorkItem, source: string, fromRoom: string) {
     reads.seed(workItemDetailPath(item.id), { item });
     setSelection((current) =>
-      current.kind === 'create' &&
-      current.roomId === fromRoom &&
-      (current.sourceMessage?.id ?? current.sourceEvent?.id ?? 'manual') ===
-        source
-        ? { kind: 'item', id: item.id, roomId: item.roomId }
+      (current.kind === 'list' && home && fromRoom === defaultRoomId) ||
+      (current.kind === 'create' &&
+        current.roomId === fromRoom &&
+        (current.sourceMessage?.id ?? current.sourceEvent?.id ?? 'manual') ===
+          source)
+        ? {
+            kind: 'item',
+            id: item.id,
+            roomId: item.roomId,
+            returnTo: current.kind === 'create' ? current.returnTo : undefined,
+          }
         : current,
     );
     resetPage();
@@ -339,12 +384,20 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
     activeRoomId,
     room,
     context,
-    page,
-    attentionPage,
+    home,
+    defaultRoomId,
+    finished: finished.data,
     listing,
-    error,
+    error: listRead.error,
     actionError,
-    previous,
+    search,
+    find: (term: string) =>
+      void move(() => {
+        setSearch(term.trim());
+        resetPage();
+      }),
+    pageKey: JSON.stringify([view, roomFilter, search, cursor]),
+    pageStart: previous.length * pageSize,
     itemError: itemRead.error,
     contextError: membersRead.error || policiesRead.error,
     retryContext: () => {
@@ -358,9 +411,33 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
       resetPage();
       team.refresh();
     },
-    showList,
+    back: () => {
+      const target = 'returnTo' in selection && selection.returnTo;
+      if (!target) return showList();
+      void move(() => {
+        setSelection({ kind: 'list' });
+        if (target === 'desktop') desktop.showDesktop();
+        else desktop.openApp('inbox');
+      });
+    },
+    backLabel:
+      'returnTo' in selection && selection.returnTo === 'desktop'
+        ? 'Back to Desktop'
+        : selection.kind === 'item' && selection.returnTo === 'inbox'
+          ? 'Back to Inbox'
+          : 'Back to Work',
+    createDocument:
+      selection.kind === 'item' && room?.resourceId
+        ? () =>
+            void team.navigate({
+              app: 'library',
+              resourceId: room.resourceId,
+              contextRoomId: selection.roomId,
+              fromWorkId: selection.id,
+              createDocument: true,
+            })
+        : undefined,
     selectItem,
-    openAttention: (item: AttentionItem) => void team.navigate(item.target),
     created,
     ask,
     changeView: (next: WorkView) =>
@@ -377,29 +454,28 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
       void move(() => {
         setSelection({
           kind: 'project',
-          roomId:
-            activeRoomId ||
-            roomFilter ||
-            (rooms.length === 1 ? rooms[0].id : ''),
+          roomId: activeRoomId || defaultRoomId,
         });
         setInspection({ taskId: '', runId: '' });
       }),
     newWork: () =>
       void move(() => {
-        const roomId = roomFilter || (rooms.length === 1 ? rooms[0].id : '');
+        const roomId = defaultRoomId;
         setSelection({
           kind: 'create',
           roomId,
-          globalDraft: !roomId,
+          globalDraft: !roomFilter,
         });
         setInspection({ taskId: '', runId: '' });
       }),
     creationRoom: (roomId: string) =>
       void move(() =>
         setSelection((current) =>
-          current.kind === 'create' || current.kind === 'project'
-            ? { ...current, roomId }
-            : current,
+          current.kind === 'create'
+            ? { ...current, roomId, agentId: undefined }
+            : current.kind === 'project'
+              ? { ...current, roomId }
+              : current,
         ),
       ),
     openTask: (taskId: string) =>

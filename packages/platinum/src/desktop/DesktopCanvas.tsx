@@ -60,9 +60,10 @@ export function DesktopCanvas({
             top: iconPosition(icon, index).y,
           }}
           onPointerDown={(event) => beginIconGesture(event, icon)}
-          onClick={(event) =>
-            event.currentTarget.focus({ preventScroll: true })
-          }
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            if (event.detail === 0) doubleClickIcon(icon);
+          }}
           onDoubleClick={() => doubleClickIcon(icon)}
           onContextMenu={(event) => {
             event.preventDefault();

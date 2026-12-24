@@ -128,7 +128,8 @@
   }
   .camp-agents-chooser {
     display: block;
-    flex: 1;
+    flex: 1 0 100%;
+    order: -1;
     min-width: 0;
   }
   .camp-agents-chooser .p9-select {
@@ -136,20 +137,50 @@
     width: 100%;
   }
 }
-@container agents-pane (max-height: 220px) {
+@container agents-pane (max-height: 290px) {
   .camp-agent-detail.camp-agent-editing {
-    display: block;
-    overflow: auto;
-  }
-  .camp-agent-editing > .workspace-agent-editor {
-    display: block;
+    --agent-editor-inset: 8px;
   }
   .camp-agent-editing .workspace-agent-editor-fields {
-    overflow: visible;
+    gap: 6px;
+  }
+  .camp-agent-editing .workspace-agent-editor-actions {
+    padding-block: 5px;
+  }
+  .camp-agent-editing .workspace-agent-editor-save-row .workspace-description {
+    flex-basis: 130px;
+  }
+  .camp-agent-editing .app-error {
+    max-height: 25cqh;
+    overflow: auto;
+  }
+}
+@container agents-pane (min-width: 640px) and (max-height: 290px) {
+  .camp-agent-editing .workspace-agent-editor-fields {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 10px 14px;
+  }
+  .camp-agent-editing .workspace-agent-editor-fields > * {
+    grid-column: 1 / -1;
+  }
+  .camp-agent-editing .workspace-agent-identity {
+    grid-column: 1;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .camp-agent-editing .workspace-agent-editor-fields > label:has(textarea) {
+    grid-column: 2;
+  }
+  .camp-agent-editing .workspace-agent-editor-fields textarea {
+    flex: 1;
+    resize: vertical;
   }
 }
 .camp-agent-detail .panel-heading > div {
   min-width: 0;
+}
+.camp-agent-detail .panel-heading > .p9-button {
+  flex: none;
+  margin-inline-start: auto;
 }
 .camp-agent-detail .panel-heading p,
 .camp-agent-rooms .camp-link {

@@ -130,9 +130,7 @@ export async function main(args = process.argv.slice(2)) {
     await login.getByLabel('Username', { exact: true }).fill(access.username);
     await login.getByLabel(/^Password/).fill(access.password);
     await login.getByRole('button', { name: 'Sign In', exact: true }).click();
-    await expect(
-      login.locator('[data-window-id="workspace:main"]'),
-    ).toBeVisible();
+    await expect(login.getByRole('menubar')).toBeVisible();
     // Keep authentication in memory. The password form, cookies, traces and
     // network bodies are never included in video/artifacts.
     const state = await loginContext.storageState();
@@ -174,7 +172,7 @@ export async function main(args = process.argv.slice(2)) {
     }
 
     await page.goto(origin);
-    await expect(workspace).toBeVisible();
+    await expect(page.getByRole('menubar')).toBeVisible();
     signedIn = true;
     const { user } = await get('/api/auth/status');
     check(
@@ -375,7 +373,7 @@ export async function main(args = process.argv.slice(2)) {
     ).toContainText('操作流程');
     await snapshot('5. 从任务结果展开 onboarding.md 阅读正文');
     await workspace
-      .getByRole('button', { name: 'Open in Library', exact: true })
+      .getByRole('button', { name: 'Open in Files', exact: true })
       .click();
     await expect(
       library.getByRole('region', {
@@ -383,7 +381,7 @@ export async function main(args = process.argv.slice(2)) {
         exact: true,
       }),
     ).toContainText('操作流程');
-    await snapshot('5. 在 Library 阅读实际生成的上手指南');
+    await snapshot('5. 在 Files 阅读实际生成的上手指南');
     await library
       .getByRole('button', { name: 'Request Review…', exact: true })
       .click();

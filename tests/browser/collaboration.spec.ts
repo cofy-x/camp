@@ -159,6 +159,7 @@ async function fixture(page: Page, name: string) {
   );
   const notify = await fixtureNotifications(page);
   await page.reload();
+  await openApp(page, 'Discussion');
   await expect(workspace(page)).toBeVisible();
   return {
     room,
@@ -260,6 +261,7 @@ test('collaboration is explicit, previews finite grants and keeps inputs separat
   ).toBeDisabled();
   await expect(form).toContainText('without starting another');
   await page.reload();
+  await openApp(page, 'Discussion');
   await openRoomMore(page, 'Execution history…');
   await workspace(page)
     .getByRole('button', { name: 'Start collaboration…', exact: true })
@@ -407,6 +409,7 @@ test('a question retry retains its exact request after live updates advance the 
   await value.refresh();
   await expect(detail(page)).toContainText('Work completed');
   await page.reload();
+  await openApp(page, 'Discussion');
   await value.open();
   await expect(detail(page)).toContainText(
     'A previous action is awaiting confirmation.',
@@ -571,6 +574,7 @@ test('team members can answer while only the requester or admin can continue or 
   });
   await mockMemberRole(page);
   await page.reload();
+  await openApp(page, 'Discussion');
   await value.open();
   await expect(
     detail(page).getByLabel('Your answer', { exact: true }),
@@ -1102,6 +1106,7 @@ test('model refresh is explicit and an uncertain continuation preserves its exac
   await expect(refresh).toBeChecked();
   await expect(refresh).toBeDisabled();
   await page.reload();
+  await openApp(page, 'Discussion');
   await value.open();
   await expect(refresh).toBeChecked();
   await expect(refresh).toBeDisabled();
@@ -1196,6 +1201,7 @@ test('captured partial files are an explicit starting choice preserved across un
   ).toBeVisible();
   await expect(starting).toBeDisabled();
   await page.reload();
+  await openApp(page, 'Discussion');
   await value.open();
   await expect(starting).toHaveValue(`run:${runId}`);
   await expect(starting).toBeDisabled();
@@ -1261,7 +1267,7 @@ test('a stale saved-file choice remains visible and requires a new starting choi
   ).toHaveValue('Keep my continuation instruction.');
 });
 
-for (const host of ['Workspace', 'Work'] as const) {
+for (const host of ['Discussion', 'Work'] as const) {
   test(`reviewing exact saved files preserves unfinished continuation in ${host}`, async ({
     page,
   }, info) => {
@@ -1388,7 +1394,7 @@ for (const host of ['Workspace', 'Work'] as const) {
     ).toHaveCount(0);
     expect(fileReads).toContain(captured);
     await library(page)
-      .getByRole('button', { name: /^Close .+ — Library$/ })
+      .getByRole('button', { name: /^Close .+ — Files$/ })
       .click();
     await openApp(page, host);
     await expect(panel).toBeVisible();

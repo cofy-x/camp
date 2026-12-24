@@ -4,6 +4,7 @@ import type { GitHubSource } from '../../apps/dashboard/src/features/github/api'
 import type { Task } from '../../apps/dashboard/src/features/collaboration/api';
 import {
   openRoomMore,
+  openApp,
   createRoom,
   mutate,
   signIn,
@@ -343,6 +344,7 @@ test('GitHub source recovers a lost response without saving the secret @work-loo
   );
   expect(storage).not.toContain(secret);
   await errors.reload();
+  await openApp(page, 'Discussion');
   await openRoomMore(page, 'Sources & rules…');
   await expect(
     settings(page).getByRole('button', { name: 'Check Saved Operation' }),
@@ -455,6 +457,7 @@ test('confirming an event preserves the exact task request across an uncertain r
   // Availability was read before the browser-only execution fixture existed.
   // Reload with all fixtures installed rather than waiting for an idle poll.
   await errors.reload();
+  await openApp(page, 'Discussion');
   await openEvents(page);
   await panel(page).getByRole('button', { name: 'Refresh Events' }).click();
   await panel(page)
@@ -491,6 +494,7 @@ test('confirming an event preserves the exact task request across an uncertain r
   await expect(form.getByLabel('Shared goal')).toBeDisabled();
   available = false;
   await errors.reload();
+  await openApp(page, 'Discussion');
   await openEvents(page);
   await panel(page)
     .getByRole('button', { name: new RegExp(title) })

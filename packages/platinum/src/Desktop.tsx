@@ -1,5 +1,7 @@
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
+import { ICON_SIZE, overviewGrid, frameBounds, windowSlot } from './model';
+import { WindowPicker } from './desktop/WindowPicker';
 import { DialogOverlay, MenuOverlay } from './overlays';
 import type { DesktopProps, MenuGroup } from './types';
 import { ControlStrip } from './desktop/ControlStrip';
@@ -15,12 +17,35 @@ export function Desktop(props: DesktopProps) {
   const menuBar = useRef<HTMLDivElement>(null);
   const viewport = useViewport();
   const mobile = viewport.width < 600;
-  const controller = useDesktopController(props, viewport);
+  const controller = useDesktopController(props);
   const { layout, overview, setOverview, api, menu, dialogRequest } =
     controller;
+  const picked = useRef(false);
+  const activeFrame = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (overview || !picked.current) return;
+    picked.current = false;
+    activeFrame.current?.focus({ preventScroll: true });
+  }, [overview]);
+  const home = props.apps.find((app) => app.home);
+  const homeWindow = layout.windows.find((win) => win.appId === home?.id);
+  const parked =
+    !!home &&
+    (!layout.activeWindowId || layout.activeWindowId === homeWindow?.id);
+  const showingHome = parked && !!homeWindow;
+  const occupied =
+    showingHome && home ? frameBounds(homeWindow, home, viewport) : undefined;
+  const showIcons =
+    !occupied ||
+    (!mobile &&
+      (homeWindow?.shaded ||
+        Math.max(occupied.x, viewport.width - occupied.x - occupied.width) >=
+          ICON_SIZE.width + 12));
   const desktopItems = (ids: string[]) =>
     createDesktopContextMenu(props, api, ids);
   const gestures = useDesktopGestures({
+    occupied:
+      occupied && homeWindow?.shaded ? { ...occupied, height: 24 } : occupied,
     props,
     layout,
     setLayout: controller.setLayout,
@@ -34,19 +59,39 @@ export function Desktop(props: DesktopProps) {
     focusDesktop: controller.focusDesktop,
     desktopItems,
   });
+  const frames = layout.windows.flatMap((win) => {
+    const app = props.apps.find((item) => item.id === win.appId);
+    if (!app || app === home) return [];
+    const bounds =
+      gestures.windowPreview[win.id] ?? frameBounds(win, app, viewport);
+    return [{ win, app, bounds }];
+  });
+  const frameActions = {
+    api,
+    mobile,
+    activateWindow: controller.activateWindow,
+    beginWindowGesture: gestures.beginWindowGesture,
+    toggleShade: controller.toggleShade,
+    toggleZoom: controller.toggleZoom,
+  };
+  const grid = overview
+    ? overviewGrid(
+        frames.map((frame) => frame.bounds),
+        viewport,
+      )
+    : null;
   const { groups, windowItems } = createDesktopMenus(
     props,
     api,
-    gestures.selection,
+    layout.activeWindowId ? [] : gestures.selection,
   );
   const activeWindow = layout.windows.find(
     (win) => win.id === layout.activeWindowId,
   );
   const activeApp = props.apps.find((app) => app.id === activeWindow?.appId);
-  const shortcuts = (props.controlStripApps ?? []).flatMap((id) => {
-    const app = props.apps.find((item) => item.id === id);
-    return app ? [app] : [];
-  });
+  const shortcuts = frames
+    .filter(({ win }) => win.id !== layout.activeWindowId)
+    .map(({ win, app }) => ({ id: win.id, title: win.title, icon: app.icon }));
   const applicationMenu: MenuGroup = {
     id: 'platinum-applications',
     label: 'Applications',
@@ -91,53 +136,72 @@ export function Desktop(props: DesktopProps) {
         groups={groups}
         systemMenuIcon={props.systemMenuIcon}
         applicationMenu={applicationMenu}
-        activeApp={activeApp}
+        activeApp={activeApp?.home ? undefined : activeApp}
         connectionStatus={props.connectionStatus}
         activeMenuId={menu?.menuBarId}
         menuElementId={menu ? `p9-menu-${menu.id}` : undefined}
         dismissMenu={controller.dismissMenu}
         overview={overview}
+        hasWindows={frames.length > 0}
         onShowAllWindows={api.showAllWindows}
         openMenu={openMenuGroup}
       />
-      <DesktopCanvas
-        icons={props.icons}
-        onTrashIcons={props.onTrashIcons}
-        gestures={gestures}
-      />
-      {overview && (
-        <div
-          className="p9-overview-backdrop"
-          onClick={() => setOverview(false)}
-        >
-          <span>Choose a window · Escape to return</span>
-        </div>
+      {(!home || (parked && showIcons)) && (
+        <DesktopCanvas
+          icons={props.icons}
+          onTrashIcons={props.onTrashIcons}
+          gestures={gestures}
+        />
       )}
-      {layout.windows.map((win, index) => {
-        const app = props.apps.find((item) => item.id === win.appId);
-        return app ? (
-          <WindowFrame
-            key={win.id}
-            win={win}
-            app={app}
-            index={index}
-            api={api}
-            viewport={viewport}
-            mobile={mobile}
-            overview={overview}
-            preview={gestures.windowPreview[win.id]}
-            activateWindow={controller.activateWindow}
-            beginWindowGesture={gestures.beginWindowGesture}
-            toggleShade={controller.toggleShade}
-            toggleZoom={controller.toggleZoom}
-          />
-        ) : null;
-      })}
-      {shortcuts.length > 0 && (
+      {home && showingHome && occupied && !overview && (
+        <WindowFrame
+          win={homeWindow}
+          app={home}
+          index={0}
+          {...frameActions}
+          bounds={gestures.windowPreview[homeWindow.id] ?? occupied}
+          parked={false}
+        />
+      )}
+      {grid && (
+        <WindowPicker
+          grid={grid}
+          frames={frames}
+          activeId={layout.activeWindowId}
+          onCancel={(opener) => {
+            setOverview(false);
+            // A change to portrait can hide the toolbar button while picking.
+            const target = opener?.getClientRects().length
+              ? opener
+              : menuBar.current?.querySelector<HTMLButtonElement>(
+                  '[data-menu-id="window"]',
+                );
+            target?.focus({ preventScroll: true });
+          }}
+          onPick={(id) => {
+            picked.current = true;
+            api.focusWindow(id);
+          }}
+        />
+      )}
+      {frames.map(({ win, app, bounds }, index) => (
+        <WindowFrame
+          key={windowSlot(win, props.apps)}
+          ref={win.id === layout.activeWindowId ? activeFrame : undefined}
+          win={win}
+          app={app}
+          index={index}
+          {...frameActions}
+          bounds={bounds}
+          parked={parked}
+          overview={grid?.cells[index].transform}
+        />
+      ))}
+      {!overview && (frames.length > 0 || (home && !showingHome)) && (
         <ControlStrip
           shortcuts={shortcuts}
-          activeAppId={activeWindow?.appId}
-          openApp={api.openApp}
+          showDesktop={home && !showingHome ? api.showDesktop : undefined}
+          focusWindow={api.focusWindow}
           controlStrip={props.controlStrip}
           onControlStripChange={props.onControlStripChange}
         />

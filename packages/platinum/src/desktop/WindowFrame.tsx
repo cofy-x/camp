@@ -1,28 +1,22 @@
-import type { PointerEvent } from 'react';
-import { WindowVisibility } from './WindowVisibility';
-import {
-  MENU_HEIGHT,
-  STRIP_HEIGHT,
-  overviewTransform,
-  visibleBounds,
-} from '../model';
+import { useState, type PointerEvent, type Ref } from 'react';
+import { WindowVisibility, WindowVisibilityScope } from './WindowVisibility';
 import type {
   AppDefinition,
   Bounds,
   DesktopAPI,
   DesktopWindow,
-  DesktopViewport,
 } from '../types';
 
 interface WindowFrameProps {
+  ref?: Ref<HTMLElement>;
   win: DesktopWindow;
   app: AppDefinition;
   index: number;
   api: DesktopAPI;
-  viewport: DesktopViewport;
+  bounds: Bounds;
   mobile: boolean;
-  overview: boolean;
-  preview?: Bounds;
+  parked: boolean;
+  overview?: string;
   activateWindow: (id: string) => void;
   beginWindowGesture: (
     event: PointerEvent,
@@ -35,36 +29,27 @@ interface WindowFrameProps {
 
 /** Keep content mounted while shaded, inactive on mobile, or shown in overview. */
 export function WindowFrame({
+  ref,
   win,
   app,
   index,
   api,
-  viewport,
+  bounds,
   mobile,
+  parked,
   overview,
-  preview,
   activateWindow,
   beginWindowGesture,
   toggleShade,
   toggleZoom,
 }: WindowFrameProps) {
-  const bounds = mobile
-    ? {
-        x: 4,
-        y: (viewport.menuHeight ?? MENU_HEIGHT) + 6,
-        width: viewport.width - 8,
-        height:
-          viewport.height -
-          (viewport.menuHeight ?? MENU_HEIGHT) -
-          (viewport.stripHeight ?? STRIP_HEIGHT) -
-          16,
-      }
-    : visibleBounds(preview ?? win, viewport, app.minSize);
   const active = api.activeWindowId === win.id;
   const Content = app.component;
   return (
     <section
-      key={win.id}
+      ref={ref}
+      inert={Boolean(overview)}
+      tabIndex={-1}
       data-window-id={win.id}
       data-app-id={win.appId}
       role="region"
@@ -76,10 +61,9 @@ export function WindowFrame({
         width: bounds.width,
         height: win.shaded && !overview ? 24 : bounds.height,
         zIndex: (overview ? 400 : 100) + index,
-        display: mobile && !active && !overview ? 'none' : undefined,
-        transform: overview
-          ? overviewTransform(bounds, index, api.windows.length, viewport)
-          : undefined,
+        display:
+          (parked || (mobile && !active)) && !overview ? 'none' : undefined,
+        transform: overview,
       }}
       onPointerDownCapture={() => {
         if (!overview) activateWindow(win.id);
@@ -140,9 +124,13 @@ export function WindowFrame({
       </div>
       <div className="p9-window-content" hidden={win.shaded && !overview}>
         <WindowVisibility.Provider
-          value={!win.shaded && !overview && (!mobile || active)}
+          value={!parked && !win.shaded && !overview && (!mobile || active)}
         >
-          <Content window={win} desktop={api} />
+          {app.stack ? (
+            <StackPages app={app} win={win} api={api} />
+          ) : (
+            <Content window={win} desktop={api} />
+          )}
         </WindowVisibility.Provider>
       </div>
       {!win.shaded &&
@@ -157,14 +145,30 @@ export function WindowFrame({
             onPointerDown={(event) => beginWindowGesture(event, win, edge)}
           />
         ))}
-      {overview && (
-        <button
-          type="button"
-          className="p9-overview-pick"
-          aria-label={`Switch to ${win.title}`}
-          onClick={() => api.focusWindow(win.id)}
-        />
-      )}
     </section>
   );
+}
+
+// Retain only pages the user has visited. The frame, resize handles, menus and
+// overview all operate on the single front page in the desktop layout.
+function StackPages({
+  app,
+  win,
+  api,
+}: Pick<WindowFrameProps, 'app' | 'win' | 'api'>) {
+  const [pages, setPages] = useState(() => [{ app, win }]);
+  if (!pages.some((page) => page.win.id === win.id)) {
+    setPages([...pages, { app, win }]);
+  }
+  return pages.map((page) => {
+    const visible = page.win.id === win.id;
+    const Content = page.app.component;
+    return (
+      <div key={page.win.id} hidden={!visible} style={{ height: '100%' }}>
+        <WindowVisibilityScope visible={visible}>
+          <Content desktop={api} window={visible ? win : page.win} />
+        </WindowVisibilityScope>
+      </div>
+    );
+  });
 }

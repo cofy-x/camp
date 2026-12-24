@@ -1,5 +1,6 @@
 -- name: ListLibraryResources :many
 SELECT r.*,
+ CAST(COALESCE(u.room_id,'') AS TEXT) AS upload_room_id,
  CAST(COALESCE(u.name,'') AS TEXT) AS upload_name,
  CAST(COALESCE(u.uploaded_by_user_id,'') AS TEXT) AS uploaded_by_user_id,
  CAST(COALESCE(u.size,0) AS INTEGER) AS upload_size,

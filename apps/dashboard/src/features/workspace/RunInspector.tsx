@@ -21,7 +21,7 @@ import {
 export function RunInspector({
   id,
   onClose,
-  backLabel = 'Back to Chat',
+  backLabel = 'Back to Discussion',
   onReference,
   onAsk,
   onSource,
@@ -454,7 +454,7 @@ export function RunInspector({
                                 })
                               }
                             >
-                              Open in Library
+                              Open in Files
                             </Button>
                           )}
                           <Button

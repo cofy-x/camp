@@ -41,7 +41,8 @@ export interface DesktopWindow extends Bounds {
   params: WindowParams;
   shaded: boolean;
   zoomed: boolean;
-  restoreBounds?: Bounds;
+  /** Remain centered until an explicit move or resize. */
+  automatic?: boolean;
 }
 
 export interface DesktopLayout {
@@ -98,6 +99,7 @@ export interface DesktopAPI {
   focusWindow: (id: string) => void;
   setTitle: (id: string, title: string) => void;
   showAllWindows: () => void;
+  showDesktop: () => void;
   arrangeIcons: () => void;
   // Aborting a caller's signal dismisses its menu or resolves its dialog to null.
   contextMenu: (items: MenuItem[], point: Point, signal?: AbortSignal) => void;
@@ -118,6 +120,10 @@ export interface AppWindowProps {
 
 export interface AppDefinition {
   id: string;
+  /** Pages in the same stack share a single window and keep their local state until it closes. */
+  stack?: string;
+  /** Use as the desktop window while regular windows are parked. */
+  home?: boolean;
   title: string;
   icon: IconName;
   /** Whether to offer this application in the system launcher; defaults to true. */
@@ -144,13 +150,11 @@ export interface DesktopProps {
   icons: DesktopIcon[];
   systemMenuIcon?: ReactNode;
   initialLayout?: DesktopLayout;
-  initialWindows?: { appId: string; params?: WindowParams; title?: string }[];
   onLayoutChange?: (layout: DesktopLayout) => void;
   onTrashIcons?: (ids: string[]) => void;
   onDesktopMenu?: (ids: string[], desktop: DesktopAPI) => MenuItem[];
   wallpaper?: 'lavender' | 'grid' | 'solid';
   controlStrip?: boolean;
-  controlStripApps?: readonly string[];
   onControlStripChange?: (expanded: boolean) => void;
   iconSnap?: boolean;
   connectionStatus?: 'connected' | 'connecting' | 'offline';

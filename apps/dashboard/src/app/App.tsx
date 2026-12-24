@@ -11,11 +11,9 @@ import { createDesktopIcons, createDesktopMenu } from './desktop-items';
 import { useDesktopSession } from './useDesktopSession';
 import { AuthGate } from '../team/AuthGate';
 import { useTeam, TeamProvider } from '../team/TeamContext';
-import { DesktopInbox } from '../team/DesktopInbox';
+import { GlobalWorkDraftProvider } from '../features/workitems/GlobalWorkDraft';
 import { useAccount } from '../team/AuthContext';
 import { ReadProvider } from '../shared/reads/useRead';
-
-const controlStripApps = ['workspace', 'work', 'library'] as const;
 
 function changeWorkspaceOwner(ownerId: string): undefined {
   uploadDrafts.suspend();
@@ -90,10 +88,8 @@ function CampDesktop() {
             icons={icons}
             systemMenuIcon={<CampMark size={16} />}
             initialLayout={bootstrap.layout || undefined}
-            initialWindows={[{ appId: 'workspace' }]}
             wallpaper={preferences.wallpaper}
             controlStrip={preferences.controlStrip}
-            controlStripApps={controlStripApps}
             iconSnap={preferences.iconSnap}
             connectionStatus={connection}
             onReady={(desktop) => {
@@ -127,20 +123,26 @@ function TeamDesktop(props: ComponentProps<typeof Desktop>) {
   const { user } = useAccount();
   return (
     <>
-      <Desktop
-        {...props}
-        onAppearance={() =>
-          void team.navigate({ app: 'settings', section: 'appearance' })
-        }
-        helpLabel="Getting Ready"
-        onHelp={
-          user.role === 'admin'
-            ? () =>
-                void team.navigate({ app: 'settings', section: 'readiness' })
-            : undefined
-        }
-      />
-      <DesktopInbox />
+      <GlobalWorkDraftProvider>
+        <Desktop
+          {...props}
+          onAppearance={() =>
+            void team.navigate({ app: 'settings', section: 'appearance' })
+          }
+          helpLabel="Getting Ready"
+          onHelp={
+            user.role === 'admin'
+              ? () =>
+                  void team.navigate({ app: 'settings', section: 'readiness' })
+              : undefined
+          }
+        />
+      </GlobalWorkDraftProvider>
+      {team.navigationError && (
+        <div className="persistence-warning" role="alert">
+          {team.navigationError}
+        </div>
+      )}
     </>
   );
 }

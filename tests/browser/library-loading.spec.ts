@@ -24,7 +24,7 @@ async function publish(page: Page, resourceId: string, content: string) {
   expect(response.ok()).toBeTruthy();
 }
 
-test('Library loading failures stop pending states and recover through explicit retries', async ({
+test('Files loading failures stop pending states and recover through explicit retries', async ({
   page,
 }, testInfo) => {
   const room = await createRoom(page, `loading-${testInfo.project.name}`);
@@ -49,7 +49,7 @@ test('Library loading failures stop pending states and recover through explicit 
       'click',
       (event) => {
         const button = (event.target as HTMLElement).closest('button');
-        if (button?.textContent === 'Retry Library') recovery.library = true;
+        if (button?.textContent === 'Retry Sources') recovery.library = true;
         if (button?.textContent === 'Retry Files') recovery.files = true;
       },
       true,
@@ -72,7 +72,7 @@ test('Library loading failures stop pending states and recover through explicit 
     if (recovered) return route.continue();
     await route.fulfill({
       status: 503,
-      json: { error: 'Library is temporarily unavailable.' },
+      json: { error: 'Files is temporarily unavailable.' },
     });
   });
   await page.route(
@@ -99,12 +99,12 @@ test('Library loading failures stop pending states and recover through explicit 
     .getByRole('button', { name: 'Files', exact: true })
     .click();
   await expect(library(page).getByRole('alert')).toContainText(
-    'Library is temporarily unavailable.',
+    'Files is temporarily unavailable.',
   );
-  await expect(library(page).getByText('Opening Library…')).toHaveCount(0);
+  await expect(library(page).getByText('Opening Files…')).toHaveCount(0);
 
   const retryLibrary = library(page).getByRole('button', {
-    name: 'Retry Library',
+    name: 'Retry Sources',
     exact: true,
   });
   const point = await retryLibrary.boundingBox();
@@ -115,12 +115,12 @@ test('Library loading failures stop pending states and recover through explicit 
     point!.y + point!.height / 2,
   );
   await page.mouse.down();
-  // A real workspace event refreshes Library while the pointer is held.
+  // A real workspace event refreshes Files while the pointer is held.
   // Keep its response pending until the recovery control is checked.
   await publish(page, room.resourceId, 'Recovered document content.\n');
   await held;
   await expect(
-    library(page).getByText('Opening Library…', { exact: true }),
+    library(page).getByText('Opening Files…', { exact: true }),
   ).toBeVisible();
   await expect(retryLibrary).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('library-retry.png') });
@@ -132,7 +132,7 @@ test('Library loading failures stop pending states and recover through explicit 
   );
   await expect(library(page).getByText('Loading shared files…')).toHaveCount(0);
   await expect(
-    library(page).getByText('Library is temporarily unavailable.'),
+    library(page).getByText('Files is temporarily unavailable.'),
   ).toHaveCount(0);
 
   await library(page)
@@ -142,14 +142,13 @@ test('Library loading failures stop pending states and recover through explicit 
     library(page).getByText('Recovered document content.', { exact: true }),
   ).toBeVisible();
   await expect(library(page).locator('.p9-window-title')).toHaveText(
-    `${room.name} — Library`,
+    `${room.name} — Files`,
   );
   await expect(library(page).getByRole('alert')).toHaveCount(0);
 });
 
 test('a delayed editor read cannot replace a different resource or History', async ({
   page,
-  isMobile,
 }, testInfo) => {
   const first = await createRoom(page, `read-first-${testInfo.project.name}`);
   await publish(
@@ -168,17 +167,16 @@ test('a delayed editor read cannot replace a different resource or History', asy
     .click();
 
   async function selectResource(name: string) {
-    if (isMobile)
-      await library(page)
-        .getByRole('button', { name: 'Sources', exact: true })
-        .tap();
     await library(page)
-      .getByRole('complementary', { name: 'Library resources' })
+      .getByRole('button', { name: 'Sources', exact: true })
+      .click();
+    await library(page)
+      .getByRole('complementary', { name: 'Files resources' })
       .getByRole('button')
       .filter({ hasText: `${name} files` })
       .click();
     await expect(library(page).locator('.p9-window-title')).toHaveText(
-      `${name} — Library`,
+      `${name} — Files`,
     );
   }
 
@@ -228,7 +226,7 @@ test('a delayed editor read cannot replace a different resource or History', asy
     ).toBeVisible();
     await settleRead(releaseFirst);
     await expect(library(page).locator('.p9-window-title')).toHaveText(
-      `${second.name} — Library`,
+      `${second.name} — Files`,
     );
     await expect(library(page).getByLabel('Document content')).toHaveCount(0);
     await expect(library(page).getByRole('alert')).toHaveCount(0);
@@ -260,7 +258,7 @@ test('a delayed editor read cannot replace a different resource or History', asy
   }
 });
 
-test('a revoked Library catalog hides shared files and keeps the mounted private edit through retry', async ({
+test('a revoked Files catalog hides shared files and keeps the mounted private edit through retry', async ({
   page,
 }, info) => {
   const room = await createRoom(page, `revoked-library-${info.project.name}`);
@@ -298,28 +296,28 @@ test('a revoked Library catalog hides shared files and keeps the mounted private
     win.getByText('Private save unavailable.', { exact: true }),
   ).toBeVisible();
 
-  const denied = 'Access to the Library catalog was withdrawn.';
+  const denied = 'Access to the Files catalog was withdrawn.';
   await page.route('**/api/library', (route) =>
     route.fulfill({ status: 403, json: { error: denied } }),
   );
-  await win.getByRole('button', { name: 'More Library actions' }).click();
+  await win.getByRole('button', { name: 'More Files actions' }).click();
   await page.getByRole('menuitem', { name: 'Refresh', exact: true }).click();
-  const retry = win.getByRole('button', { name: 'Retry Library', exact: true });
+  const retry = win.getByRole('button', { name: 'Retry Sources', exact: true });
   await expect(retry).toBeVisible();
   await win.screenshot({ path: info.outputPath('library-denied.png') });
   await expect(input).toHaveCount(0);
-  await expect(win.locator('.p9-window-title')).toHaveText('Library');
+  await expect(win.locator('.p9-window-title')).toHaveText('Files');
   await expect(publishChanges).toHaveCount(0);
 
   await page.unroute('**/api/library');
   await retry.click();
   await expect(input).toHaveValue(draft);
   await expect(win.locator('.p9-window-title')).toHaveText(
-    `${room.name} — Library`,
+    `${room.name} — Files`,
   );
 });
 
-test('a filtered Library catalog preserves an unsaved environment for its original resource', async ({
+test('a filtered Files catalog preserves an unsaved environment for its original resource', async ({
   page,
 }, info) => {
   const room = await createRoom(page, `filtered-library-${info.project.name}`);
@@ -327,7 +325,7 @@ test('a filtered Library catalog preserves an unsaved environment for its origin
     .getByRole('button', { name: 'Files', exact: true })
     .click();
   const win = library(page);
-  const more = win.getByRole('button', { name: 'More Library actions' });
+  const more = win.getByRole('button', { name: 'More Files actions' });
   await expect(win.getByText('No files yet', { exact: true })).toBeVisible();
   await more.click();
   await page.getByRole('menuitem', { name: 'Environment…' }).click();
@@ -357,12 +355,12 @@ test('a filtered Library catalog preserves an unsaved environment for its origin
   // A real resource event revalidates the catalog while the form is open.
   await publish(page, room.resourceId, 'Another participant updated the file.');
   await expect(editor).toHaveCount(0);
-  await expect(win.locator('.p9-window-title')).toHaveText('Library');
+  await expect(win.locator('.p9-window-title')).toHaveText('Files');
   await expect(win.getByRole('alert')).toContainText(
-    'This resource is no longer listed in Library.',
+    'This resource is no longer listed in Files.',
   );
   await page.unroute('**/api/library');
-  await win.getByRole('button', { name: 'Retry Library' }).click();
+  await win.getByRole('button', { name: 'Retry Sources' }).click();
   await editor.getByRole('button', { name: 'Edit check 1' }).click();
   await expect(checkName).toHaveValue('Unsubmitted command check');
   await expect(runtime).toHaveValue('command');

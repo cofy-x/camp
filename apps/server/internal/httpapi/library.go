@@ -16,7 +16,21 @@ func (a *API) libraryRoutes(mux *http.ServeMux) {
 			return
 		}
 		rooms, err := a.store.ListRooms(r.Context())
-		a.respond(w, r, map[string]any{"resources": files, "rooms": rooms}, err)
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		// A source may only name a Room included in this actor's catalog.
+		visible := make(map[string]bool, len(rooms))
+		for _, room := range rooms {
+			visible[room.ID] = true
+		}
+		for i := range files {
+			if !visible[files[i].UploadRoomID] {
+				files[i].UploadRoomID = ""
+			}
+		}
+		a.respond(w, r, map[string]any{"resources": files, "rooms": rooms}, nil)
 	})
 	register("GET /api/resources/{id}/history", func(w http.ResponseWriter, r *http.Request) {
 		before, ok := queryCursor(w, r, "before")

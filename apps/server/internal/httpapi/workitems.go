@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
@@ -29,9 +30,22 @@ func (a *API) workItemRoutes(mux *http.ServeMux) {
 		out, err := a.store.ProjectSettingRequest(r.Context(), r.PathValue("id"), true)
 		a.respond(w, r, out, err)
 	})
+	register("GET /api/desktop/overview", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" {
+			writeError(w, 400, "invalid_page", "The desktop overview does not accept filters.")
+			return
+		}
+		overview, err := a.store.DesktopOverview(r.Context())
+		a.respond(w, r, overview, err)
+	})
 	register("GET /api/work-items", func(w http.ResponseWriter, r *http.Request) {
-		allowed := map[string]bool{"scope": true, "view": true, "roomId": true, "cursor": true, "limit": true}
-		for key, values := range r.URL.Query() {
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			writeError(w, 400, "invalid_page", "Provide valid URL-encoded Work filters.")
+			return
+		}
+		allowed := map[string]bool{"scope": true, "view": true, "roomId": true, "q": true, "cursor": true, "limit": true}
+		for key, values := range query {
 			if !allowed[key] || len(values) != 1 || ((key == "scope" || key == "view") && values[0] == "") {
 				writeError(w, 400, "invalid_page", "Provide one value for each supported Work filter.")
 				return
@@ -45,8 +59,10 @@ func (a *API) workItemRoutes(mux *http.ServeMux) {
 			writeError(w, 400, "invalid_page", "Read between one and 20 work items at a time.")
 			return
 		}
-		query := r.URL.Query()
-		page, err := a.store.ListWorkItems(r.Context(), storage.WorkListOptions{Scope: query.Get("scope"), View: query.Get("view"), RoomID: query.Get("roomId"), Cursor: query.Get("cursor"), Limit: int(limit)})
+		page, err := a.store.ListWorkItems(r.Context(), storage.WorkListOptions{
+			Scope: query.Get("scope"), View: query.Get("view"), RoomID: query.Get("roomId"),
+			Query: query.Get("q"), Cursor: query.Get("cursor"), Limit: int(limit),
+		})
 		a.respond(w, r, page, err)
 	})
 	register("GET /api/automation-events/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -127,6 +143,22 @@ func (a *API) workItemRoutes(mux *http.ServeMux) {
 		a.respond(w, r, struct {
 			Issue *storage.WorkExecutionIssue `json:"issue,omitempty"`
 		}{issue}, err)
+	})
+	register("GET /api/work-items/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+		before, _, ok := pageNumber(w, r, "before")
+		if !ok {
+			return
+		}
+		page, err := a.store.WorkFiles(r.Context(), r.PathValue("id"), before)
+		a.respond(w, r, page, err)
+	})
+	register("POST /api/work-items/{id}/actions/attach_file", func(w http.ResponseWriter, r *http.Request) {
+		var in orchestration.AttachWorkFileInput
+		if !decode(w, r, &in, 32<<10) {
+			return
+		}
+		item, err := a.store.AttachWorkFile(r.Context(), r.PathValue("id"), in, a.rooms)
+		a.respond(w, r, map[string]any{"item": item}, err)
 	})
 	register("POST /api/work-items/{id}/actions/{action}", func(w http.ResponseWriter, r *http.Request) {
 		var in orchestration.WorkItemOperation

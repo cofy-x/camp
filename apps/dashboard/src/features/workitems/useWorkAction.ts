@@ -49,7 +49,6 @@ export function useWorkAction({
   const contentId = useId();
   const questionTextId = useId();
   const waitConditionId = useId();
-  const settings = useWorkDefaults(item.roomId, '', readsActive && !readOnly);
   const question = workItemQuestion(item);
   const taskQuestion = question?.kind === 'task' ? question : undefined;
   const hasQuestion = Boolean(question);
@@ -91,13 +90,18 @@ export function useWorkAction({
       : selectedIntent;
   const content = values.content ?? '';
   const comment = values.comment ?? '';
+  const newExecution = intent === 'start' || intent === 'answer_continue';
+  const settings = useWorkDefaults(
+    item.roomId,
+    '',
+    readsActive && !readOnly && newExecution && contextReady,
+  );
   const participants =
     values.participantAgentIds ??
     suggestedParticipants(members, settings.defaults, defaultAgentId);
   const first = participants.includes(values.firstAgentId ?? '')
     ? values.firstAgentId!
     : (participants[0] ?? '');
-  const newExecution = intent === 'start' || intent === 'answer_continue';
   const contextDependent = newExecution || intent === 'delegate';
   const invalidParticipants =
     !participants.length ||
@@ -192,6 +196,7 @@ export function useWorkAction({
     !stale &&
     (!contextDependent || contextReady) &&
     (!newExecution || !executionUnavailable) &&
+    (intent !== 'answer' || !expired) &&
     (!(intent === 'answer' || intent === 'answer_continue') ||
       content.trim()) &&
     (intent !== 'wait' || futureReminder) &&
@@ -221,7 +226,11 @@ export function useWorkAction({
         taskRevision: values.taskRevision,
         questionId: values.questionId,
       });
-    } else if (comment.trim()) body.comment = comment;
+    } else if (
+      (intent === 'start' || intent === 'complete' || intent === 'stop') &&
+      comment.trim()
+    )
+      body.comment = comment;
     if (newExecution)
       Object.assign(body, {
         participantAgentIds: participants,

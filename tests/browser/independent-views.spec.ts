@@ -70,10 +70,10 @@ async function openFiles(page: Page) {
 async function selectResource(page: Page, name: string) {
   const win = library(page);
   await expect(
-    win.getByRole('button', { name: 'More Library actions', exact: true }),
+    win.getByRole('button', { name: 'More Files actions', exact: true }),
   ).toBeVisible();
   const sources = win.getByRole('complementary', {
-    name: 'Library resources',
+    name: 'Files resources',
     exact: true,
   });
   if (!(await sources.isVisible()))
@@ -560,7 +560,7 @@ test('a prepared execution waits for matching context without guessing Agents or
       detail.getByRole('heading', { name: value.item.goal, exact: true }),
     ).toBeVisible();
     await detail
-      .getByRole('button', { name: 'Start work…', exact: true })
+      .getByRole('button', { name: 'Delegate to AI…', exact: true })
       .click();
     const next = detail.getByRole('form', { name: 'Next step', exact: true });
     const note = next.getByRole('textbox', {
@@ -806,17 +806,15 @@ test('failed Activity refresh retains rows and the discussion draft through loca
   );
   try {
     await errors.get(page)!.reload();
-    const input = workspace(page).getByRole('textbox', {
-      name: `Message ${room.name}`,
+    await openApp(page, 'Discussion');
+    const input = workspace(page).getByLabel(`Message ${room.name}`, {
       exact: true,
     });
     const draft = 'Keep my unfinished discussion while Activity recovers.';
     await input.fill(draft);
     let panel = await openInboxActivity(page);
     await expect(panel.getByText(item.title!, { exact: true })).toBeVisible();
-    await panel
-      .getByRole('button', { name: 'Close inbox', exact: true })
-      .click();
+    await openApp(page, 'Discussion');
     phase = 'failed';
     await openRoomMore(page, 'Refresh');
     panel = await openInboxActivity(page);
@@ -840,14 +838,14 @@ test('failed Activity refresh retains rows and the discussion draft through loca
     await expect(failure).toHaveCount(0);
     await expect(input).toHaveValue(draft);
     await panel.getByRole('button').filter({ hasText: item.title! }).click();
-    await expect(panel).toHaveCount(0);
+    await expect(panel).not.toHaveClass(/is-active/);
     await expect(workspace(page)).toHaveClass(/is-active/);
     await expect(input).toHaveValue(draft);
     await expect.poll(() => acknowledgments).toBe(1);
-    await expect(inboxToggle(page)).toContainText('Needs me (1)');
     phase = 'revoked';
     await openRoomMore(page, 'Refresh');
     panel = await openInboxActivity(page);
+    await expect(inboxToggle(page).getByTitle('Needs me')).toHaveText('1');
     await expect(panel.getByRole('alert')).toContainText(
       'Activity access is no longer available.',
     );
@@ -894,7 +892,7 @@ test('Activity opens earlier notices on demand while the unread count covers all
         }),
   );
   await errors.get(page)!.reload();
-  await expect(inboxToggle(page)).toHaveAccessibleName(/1 unread activity/);
+  await expect(inboxToggle(page).getByLabel('Unread activity')).toBeVisible();
   expect(pageReads).toBe(0);
   const panel = await openInboxActivity(page);
   await expect(

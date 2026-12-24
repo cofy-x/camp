@@ -422,7 +422,7 @@ test('a delayed history page preserves another application focus and resumes whe
     );
     await expect(work(page)).toHaveClass(/is-active/);
     await expect(view).toBeFocused();
-    await openApp(page, 'Library');
+    await openApp(page, 'Files');
     await expect(history(page).locator('li > button')).toHaveCount(6);
     await expect(
       history(page).getByRole('button', { name: 'Earlier', exact: true }),

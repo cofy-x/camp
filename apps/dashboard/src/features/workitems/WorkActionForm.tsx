@@ -1,6 +1,10 @@
 import { Button } from '@cofy-x/camp-platinum';
-import type { WorkspaceStatus } from '../workspace/api';
-import { WorkGrant } from './WorkGrant';
+import {
+  WorkGrant,
+  WorkSetupNotice,
+  workStartBlock,
+  type WorkAvailability,
+} from './WorkGrant';
 import {
   WorkActionFields,
   type WorkActionFieldProps,
@@ -10,13 +14,16 @@ export function WorkActionForm({
   busy,
   availability,
   onViewChange,
+  onManage,
   ...props
 }: WorkActionFieldProps & {
   busy: boolean;
-  availability?: Pick<WorkspaceStatus, 'available' | 'reason'>;
+  availability?: WorkAvailability;
   onViewChange: (view: string) => void;
+  onManage: (section: string) => void;
 }) {
   const { action, members, contextReady, item, view } = props;
+  const blockedStart = contextReady && workStartBlock(members, availability);
   const {
     submit,
     stale,
@@ -59,12 +66,18 @@ export function WorkActionForm({
           </Button>
         </p>
       )}
+      {view === 'manage' &&
+        action.question &&
+        (intent === 'answer_continue' || intent === 'answer') && (
+          <p id={action.questionTextId}>{action.question.text}</p>
+        )}
       <fieldset disabled={disabled}>
         <WorkActionFields {...props} />
         {newExecution && contextReady && (
           <WorkGrant
             members={members}
             selected={participants}
+            completionMode={item.completionMode}
             defaults={settings.defaults}
             maxRequests={remaining}
             execution={execution}
@@ -80,18 +93,19 @@ export function WorkActionForm({
             Choose a future time.
           </p>
         )}
-      {newExecution && (expired || exhausted) && (
+      {((newExecution && (expired || exhausted)) ||
+        (intent === 'answer' && expired)) && (
         <p className="app-error" role="alert">
           {expired
             ? 'Authorization has expired.'
             : 'The work allowance has been used.'}{' '}
-          Review Allowance and access in Manage before starting again.
+          <Button disabled={disabled} onClick={() => onManage('allowance')}>
+            Review allowance…
+          </Button>
         </p>
       )}
-      {newExecution && availability?.available === false && (
-        <p className="app-error" role="alert">
-          {availability.reason}
-        </p>
+      {newExecution && blockedStart && (
+        <WorkSetupNotice roomId={item.roomId} blocked={blockedStart} />
       )}
       {newExecution && settings.error && (
         <p className="app-error" role="alert">
@@ -109,6 +123,19 @@ export function WorkActionForm({
               ? 'Schedule follow-up'
               : (labels[intent] ?? 'Save')}
         </Button>
+        {view === 'overview' &&
+          intent === 'answer' &&
+          action.question?.kind === 'judgment' &&
+          !action.active && (
+            <Button disabled={disabled} onClick={() => onManage('continue')}>
+              Answer and start work…
+            </Button>
+          )}
+        {view === 'overview' && intent === 'answer' && action.active && (
+          <Button disabled={disabled} onClick={() => onManage('stop')}>
+            Stop work…
+          </Button>
+        )}
         {!(view === 'overview' && intent === 'answer' && hasQuestion) && (
           <Button
             disabled={disabled}

@@ -7,11 +7,11 @@ import {
 } from '@cofy-x/camp-platinum';
 import { isActiveRun } from '../../shared/api/runStatus';
 import { useTeam } from '../../team/TeamContext';
-import { useAccount } from '../../team/AuthContext';
 import { useTasks } from '../collaboration/useTasks';
 import { TaskAttention } from '../collaboration/TaskList';
 import type { Room } from './api';
 import { useWorkspaceNavigation } from './useWorkspaceNavigation';
+import { ContactList } from './RoomContacts';
 import { RoomContent } from './RoomContent';
 import { RoomPane, useRoomOverlays } from './RoomPane';
 import { RoomNameFeedback, useRoomNames } from './RoomNames';
@@ -19,7 +19,6 @@ import { RoomSidebar, RoomToolbar } from './RoomNavigation';
 
 export function Workspace({ window, desktop }: AppWindowProps) {
   const team = useTeam();
-  const { user } = useAccount();
   const [visible, setVisible] = useState(
     () => document.visibilityState === 'visible',
   );
@@ -43,6 +42,9 @@ export function Workspace({ window, desktop }: AppWindowProps) {
   } = navigation;
   const { panel, inspect, taskId, setPanel, setTaskId, setReviewId } = view;
   const { room, roomId, threadId, runs } = workspace;
+  const [contacts, setContacts] = useState<HTMLDivElement | null>(null);
+  const discussion = panel === 'chat' && !inspect;
+  const manageAgents = () => void navigate(() => setPanel('agents'));
   const roomOverlays = useRoomOverlays(
     desktop,
     workspace.roomsDenied ? null : (room?.id ?? ''),
@@ -79,8 +81,8 @@ export function Workspace({ window, desktop }: AppWindowProps) {
     desktop.setTitle(
       window.id,
       room
-        ? [location, room.name, 'Workspace'].filter(Boolean).join(' — ')
-        : 'Workspace',
+        ? [location, room.name, 'Discussion'].filter(Boolean).join(' — ')
+        : 'Discussion',
     );
   }, [desktop, window.id, room, location]);
   useEffect(() => {
@@ -135,7 +137,7 @@ export function Workspace({ window, desktop }: AppWindowProps) {
         {
           label: 'Agents…',
           disabled: !room,
-          action: () => void navigate(() => setPanel('agents')),
+          action: manageAgents,
         },
         {
           label: 'File reviews…',
@@ -182,19 +184,21 @@ export function Workspace({ window, desktop }: AppWindowProps) {
           showRoom={showRoom}
           newRoom={newRoom}
           roomNameBlocked={roomNameBlocked}
+          contacts={setContacts}
+          discussion={discussion && !!room}
+          manageAgents={manageAgents}
+        />
+        <RoomToolbar
+          workspace={workspace}
+          unread={unread}
+          showRoom={showRoom}
+          discussion={discussion}
+          onDiscussion={() => void navigate(navigation.back)}
+          onWork={() => void navigate(() => desktop.openApp('work'))}
+          openRoomActions={openRoomActions}
         />
         <main className="workspace-main">
-          <RoomToolbar
-            workspace={workspace}
-            unread={unread}
-            showRoom={showRoom}
-            active={active}
-            discussion={panel === 'chat' && !inspect}
-            onDiscussion={() => void navigate(() => setPanel('chat'))}
-            onWork={() => openWork()}
-            openRoomActions={openRoomActions}
-          />
-          {room && panel === 'chat' && !inspect && (
+          {room && discussion && (
             <TaskAttention
               tasks={attentionTasks}
               hasMore={attention.hasOlder}
@@ -233,48 +237,40 @@ export function Workspace({ window, desktop }: AppWindowProps) {
           )}
 
           <RoomNameFeedback navigation={navigation} names={names} />
-          {panel === 'chat' &&
-            !inspect &&
-            workspace.status &&
-            !workspace.status.available && (
-              <div className="workspace-unavailable" role="status">
-                <span>Agent work unavailable</span>
-                {user.role === 'admin' && (
-                  <Button
-                    onClick={() =>
-                      void team.navigate({
-                        app: 'settings',
-                        section: 'readiness',
-                      })
-                    }
-                  >
-                    Set up…
-                  </Button>
-                )}
-              </div>
-            )}
-          <RoomPane
-            key={roomId}
-            room={room}
-            denied={workspace.roomsDenied}
-            desktop={roomOverlays.desktop}
+          <ContactList.Provider
+            value={
+              contacts && room && discussion && workspace.membersReady
+                ? {
+                    host: contacts,
+                    states: workspace.status?.agentStates,
+                    active,
+                  }
+                : null
+            }
           >
-            {(room, desktop) => (
-              <RoomContent
-                room={room}
-                desktop={desktop}
-                navigation={navigation}
-                collaborations={collaborations}
-                signal={roomOverlays.signal}
-              />
-            )}
-          </RoomPane>
+            <RoomPane
+              key={roomId}
+              room={room}
+              denied={workspace.roomsDenied}
+              desktop={roomOverlays.desktop}
+            >
+              {(room, desktop) => (
+                <RoomContent
+                  room={room}
+                  desktop={desktop}
+                  navigation={navigation}
+                  collaborations={collaborations}
+                  signal={roomOverlays.signal}
+                />
+              )}
+            </RoomPane>
+          </ContactList.Provider>
           {!room && !workspace.roomsDenied && (
             <div className="workspace-empty">
               <PixelIcon name="room" size={40} />
               <p>
                 {workspace.loading
-                  ? 'Opening your workspace…'
+                  ? 'Opening discussion…'
                   : 'No rooms are available.'}
               </p>
               {!workspace.loading && (
@@ -297,7 +293,7 @@ export function Workspace({ window, desktop }: AppWindowProps) {
         <span>
           {room && active.length
             ? `${active.length} active ${active.length === 1 ? 'request' : 'requests'}`
-            : (workspace.resource?.name ?? 'Camp Workspace')}
+            : (workspace.resource?.name ?? 'Discussion')}
         </span>
       </StatusBar>
     </div>

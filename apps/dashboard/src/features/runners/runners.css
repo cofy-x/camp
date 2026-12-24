@@ -153,6 +153,7 @@
   max-width: 100%;
 }
 .camp-runners-connect-view {
+  container: runner-setup / size;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -162,10 +163,6 @@
   max-width: 620px;
   margin: 0 auto;
   padding: 20px;
-}
-.camp-runner-connect > p {
-  margin-top: 6px;
-  margin-bottom: 22px;
 }
 .camp-runner-connect-step + .camp-runner-connect-step {
   margin-top: 22px;
@@ -184,6 +181,29 @@
 }
 .camp-runner-connect form > .p9-button {
   margin-top: 12px;
+}
+@container runner-setup (min-width: 620px) and (max-height: 380px) {
+  .camp-runner-connect {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    max-width: 960px;
+    padding: 12px 16px;
+    gap: 0 18px;
+  }
+  .camp-runner-connect-step + .camp-runner-connect-step {
+    margin: 0;
+    padding: 0 0 0 18px;
+    border: 0;
+    border-left: 1px solid var(--p9-shadow);
+    box-shadow: -1px 0 #fff;
+  }
+  .camp-runner-connect p,
+  .camp-runner-connect pre {
+    margin-block: 8px;
+  }
+  .camp-runner-pending-codes {
+    grid-column: 1 / -1;
+  }
 }
 .camp-runner-token {
   width: 100%;
@@ -256,6 +276,7 @@
   }
   .camp-runners-chooser {
     display: block;
+    order: -1;
     flex: 0 0 100%;
     min-width: 0;
   }

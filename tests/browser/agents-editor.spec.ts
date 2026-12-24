@@ -97,10 +97,10 @@ test('Agent editing retains the draft across selection and close, and saves agai
   await expect(responsibilities).toHaveValue(draft);
   await expect(title).toHaveText(`Edit ${first.name} — Agents`);
 
-  await openApp(page, 'Workspace');
+  await openApp(page, 'Discussion');
   await workspace(page)
     .getByLabel('Room members')
-    .getByRole('button', { name: new RegExp(other.name) })
+    .getByRole('button', { name: other.name + ' details', exact: true })
     .click();
   await expect(app).toHaveClass(/is-active/);
   await expect(title).toHaveText(`Edit ${first.name} — Agents`);
@@ -162,6 +162,41 @@ test('Agent editing retains the draft across selection and close, and saves agai
   await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
   await select(other);
   await expect(title).toHaveText(`${other.name} — Agents`);
+});
+
+test('landscape Agent creation and editing keep the fields and save actions in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 768, height: 360 });
+  await signIn(page);
+  await openApp(page, 'Agents');
+  const app = page.locator('[data-window-id="agents:main"]');
+  const name = `Writer ${randomUUID().slice(0, 8)}`;
+  const create = app.getByRole('button', { name: 'New Agent…' });
+  const edit = app.getByRole('button', { name: 'Edit Agent…' });
+  const role = app.getByRole('textbox', { name: 'Responsibilities' });
+  await create.click();
+  await expect(create).toBeDisabled();
+  await app.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+  await role.fill('Draft field guides.');
+  const submit = app.getByRole('button', { name: 'Create Agent' });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await submit.click();
+  await expect(app.locator('.p9-window-title')).toHaveText(`${name} — Agents`);
+  await edit.click();
+  await role.fill('Review each guide with its owner.\n'.repeat(24));
+  const save = app.getByRole('button', { name: 'Save Agent' });
+  await expect(role).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await app.getByRole('checkbox', { name: 'Enabled' }).scrollIntoViewIfNeeded();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
+  await expect(app.locator('.camp-agent-role')).toContainText(
+    'Review each guide',
+  );
+  await expect(edit).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(edit).toBeInViewport({ ratio: 1 });
 });
 
 test('a short Agent editor scrolls its fields above the save footer', async ({
@@ -264,9 +299,9 @@ for (const [view, catalog] of [
     if (catalog === 'rooms') {
       await expect(page.getByRole('listbox')).toHaveCount(0);
       await expect(win.locator('.workspace-agent-editor')).toHaveCount(0);
-      await expect(win.locator('.p9-window-title')).toHaveText('Workspace');
+      await expect(win.locator('.p9-window-title')).toHaveText('Discussion');
       await win
-        .getByRole('button', { name: 'Close Workspace', exact: true })
+        .getByRole('button', { name: 'Close Discussion', exact: true })
         .click();
       await expect(alert).toBeVisible();
     }

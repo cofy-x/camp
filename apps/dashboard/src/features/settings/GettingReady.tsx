@@ -1,5 +1,6 @@
 import { Button } from '@cofy-x/camp-platinum';
 import type { Readiness } from './api';
+import { RoomSetup } from './RoomSetup';
 
 type Component = Readiness['components'][number];
 
@@ -21,7 +22,10 @@ export function GettingReady({
   onRefresh,
   onSection,
   onRunners,
-  onWorkspace,
+  roomId,
+  onRoom,
+  onWork,
+  onDiscussion,
 }: {
   readiness: Readiness | null;
   loading: boolean;
@@ -29,7 +33,10 @@ export function GettingReady({
   onRefresh: () => void;
   onSection: (section: 'models') => void;
   onRunners: (connect?: boolean) => void;
-  onWorkspace: () => void;
+  roomId: string;
+  onRoom: (id: string) => void;
+  onWork: () => void;
+  onDiscussion?: () => void;
 }) {
   const component = (id: string) =>
     readiness?.components.find((item) => item.id === id);
@@ -41,7 +48,6 @@ export function GettingReady({
   const next =
     model?.status !== 'ready'
       ? {
-          destination: 'models',
           title: 'Connect a model',
           detail:
             'Save your model settings. Your provider key stays on the Server.',
@@ -51,25 +57,18 @@ export function GettingReady({
       : runtime?.status !== 'ready' || !readiness?.ready
         ? existingRunner
           ? {
-              destination: 'runners',
               title: 'Check your Runners',
               action: 'Open Runners',
               run: () => onRunners(),
             }
           : {
-              destination: 'connect',
               title: 'Connect a Runner',
               detail:
                 'Connect a supported Mac or Linux machine for Agent work.',
               action: 'Connect Runner…',
               run: () => onRunners(true),
             }
-        : {
-            destination: 'workspace',
-            title: 'Start working',
-            action: 'Open Workspace',
-            run: onWorkspace,
-          };
+        : null;
   return (
     <section className="camp-getting-ready" aria-label="Getting Ready">
       {error && (
@@ -83,13 +82,19 @@ export function GettingReady({
       {loading && !readiness && <p role="status">Loading setup status…</p>}
       {readiness && (
         <section className="camp-preparation-next" aria-label="Next setup step">
-          <div>
-            <h3>{next.title}</h3>
-            {next.detail && <p>{next.detail}</p>}
-          </div>
-          <Button primary onClick={next.run}>
-            {next.action}
-          </Button>
+          {next ? (
+            <>
+              <div>
+                <h3>{next.title}</h3>
+                {next.detail && <p>{next.detail}</p>}
+              </div>
+              <Button primary onClick={next.run}>
+                {next.action}
+              </Button>
+            </>
+          ) : (
+            <RoomSetup roomId={roomId} onRoom={onRoom} />
+          )}
         </section>
       )}
       {readiness && (
@@ -126,12 +131,12 @@ export function GettingReady({
             </dd>
           </div>
           <div>
-            <dt>Agent work</dt>
+            <dt>Runner reports</dt>
             <dd>
               <strong className={runtime?.status}>
-                {readiness.ready ? 'Available' : 'Unavailable'}
+                {runtime?.status === 'ready' ? 'Available' : 'Unavailable'}
               </strong>
-              {!readiness.ready && (
+              {runtime?.status !== 'ready' && (
                 <p>
                   {runtime?.detail ||
                     'Open Diagnostic details to review setup.'}
@@ -152,13 +157,10 @@ export function GettingReady({
         </dl>
       )}
       <div className="camp-preparation-check">
-        {readiness && next.destination === 'workspace' ? (
-          <Button variant="text" onClick={() => onRunners()}>
-            Open Runners
-          </Button>
-        ) : (
-          <Button onClick={onWorkspace}>Open Workspace</Button>
+        {onDiscussion && (
+          <Button onClick={onDiscussion}>Back to Discussion</Button>
         )}
+        <Button onClick={onWork}>Open Work</Button>
         <Button disabled={loading} onClick={onRefresh}>
           {loading
             ? 'Refreshing Status…'

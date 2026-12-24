@@ -89,6 +89,7 @@ type Resource struct {
 	UpdatedAt     string          `json:"updatedAt"`
 }
 type Message struct {
+	ReplyCount   int64              `json:"replyCount,omitempty"`
 	WorkOrigin   *MessageWorkOrigin `json:"workOrigin,omitempty"`
 	TaskID       string             `json:"taskId,omitempty"`
 	ReviewID     string             `json:"reviewId,omitempty"`

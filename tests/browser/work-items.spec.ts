@@ -38,12 +38,16 @@ const automation = (page: Page) =>
 const detail = (page: Page) =>
   work(page).getByRole('region', { name: 'Work item detail', exact: true });
 
-async function openItems(page: Page) {
-  await openApp(page, 'Workspace');
-  await workspace(page)
-    .getByRole('button', { name: 'Work', exact: true })
-    .click();
-  await expect(work(page)).toHaveClass(/is-active/);
+async function openItems(page: Page, roomId: string) {
+  await openApp(page, 'Work');
+  const panel = work(page);
+  await expect(panel).toHaveClass(/is-active/);
+  await panel
+    .getByRole('combobox', { name: 'View', exact: true })
+    .selectOption('all');
+  await panel
+    .getByRole('combobox', { name: 'Room', exact: true })
+    .selectOption(roomId);
 }
 
 async function capture(page: Page, scene: string, includeShort = false) {
@@ -282,7 +286,7 @@ async function presentation(
       item = { ...item, ...change };
     },
     async open() {
-      await openItems(page);
+      await openItems(page, room.id);
       await work(page)
         .getByRole('button')
         .filter({ hasText: goalTitle(item.goal) })
@@ -536,9 +540,9 @@ test('starting Work waits for the selected Runner check while recording stays av
     },
   );
   try {
-    await openItems(page);
+    await openItems(page, value.room.id);
     const win = work(page);
-    await win.getByRole('button', { name: 'New work…', exact: true }).click();
+    await openWorkAction(page, 'New work…');
     const form = win.getByRole('form', { name: 'New work', exact: true });
     const start = form.getByRole('button', { name: 'Start work', exact: true });
     const record = form.getByRole('button', {
@@ -546,6 +550,10 @@ test('starting Work waits for the selected Runner check while recording stays av
       exact: true,
     });
     const goal = form.getByLabel('What needs to happen?', { exact: true });
+    await expect(start).toHaveCount(0);
+    await expect(form.locator('.work-grant')).toHaveCount(0);
+    expect(checked).toBe(0);
+    await form.getByRole('checkbox', { name: 'Delegate to AI' }).check();
     await expect(
       form.getByText('Checking Runner access…', { exact: true }),
     ).toBeVisible();
@@ -562,7 +570,7 @@ test('starting Work waits for the selected Runner check while recording stays av
     await expect(record).toBeEnabled();
     await expect(record).toHaveClass(/p9-default/);
     await expect(record).toHaveAccessibleDescription(
-      'Records this without running Agents.',
+      'Keep track saves the goal without starting an Agent.',
     );
     await form
       .getByRole('button', { name: 'Open Runners', exact: true })
@@ -594,17 +602,14 @@ test('a recorded matter recovers uncertain writes, answers judgment and closes w
     page,
     `Human confirmation ${randomUUID().slice(0, 8)}`,
   );
-  await openItems(page);
-  await work(page)
-    .getByRole('button', { name: 'New work…', exact: true })
-    .click();
+  await openItems(page, room.id);
+  await openWorkAction(page, 'New work…');
   await work(page)
     .getByLabel('What needs to happen?', { exact: true })
     .fill('Confirm the customer’s acceptance');
-  await work(page).getByText('Delivery', { exact: true }).click();
-  await work(page)
-    .getByLabel('Completion', { exact: true })
-    .selectOption('human');
+  await expect(
+    work(page).getByRole('button', { name: 'Start work', exact: true }),
+  ).toHaveCount(0);
   let creates = 0;
   await page.route(`**/api/rooms/${room.id}/work-items`, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
@@ -623,14 +628,12 @@ test('a recorded matter recovers uncertain writes, answers judgment and closes w
     work(page).getByLabel('What needs to happen?', { exact: true }),
   ).toBeDisabled();
   await capture(page, 'uncertain-record');
-  await openApp(page, 'Workspace');
-  await workspace(page)
-    .getByRole('button', { name: 'Discussion', exact: true })
-    .click();
-  await openItems(page);
   await work(page)
-    .getByRole('button', { name: 'New work…', exact: true })
+    .getByRole('button', { name: 'Back to Work', exact: true })
     .click();
+  await openApp(page, 'Discussion');
+  await openItems(page, room.id);
+  await openWorkAction(page, 'New work…');
   await work(page)
     .getByRole('button', { name: 'Check status', exact: true })
     .click();
@@ -645,12 +648,16 @@ test('a recorded matter recovers uncertain writes, answers judgment and closes w
   expect(
     (await (await page.request.get(`/api/work-items/${id}`)).json()).item.tasks,
   ).toHaveLength(0);
-  const asked = await mutate(page, `/work-items/${id}/actions/request_judgment`, {
-    requestId: randomUUID(),
-    revision: items[0].revision,
-    comment: 'The customer response needs confirmation.',
-    question: 'Has the customer accepted the proposal?',
-  });
+  const asked = await mutate(
+    page,
+    `/work-items/${id}/actions/request_judgment`,
+    {
+      requestId: randomUUID(),
+      revision: items[0].revision,
+      comment: 'The customer response needs confirmation.',
+      question: 'Has the customer accepted the proposal?',
+    },
+  );
   expect(asked.ok()).toBe(true);
   await expect(
     detail(page).getByRole('heading', {
@@ -680,7 +687,10 @@ test('a recorded matter recovers uncertain writes, answers judgment and closes w
   await expect(
     detail(page).getByLabel('Your answer', { exact: true }),
   ).toHaveCount(0);
-  await openWorkAction(page, 'Mark done…');
+  await expect(
+    detail(page).getByRole('region', { name: 'Answer received' }),
+  ).toContainText('Yes. 客户确认。');
+  await detail(page).getByRole('button', { name: 'Mark done…' }).click();
   await detail(page)
     .getByRole('form', { name: 'Next step', exact: true })
     .getByLabel('Note (optional)', { exact: true })
@@ -855,7 +865,7 @@ test('message follow-up links the original and future replies in one recorded ma
       exact: true,
     }),
   ).toBeChecked();
-  await openApp(page, 'Workspace');
+  await openApp(page, 'Discussion');
   await workspace(page)
     .getByRole('button', { name: 'Discussion', exact: true })
     .click();
@@ -922,9 +932,9 @@ test('message follow-up links the original and future replies in one recorded ma
     ),
     openWorkAction(page, 'Refresh'),
   ]);
-  await openWorkAction(page, 'Following…');
+  await openWorkAction(page, 'Linked conversations…');
   await expect(
-    detail(page).getByText('Following replies', { exact: true }),
+    detail(page).getByText('Replies to the original message', { exact: true }),
   ).toBeVisible();
   await openWorkAction(page, 'Allowance and access…');
   const allowance = detail(page).getByRole('form', {
@@ -1101,9 +1111,8 @@ test('message follow-up links the original and future replies in one recorded ma
   await detail(page)
     .getByLabel('Waiting for (optional)', { exact: true })
     .fill(unsentCondition);
-  await openInboxActivity(page);
-  await page
-    .getByRole('region', { name: 'Your inbox', exact: true })
+  const activity = await openInboxActivity(page);
+  await activity
     .getByRole('button')
     .filter({ hasText: 'Follow the release acceptance' })
     .filter({ hasText: room.name })
@@ -1115,7 +1124,7 @@ test('message follow-up links the original and future replies in one recorded ma
     }),
   ).toBeVisible();
   await expect(
-    detail(page).getByRole('button', { name: 'Back to Work', exact: true }),
+    detail(page).getByRole('button', { name: 'Back to Inbox', exact: true }),
   ).toBeVisible();
   await expect(
     detail(page).getByLabel('Manage work', { exact: true }),
@@ -1166,7 +1175,7 @@ test('message follow-up links the original and future replies in one recorded ma
       .filter({ hasText: 'The allowance draft could not be saved.' }),
   ).toBeVisible();
   await detail(page)
-    .getByRole('button', { name: 'Back to Work', exact: true })
+    .getByRole('button', { name: 'Back to Inbox', exact: true })
     .click();
   await expect(detail(page)).toBeVisible();
   await expect(
@@ -1213,7 +1222,7 @@ test('message follow-up links the original and future replies in one recorded ma
       .filter({ hasText: 'The allowance draft could not be saved.' }),
   ).toHaveCount(0);
   await detail(page)
-    .getByRole('button', { name: 'Back to Work', exact: true })
+    .getByRole('button', { name: 'Back to Inbox', exact: true })
     .click();
   await expect(detail(page)).toHaveCount(0);
   expect(errors.errors).toEqual([]);
@@ -1298,28 +1307,39 @@ test('starting work freezes the actual finite grant and recovers the same reques
       });
     },
   );
+  const key = 'work-item-create::manual';
+  const { draft } = await (
+    await page.request.get(
+      '/api/me/drafts/conversation?key=' + encodeURIComponent(key),
+    )
+  ).json();
   expect(
     (
       await mutate(
         page,
         '/me/drafts/conversation',
         {
-          key: `work-item-create:${value.room.id}:manual`,
+          key,
           value: {
             goal: '',
-            participantAgentIds: [value.agent.id, 'former-agent'],
-            firstAgentId: 'former-agent',
+            rooms: {
+              [value.room.id]: {
+                delegate: true,
+                completionMode: 'human',
+                participantAgentIds: [value.agent.id, 'former-agent'],
+                firstAgentId: 'former-agent',
+              },
+            },
           },
-          revision: 0,
+          revision: draft.revision,
         },
         'PUT',
       )
     ).ok(),
   ).toBe(true);
-  await openItems(page);
-  await work(page)
-    .getByRole('button', { name: 'New work…', exact: true })
-    .click();
+  await errors.reload();
+  await openItems(page, value.room.id);
+  await openWorkAction(page, 'New work…');
   await work(page)
     .getByLabel('What needs to happen?', { exact: true })
     .fill('Draft a one-page customer proposal');
@@ -1387,14 +1407,12 @@ test('starting work freezes the actual finite grant and recovers the same reques
   await expect(
     work(page).getByRole('button', { name: 'Check status', exact: true }),
   ).toBeVisible();
-  await openApp(page, 'Workspace');
-  await workspace(page)
-    .getByRole('button', { name: 'Discussion', exact: true })
-    .click();
-  await openItems(page);
   await work(page)
-    .getByRole('button', { name: 'New work…', exact: true })
+    .getByRole('button', { name: 'Back to Work', exact: true })
     .click();
+  await openApp(page, 'Discussion');
+  await openItems(page, value.room.id);
+  await openWorkAction(page, 'New work…');
   await work(page)
     .getByRole('button', { name: 'Check status', exact: true })
     .click();
@@ -1541,10 +1559,11 @@ test('the current task question answers in place with task revision and an exact
       exact: true,
     }),
   ).toBeVisible();
-  await openWorkAction(page, 'Following…');
+  await detail(page).getByRole('button', { name: 'More work actions' }).click();
   await expect(
-    detail(page).getByText('No conversations followed.', { exact: true }),
-  ).toBeVisible();
+    page.getByRole('menuitem', { name: 'Linked conversations…' }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await detail(page)
     .getByRole('button', { name: 'Back to item', exact: true })
     .click();
@@ -1727,7 +1746,7 @@ test('a projected human decision leads the Work list and result while retaining 
       taskRevision: 3,
     },
   });
-  await openItems(page);
+  await openItems(page, value.room.id);
   const row = work(page)
     .getByRole('button')
     .filter({ hasText: value.item.goal });
@@ -1779,7 +1798,7 @@ test('a projected human decision leads the Work list and result while retaining 
   await expect(panel.getByText('Retained older question')).toHaveCount(0);
   const decisionTop = (await decision.boundingBox())!.y;
   expect(decisionTop).toBeLessThan((await result.boundingBox())!.y);
-  expect(decisionTop).toBeLessThan(
+  expect(decisionTop).toBeGreaterThan(
     (await panel.getByRole('heading', { name: value.item.goal }).boundingBox())!
       .y,
   );
@@ -1982,7 +2001,7 @@ test('results expose exact files and the final finite grant; stop remains visibl
       json: { error: 'Exact-version fixture destination' },
     });
   });
-  await openItems(page);
+  await openItems(page, value.room.id);
   const row = work(page)
     .getByRole('button')
     .filter({ hasText: value.item.goal });
@@ -2036,8 +2055,10 @@ test('results expose exact files and the final finite grant; stop remains visibl
     true,
   );
   await library(page)
-    .getByRole('button', { name: /^Close .+ — Library$/ })
+    .getByRole('button', { name: /^Close .+ — Files$/ })
     .click();
+  await expect(work(page)).toBeHidden();
+  await value.open();
   await openWorkAction(page, 'Request changes…');
   await expect(
     detail(page).getByText('Up to 6 turns · 24 model requests', {
@@ -2083,7 +2104,9 @@ test('results expose exact files and the final finite grant; stop remains visibl
   await detail(page)
     .getByRole('button', { name: 'Start work', exact: true })
     .click();
-  await openWorkAction(page, 'Stop work…');
+  await detail(page)
+    .getByRole('button', { name: 'Stop work…', exact: true })
+    .click();
   await page.route(
     `**/api/work-items/${value.item.id}/actions/stop`,
     (route) => {
@@ -2392,7 +2415,7 @@ test('completion confirmation is explicit and waits for unresolved external acti
     0,
   );
   await expect(
-    page.getByRole('menuitem', { name: 'Stop following up…' }),
+    page.getByRole('menuitem', { name: 'Stop work…' }),
   ).toBeVisible();
   await page.keyboard.press('Escape');
   await panel.getByRole('button', { name: 'Back to Work' }).click();
@@ -2611,7 +2634,7 @@ test('Work opens the relevant allowance without answering or starting work @work
     .click();
   await expect(allowance).toBeHidden();
   await expect(
-    detail(page).getByRole('button', { name: 'Start work…', exact: true }),
+    detail(page).getByRole('button', { name: 'Delegate to AI…', exact: true }),
   ).toBeVisible();
   expect(saves).toBe(1);
   expect(executionRequests).toBe(0);
@@ -3117,7 +3140,7 @@ test('Room notes choose and read source evidence before and after opening Work',
   await evidence.click();
   const option = notes.getByRole('checkbox', { name: new RegExp(text) });
   await option.check();
-  await expect(work(page)).toHaveCount(0);
+  await expect(workspace(page)).toHaveClass(/is-active/);
   const options = notes.locator('.work-item-evidence-options');
   const styles = () =>
     options.evaluate((el) => {
@@ -3165,9 +3188,12 @@ test('Room notes choose and read source evidence before and after opening Work',
 
   await openApp(page, 'Work');
   await expect(
-    work(page).getByRole('button', { name: 'New work…', exact: true }),
+    work(page).getByRole('button', {
+      name: 'More work list actions',
+      exact: true,
+    }),
   ).toBeVisible();
-  await openApp(page, 'Workspace');
+  await openApp(page, 'Discussion');
   await expect(option).toBeChecked();
   const second = await styles();
   await options.screenshot({
@@ -3298,6 +3324,7 @@ test('memory is room-scoped, versioned and recoverable without granting work', a
       .items,
   ).toHaveLength(0);
   await errors.reload();
+  await openApp(page, 'Discussion');
   await openRoomMore(page, 'Team notes…');
   await memory.getByRole('button', { name: 'New note…', exact: true }).click();
   await expect(memory.getByLabel('Note', { exact: true })).toBeEnabled();
@@ -3752,7 +3779,7 @@ test('Activity retains its accepted page, local retry and private answer through
   ).toHaveValue('Use Thursday.');
 });
 
-test('new Work declares automatic completion while a saved legacy draft keeps human confirmation', async ({
+test('tracking a goal keeps context and drops hidden AI permissions after reviewing delegation', async ({
   page,
 }) => {
   await signIn(page);
@@ -3760,24 +3787,72 @@ test('new Work declares automatic completion while a saved legacy draft keeps hu
     page,
     `Completion choices ${randomUUID().slice(0, 8)}`,
   );
-  await openItems(page);
-  await work(page)
-    .getByRole('button', { name: 'New work…', exact: true })
+  await openItems(page, room.id);
+  const panel = work(page);
+  await openWorkAction(page, 'New work…');
+  const form = panel.getByRole('form', { name: 'New work', exact: true });
+  const goal = 'Prepare the checked release note';
+  await form.getByLabel('What needs to happen?', { exact: true }).fill(goal);
+  await form.getByText('Details', { exact: true }).click();
+  await form.getByLabel('Due date', { exact: true }).fill('2030-09-10');
+  const delegate = form.getByRole('checkbox', { name: 'Delegate to AI' });
+  await expect(form.getByLabel('Completion', { exact: true })).toHaveCount(0);
+  await delegate.check();
+  await form.getByText('Delivery', { exact: true }).click();
+  await expect(form.getByLabel('Completion', { exact: true })).toHaveValue(
+    'automatic',
+  );
+  await delegate.uncheck();
+  await expect(
+    form.getByRole('button', { name: 'Start work', exact: true }),
+  ).toHaveCount(0);
+  await panel
+    .getByRole('button', { name: 'Back to Work', exact: true })
+    .click();
+  await openWorkAction(page, 'New work…');
+  await expect(
+    form.getByLabel('What needs to happen?', { exact: true }),
+  ).toHaveValue(goal);
+  await expect(delegate).not.toBeChecked();
+  const posted = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' &&
+      request.url().endsWith(`/rooms/${room.id}/work-items`),
+  );
+  await form.getByRole('button', { name: 'Keep track', exact: true }).click();
+  const sent = (await posted).postDataJSON();
+  expect(sent).toMatchObject({ goal, dueAt: '2030-09-10', start: false });
+  for (const field of [
+    'participantAgentIds',
+    'firstAgentId',
+    'completionMode',
+    'githubDelivery',
+    'policyId',
+    'budget',
+    'projectRevision',
+  ])
+    expect(sent).not.toHaveProperty(field);
+  await expect(detail(page)).toContainText(goal);
+  const { items } = await (
+    await page.request.get(`/api/rooms/${room.id}/work-items`)
+  ).json();
+  expect(
+    (await (await page.request.get(`/api/work-items/${items[0].id}`)).json())
+      .item,
+  ).toMatchObject({
+    completionMode: 'human',
+    tasks: [],
+  });
+  await openWorkAction(page, 'Completion…');
+  await detail(page)
+    .getByLabel('Completion', { exact: true })
+    .selectOption('automatic');
+  await detail(page)
+    .getByRole('button', { name: 'Save completion settings', exact: true })
     .click();
   await expect(
-    work(page).getByLabel('Completion', { exact: true }),
-  ).toHaveValue('automatic');
-  const goal = 'Prepare the checked release note';
-  await work(page)
-    .getByLabel('What needs to happen?', { exact: true })
-    .fill(goal);
-  await work(page)
-    .getByRole('button', { name: 'Keep track', exact: true })
-    .click();
-  await expect(detail(page)).toContainText(goal);
-  const { items } = (await (
-    await page.request.get(`/api/rooms/${room.id}/work-items`)
-  ).json()) as { items: WorkItem[] };
+    detail(page).getByRole('button', { name: 'Back to Work', exact: true }),
+  ).toBeVisible();
   expect(
     (await (await page.request.get(`/api/work-items/${items[0].id}`)).json())
       .item,
@@ -3786,61 +3861,6 @@ test('new Work declares automatic completion while a saved legacy draft keeps hu
     completionCriteria: goal,
     tasks: [],
   });
-  await openWorkAction(page, 'Completion…');
-  await detail(page)
-    .getByLabel('Completion', { exact: true })
-    .selectOption('human');
-  await detail(page)
-    .getByRole('button', { name: 'Save completion settings', exact: true })
-    .click();
-  await expect(
-    detail(page).getByRole('button', { name: 'Back to Work', exact: true }),
-  ).toBeVisible();
-  await detail(page)
-    .getByRole('button', { name: 'Back to Work', exact: true })
-    .click();
-  const legacyKey = `work-item-create:${room.id}:manual`;
-  const { draft: retainedDraft } = await (
-    await page.request.get(
-      `/api/me/drafts/conversation?key=${encodeURIComponent(legacyKey)}`,
-    )
-  ).json();
-  expect(
-    (
-      await mutate(
-        page,
-        '/me/drafts/conversation',
-        {
-          key: legacyKey,
-          value: { goal: 'Saved human-confirmed work' },
-          revision: retainedDraft.revision,
-        },
-        'PUT',
-      )
-    ).ok(),
-  ).toBe(true);
-  await work(page)
-    .getByRole('button', { name: 'New work…', exact: true })
-    .click();
-  await expect(
-    work(page).getByLabel('Completion', { exact: true }),
-  ).toHaveValue('human');
-  await work(page)
-    .getByRole('button', { name: 'Keep track', exact: true })
-    .click();
-  await expect(detail(page)).toContainText('Saved human-confirmed work');
-  const { items: recorded } = (await (
-    await page.request.get(`/api/rooms/${room.id}/work-items`)
-  ).json()) as { items: WorkItem[] };
-  expect(
-    (
-      await (
-        await page.request.get(
-          `/api/work-items/${recorded.find((item) => item.goal === 'Saved human-confirmed work')!.id}`,
-        )
-      ).json()
-    ).item,
-  ).toMatchObject({ completionMode: 'human', tasks: [] });
 });
 
 test('a denied earlier Work Activity page hides the accepted page and preserves the unfinished answer', async ({

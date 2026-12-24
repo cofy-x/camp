@@ -142,7 +142,7 @@ export async function systemEventScene(page: Page, suffix: string) {
   });
   expect(other.ok()).toBeTruthy();
   const review = (await other.json()).review;
-  await openApp(page, 'Workspace');
+  await openApp(page, 'Discussion');
   await expect(
     workspace(page).locator(`[data-message-id="${review.threadRootId}"]`),
   ).toBeVisible();

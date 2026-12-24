@@ -85,7 +85,7 @@ make runtime
 
 `make runtime` builds the sandbox helper and DSH tools, prepares project dependencies and, on Linux, builds the pinned LayerFS 2 images. To use an existing LayerFS source repository, run `LAYERFS_SOURCE=/path/to/layerfs make runtime`. The build reads an archive of the pinned commit. Use the same local Docker engine for build and execution. Select a non-default Unix socket during setup with `--docker-socket /absolute/path/docker.sock`.
 
-Open **Runners → Connect Runner** in Camp. Enter a name, create a connection code and run the command shown there. For example, on the same machine as the loopback Server, use
+Open **Settings → Runners… → Connect Runner** in Camp. Enter a name, create a connection code and run the command shown there. For example, on the same machine as the loopback Server, use
 
 ```sh
 ./dist/camp runner setup --server http://127.0.0.1:3001 --name Studio \
@@ -108,7 +108,7 @@ A recorded check belongs to the saved configuration. A current check also matche
 
 ### Sources and native tools
 
-Only register directories the Runner may read for Library imports. The operator can pass `--source notes=/absolute/notes` at initial setup. Stop the Runner before replacing the complete source map or revoking all aliases. On this example machine, run the relevant command from the checkout.
+Only register directories the Runner may read for imports in Files. The operator can pass `--source notes=/absolute/notes` at initial setup. Stop the Runner before replacing the complete source map or revoking all aliases. On this example machine, run the relevant command from the checkout.
 
 ```sh
 ./dist/camp runner config show --data-dir "$PWD/.data/runner" --json

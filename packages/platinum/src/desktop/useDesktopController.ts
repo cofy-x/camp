@@ -7,19 +7,17 @@ import {
   useState,
 } from 'react';
 import {
-  MENU_HEIGHT,
-  STRIP_HEIGHT,
   initialIconPosition,
   sanitizeLayout,
   windowIdentity,
+  windowSlot,
+  openWindow,
 } from '../model';
 import type { MenuRequest } from '../overlays';
 import type {
   DesktopAPI,
   DesktopLayout,
   DesktopProps,
-  DesktopWindow,
-  DesktopViewport,
   DialogOptions,
   MenuItem,
   Point,
@@ -29,41 +27,15 @@ import { viewportSize } from './useViewport';
 import { DialogQueue } from './dialogQueue';
 import type { DialogRequest } from './dialogQueue';
 
-function initialState(props: DesktopProps): DesktopLayout {
-  const state = sanitizeLayout(props.initialLayout, props.apps);
-  if (props.initialLayout?.version === 1) return state;
-  for (const initial of props.initialWindows ?? []) {
-    const app = props.apps.find((candidate) => candidate.id === initial.appId);
-    if (!app) continue;
-    const params = initial.params ?? {};
-    const id = windowIdentity(app, params);
-    if (state.windows.some((window) => window.id === id)) continue;
-    const index = state.windows.length;
-    state.windows.push({
-      id,
-      appId: app.id,
-      title: initial.title ?? app.title,
-      params,
-      x: 64 + index * 36,
-      y: 56 + index * 30,
-      width: app.defaultSize?.width ?? 540,
-      height: app.defaultSize?.height ?? 360,
-      shaded: false,
-      zoomed: false,
-    });
-    state.activeWindowId = id;
-  }
-  return state;
-}
-
 /** Owns the persisted layout and stable commands shared by every application. */
-export function useDesktopController(
-  props: DesktopProps,
-  viewport: DesktopViewport,
-) {
-  const [layout, setLayout] = useState<DesktopLayout>(() =>
-    initialState(props),
-  );
+export function useDesktopController(props: DesktopProps) {
+  const [layout, setLayout] = useState<DesktopLayout>(() => {
+    const initial = sanitizeLayout(props.initialLayout, props.apps);
+    const home = props.apps.find((app) => app.home);
+    return home && !initial.activeWindowId
+      ? openWindow(initial, props.apps, home, {}, viewportSize())
+      : initial;
+  });
   const propsRef = useRef(props);
   const activationRevision = useRef(0);
   const getActivationRevision = useCallback(
@@ -111,7 +83,10 @@ export function useDesktopController(
         activeWindowId: id,
         windows: [
           ...current.windows.filter((item) => item.id !== id),
-          { ...target, shaded: reveal ? false : target.shaded },
+          {
+            ...target,
+            shaded: reveal ? false : target.shaded,
+          },
         ],
       };
     });
@@ -141,43 +116,51 @@ export function useDesktopController(
       activationRevision.current++;
       const id = windowIdentity(app, params);
       setOverview(false);
-      setLayout((current) => {
-        const existing = current.windows.find((item) => item.id === id);
-        const index = current.windows.length % 7;
-        const next: DesktopWindow = existing
-          ? {
-              ...existing,
-              shaded: false,
-              title: options?.title ?? existing.title,
-            }
-          : {
-              id,
-              appId,
-              params,
-              title: options?.title ?? app.title,
-              x: 60 + index * 26,
-              y: 48 + index * 28,
-              width: app.defaultSize?.width ?? 540,
-              height: app.defaultSize?.height ?? 360,
-              shaded: false,
-              zoomed: false,
-            };
-        return {
-          ...current,
-          activeWindowId: id,
-          windows: [...current.windows.filter((item) => item.id !== id), next],
-        };
-      });
+      const viewport = viewportSize();
+      setLayout((current) =>
+        openWindow(
+          current,
+          propsRef.current.apps,
+          app,
+          params,
+          viewport,
+          options?.title,
+        ),
+      );
       return id;
     },
     [],
   );
+  const showDesktop = useCallback(() => {
+    setOverview(false);
+    setMenu(null);
+    const id = propsRef.current.apps.find((app) => app.home)?.id;
+    if (id) openApp(id);
+    else focusDesktop();
+  }, [focusDesktop, openApp]);
+  const currentWindows = useRef(layout.windows);
+  currentWindows.current = layout.windows;
   const closeWindow = useCallback(async (id: string): Promise<boolean> => {
-    if (closing.current.has(id)) return false;
+    const win = currentWindows.current.find((item) => item.id === id);
+    if (!win) return false;
+    const apps = propsRef.current.apps;
+    const slot = windowSlot(win, apps);
+    if (closing.current.has(slot)) return false;
     activationRevision.current++;
-    closing.current.add(id);
+    closing.current.add(slot);
     try {
-      if ((await closeHandlers.current.get(id)?.()) === false) return false;
+      const { stack, home } = apps.find((app) => app.id === win.appId) ?? {};
+      const ids = stack
+        ? apps
+            .filter((app) => app.stack === stack)
+            .map((app) => windowIdentity(app))
+        : [id];
+      for (const pageId of ids) {
+        const handler = closeHandlers.current.get(pageId);
+        if (handler && !(await handler())) return false;
+      }
+      if (!currentWindows.current.some((item) => item.id === id)) return false;
+      setOverview(false);
       setLayout((current) => {
         const remaining = current.windows.filter((item) => item.id !== id);
         return {
@@ -185,19 +168,21 @@ export function useDesktopController(
           windows: remaining,
           activeWindowId:
             current.activeWindowId === id
-              ? (remaining.at(-1)?.id ?? null)
+              ? home
+                ? null
+                : (remaining.at(-1)?.id ?? null)
               : current.activeWindowId,
         };
       });
       return true;
     } finally {
-      closing.current.delete(id);
+      closing.current.delete(slot);
     }
   }, []);
   const setTitle = useCallback(
     (id: string, title: string) =>
       setLayout((current) =>
-        current.windows.find((win) => win.id === id)?.title === title
+        !current.windows.some((win) => win.id === id && win.title !== title)
           ? current
           : {
               ...current,
@@ -272,6 +257,7 @@ export function useDesktopController(
       contextMenu,
       dialog,
       beforeClose,
+      showDesktop,
       showAllWindows: () => {
         activationRevision.current++;
         setOverview((current) => !current);
@@ -280,6 +266,7 @@ export function useDesktopController(
     [
       layout.windows,
       layout.activeWindowId,
+      showDesktop,
       getActivationRevision,
       openApp,
       closeWindow,
@@ -305,34 +292,7 @@ export function useDesktopController(
     setLayout((current) => ({
       ...current,
       windows: current.windows.map((win) =>
-        win.id !== id
-          ? win
-          : win.zoomed
-            ? {
-                ...win,
-                ...(win.restoreBounds ?? win),
-                zoomed: false,
-                restoreBounds: undefined,
-              }
-            : {
-                ...win,
-                restoreBounds: {
-                  x: win.x,
-                  y: win.y,
-                  width: win.width,
-                  height: win.height,
-                },
-                x: 6,
-                y: (viewport.menuHeight ?? MENU_HEIGHT) + 8,
-                width: viewport.width - 12,
-                height:
-                  viewport.height -
-                  (viewport.menuHeight ?? MENU_HEIGHT) -
-                  (viewport.stripHeight ?? STRIP_HEIGHT) -
-                  22,
-                shaded: false,
-                zoomed: true,
-              },
+        win.id !== id ? win : { ...win, zoomed: !win.zoomed, shaded: false },
       ),
     }));
   return {

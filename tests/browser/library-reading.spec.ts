@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   createRoom,
   library,
+  openApp,
   openLibraryAction,
   mutate,
   post,
@@ -76,7 +77,7 @@ async function checkPreviewReturnPosition(page: Page) {
     .getByRole('button', { name: 'Back to Preview', exact: true })
     .click();
   await expect(
-    win.getByRole('button', { name: 'More Library actions', exact: true }),
+    win.getByRole('button', { name: 'More Files actions', exact: true }),
   ).toBeFocused();
   expect(await readingPane.evaluate((element) => element.scrollTop)).toBe(
     readingPosition,
@@ -91,7 +92,7 @@ test('an empty resource can configure its environment without starting agent wor
   await openLibrary(page);
   const win = library(page);
   await expect(win.locator('.p9-window-title')).toHaveText(
-    `${room.name} — Library`,
+    `${room.name} — Files`,
   );
   const empty = win.locator('.camp-library-empty');
   const emptyText = empty.getByText('No files yet', { exact: true });
@@ -135,7 +136,7 @@ test('an empty resource can configure its environment without starting agent wor
       .getByRole('button'),
   ).toHaveCount(0);
   const actions = win.getByRole('button', {
-    name: 'More Library actions',
+    name: 'More Files actions',
     exact: true,
   });
   await expect(
@@ -254,7 +255,7 @@ test('an empty resource can configure its environment without starting agent wor
     environment.getByText('Environment saved.', { exact: true }),
   ).toBeVisible();
   await backToFiles.click();
-  await expect(title).toHaveText(`${room.name} — Library`);
+  await expect(title).toHaveText(`${room.name} — Files`);
   await expect(win.getByText('No files yet', { exact: true })).toBeVisible();
   await expect(actions).toBeFocused();
   expect(
@@ -300,7 +301,7 @@ test('file handoff retains the selected version through a background publication
     win.getByRole('region', { name: `Preview ${path}` }),
   ).toContainText('Original plan');
   const more = win.getByRole('button', {
-    name: 'More Library actions',
+    name: 'More Files actions',
     exact: true,
   });
   await more.click();
@@ -378,7 +379,7 @@ test('file handoff retains the selected version through a background publication
   ).toEqual([]);
 });
 
-test('Library renders readable Markdown and keeps file actions safe in small windows', async ({
+test('Files renders readable Markdown and keeps file actions safe in small windows', async ({
   page,
   isMobile,
 }, testInfo) => {
@@ -448,6 +449,13 @@ test('Library renders readable Markdown and keeps file actions safe in small win
   }
   const preview = win.getByRole('region', { name: `Preview ${path}` });
   await expect(preview.getByRole('table')).toBeVisible();
+  expect(
+    await preview
+      .locator('.workspace-markdown')
+      .evaluate((element) =>
+        Number.parseFloat(getComputedStyle(element).fontSize),
+      ),
+  ).toBeGreaterThanOrEqual(14);
   await expect(
     preview.getByRole('columnheader', { name: 'Responsibility' }),
   ).toBeVisible();
@@ -481,6 +489,12 @@ test('Library renders readable Markdown and keeps file actions safe in small win
   ]);
   expect(actionsBounds).not.toBeNull();
   expect(downloadBounds).not.toBeNull();
+  if (!isMobile) {
+    const title = (await filename.boundingBox())!;
+    const titleCenter = title.y + title.height / 2;
+    const downloadCenter = downloadBounds!.y + downloadBounds!.height / 2;
+    expect(Math.abs(titleCenter - downloadCenter)).toBeLessThanOrEqual(1);
+  }
   expect(
     Math.abs(
       actionsBounds!.x +
@@ -491,7 +505,7 @@ test('Library renders readable Markdown and keeps file actions safe in small win
   ).toBeLessThanOrEqual(1);
   await expectNoHorizontalOverflow(win);
   await expectOneReadingScroller(win);
-  await page.screenshot({ path: testInfo.outputPath('library-reading.png') });
+  await win.screenshot({ path: testInfo.outputPath('library-reading.png') });
 
   await preview
     .getByRole('button', { name: 'Show source', exact: true })
@@ -605,9 +619,155 @@ test('Library renders readable Markdown and keeps file actions safe in small win
   ).toEqual([]);
 });
 
+async function upload(
+  page: Page,
+  roomId: string,
+  filename: string,
+  content: string,
+) {
+  const response = await page.request.post(`/api/rooms/${roomId}/uploads`, {
+    headers: { Origin: new URL(page.url()).origin },
+    multipart: {
+      requestId: randomUUID(),
+      file: {
+        name: filename,
+        mimeType: 'text/markdown',
+        buffer: Buffer.from(content),
+      },
+    },
+  });
+  expect(response.ok()).toBeTruthy();
+  return (await response.json()).reference as {
+    resourceId: string;
+    commit: string;
+  };
+}
+
+test('Show originals opens this Room’s upload and copies the selected version', async ({
+  page,
+}, testInfo) => {
+  const other = await createRoom(page, `Research-${testInfo.project.name}`);
+  const room = await createRoom(page, `Launch-${testInfo.project.name}`);
+  const filename = 'Launch notes.md';
+
+  const source = await upload(
+    page,
+    room.id,
+    filename,
+    '# Launch plan\n\nCollect feedback from the pilot group.\n\n- Review the onboarding guide\n- Confirm the release date',
+  );
+  await upload(page, other.id, filename, 'Unrelated research notes');
+  const { commit } = await (
+    await page.request.get(`/api/resources/${room.resourceId}/files`)
+  ).json();
+  await openLibrary(page);
+  const win = library(page);
+  await expect(
+    win.getByText('No working files in this Room', { exact: true }),
+  ).toBeVisible();
+  const show = win.getByRole('button', {
+    name: 'Show originals…',
+    exact: true,
+  });
+  await expect(show).toBeVisible();
+  await expectNoHorizontalOverflow(win);
+  await win.screenshot({ path: testInfo.outputPath('library-empty.png') });
+  await show.click();
+  await expect(
+    win.getByRole('heading', { name: 'Launch plan', exact: true }),
+  ).toBeVisible();
+  await expect(
+    win.getByRole('navigation', { name: 'Resource files' }),
+  ).toHaveCount(0);
+  await expect(
+    win.getByRole('heading', { name: filename, exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    win.getByRole('button', { name: 'Edit Text', exact: true }),
+  ).toHaveCount(0);
+  const copy = win.getByRole('button', {
+    name: 'Create Working Copy…',
+    exact: true,
+  });
+  await expect(copy).toBeEnabled();
+  await expectNoHorizontalOverflow(win);
+  await win.screenshot({ path: testInfo.outputPath('library-original.png') });
+  await copy.click();
+  const dialog = page.getByRole('dialog');
+  await expect(
+    dialog.getByRole('combobox', { name: 'Room', exact: true }),
+  ).toHaveValue(room.id);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(copy).toBeFocused();
+  await copy.click();
+  const request = page.waitForRequest((req) =>
+    req.url().endsWith(`/api/resources/${room.resourceId}/copy-file`),
+  );
+  await dialog
+    .getByRole('button', { name: 'Create Copy', exact: true })
+    .click();
+  expect((await request).postDataJSON()).toMatchObject({
+    expectedCommit: commit,
+    sourceResourceId: source.resourceId,
+    sourceCommit: source.commit,
+    sourcePath: filename,
+    path: filename,
+  });
+  await expect(
+    win.getByRole('button', { name: 'Edit Text', exact: true }),
+  ).toBeEnabled();
+  await expect(
+    win.getByRole('heading', { name: filename, exact: true }),
+  ).toBeVisible();
+  await expect(
+    win.getByRole('navigation', { name: 'Resource files' }),
+  ).toHaveCount(0);
+  await expect(copy).toHaveCount(0);
+});
+
+test('a narrow read-only catalog switches Room originals without a copy target', async ({
+  page,
+}, testInfo) => {
+  const room = await createRoom(page, `Originals-${testInfo.project.name}`);
+  const first = await upload(page, room.id, 'brief.md', 'Initial brief');
+  const second = await upload(page, room.id, 'notes.md', 'Revision notes');
+  // A filtered catalog can include the upload Room but omit writable resources.
+  await page.route('**/api/library', async (route) => {
+    const response = await route.fetch();
+    const listing = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        rooms: [room],
+        resources: listing.resources.filter(
+          (item: { id: string }) =>
+            item.id === first.resourceId || item.id === second.resourceId,
+        ),
+      },
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 430 });
+  await openApp(page, 'Files');
+  const win = library(page);
+  const picker = win.getByRole('combobox', { name: 'Original', exact: true });
+  await picker.selectOption(first.resourceId);
+  await expect(win.getByText('Initial brief', { exact: true })).toBeVisible();
+  await picker.selectOption(second.resourceId);
+  await expect(win.getByText('Revision notes', { exact: true })).toBeVisible();
+  await expect(
+    win.getByRole('button', { name: 'Create Working Copy…', exact: true }),
+  ).toHaveCount(0);
+  await expectNoHorizontalOverflow(win);
+  await win
+    .getByRole('button', { name: 'More Files actions', exact: true })
+    .click();
+  await expect(
+    page.getByRole('menuitem', { name: 'Create Working Copy…', exact: true }),
+  ).toHaveAttribute('aria-disabled', 'true');
+});
+
 test('binary working copies keep exact bytes and do not offer text editing', async ({
   page,
-  isMobile,
   request,
 }, testInfo) => {
   const room = await createRoom(page, `binary-${testInfo.project.name}`);
@@ -625,21 +785,20 @@ test('binary working copies keep exact bytes and do not offer text editing', asy
   ).toBeVisible();
   await openLibrary(page);
   const win = library(page);
-  if (isMobile)
-    await win.getByRole('button', { name: 'Sources', exact: true }).tap();
+  await win.getByRole('button', { name: 'Sources', exact: true }).click();
   await win
-    .getByRole('complementary', { name: 'Library resources' })
+    .getByRole('complementary', { name: 'Files resources' })
     .getByRole('button')
     .filter({ hasText: filename })
     .click();
   await expect(win.locator('.p9-window-title')).toHaveText(
-    `${filename} — Library`,
+    `${filename} — Files`,
   );
   await expect(
     win.getByRole('button', { name: 'New Document', exact: true }),
   ).toBeDisabled();
   await win
-    .getByRole('button', { name: 'More Library actions', exact: true })
+    .getByRole('button', { name: 'More Files actions', exact: true })
     .click();
   await expect(
     page.getByRole('menuitem', { name: 'Environment…', exact: true }),

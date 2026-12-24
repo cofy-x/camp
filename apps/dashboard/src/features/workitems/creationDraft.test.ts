@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { matchesCreationDraft } from './creationDraft';
+import { matchesCreationDraft, recordingInput } from './creationDraft';
+import { initialWorkBudget } from './workSettings';
 
 describe('creation draft cleanup', () => {
   const original = {
@@ -46,5 +47,46 @@ describe('creation draft cleanup', () => {
     ).toBe(false);
     expect(matchesCreationDraft(original)).toBe(false);
     expect(matchesCreationDraft(original, 'invalid JSON')).toBe(false);
+  });
+});
+
+describe('recording a goal', () => {
+  it('keeps the reviewed context without granting hidden execution or delivery settings', () => {
+    const context = {
+      goal: 'Prepare a release note',
+      dueAt: '2027-01-29',
+      evidenceIds: ['review'],
+      completionCriteria: 'The reviewer signs off.',
+    };
+    const input = recordingInput({
+      ...context,
+      completionMode: 'automatic',
+      projectRevision: 3,
+      firstAgentId: 'writer',
+      participantAgentIds: ['writer'],
+      budget: initialWorkBudget,
+      expiresAt: '2027-02-01T00:00:00Z',
+      githubDelivery: {
+        connectionId: 'release',
+        connectionRevision: 1,
+        baseBranch: 'main',
+        mode: 'release',
+        tag: 'v1',
+      },
+      policyId: 'auto',
+      policyRevision: 1,
+      follow: true,
+      start: true,
+    });
+    expect(input).toEqual({ ...context, start: false });
+  });
+
+  it('keeps the explicit link to the message the user started from', () => {
+    const values = { goal: 'Read responses', follow: true };
+    expect(recordingInput(values, 'thread-root')).toMatchObject({
+      ...values,
+      messageId: 'thread-root',
+      start: false,
+    });
   });
 });

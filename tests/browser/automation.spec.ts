@@ -15,6 +15,7 @@ import type {
 import type { Task } from '../../apps/dashboard/src/features/collaboration/api';
 import {
   openRoomMore,
+  openApp,
   createRoom,
   mutate,
   post,
@@ -305,6 +306,13 @@ test('policy drafts survive navigation and uncertain saves recover the committed
     panel(page).getByRole('button', { name: 'Check Saved Operation' }),
   ).toBeVisible();
   await expect(panel(page).getByLabel('Rules', { exact: true })).toBeDisabled();
+  await panel(page).getByRole('button', { name: 'Refresh Policies' }).click();
+  await expect(
+    panel(page).getByRole('heading', { name: 'Review policy changes' }),
+  ).toHaveCount(0);
+  await expect(
+    panel(page).getByRole('button', { name: 'Save Policy', exact: true }),
+  ).toHaveCount(0);
   await panel(page).getByRole('tab', { name: 'Activity', exact: true }).click();
   await expect(
     panel(page).getByLabel('Activity source', { exact: true }),
@@ -318,6 +326,7 @@ test('policy drafts survive navigation and uncertain saves recover the committed
   await expect(panel(page).getByLabel('Rules', { exact: true })).toBeDisabled();
   expect(submissions).toBe(1);
   await errors.reload();
+  await openApp(page, 'Discussion');
   await openAutomationForRecovery(page);
   await panel(page)
     .getByRole('button', { name: 'Check Saved Operation' })
@@ -349,7 +358,7 @@ test('policy drafts survive navigation and uncertain saves recover the committed
   expect(errors.errors).toEqual([]);
 });
 
-test('the latest Workspace navigation wins while Automation saves a private draft', async ({
+test('the latest Discussion navigation wins while Automation saves a private draft', async ({
   page,
   browserName,
 }) => {
@@ -394,7 +403,7 @@ test('the latest Workspace navigation wins while Automation saves a private draf
   let held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const draftKey = `automation-policy:${room.id}:room`;
+  const draftKey = `automation-policy-edit:${room.id}:room`;
   await page.route('**/api/me/drafts/conversation', async (route) => {
     if (
       route.request().method() !== 'PUT' ||
@@ -493,28 +502,35 @@ test('a late private draft conflict stays reachable in Settings and blocks leavi
   const { user } = (await (
     await page.request.get('/api/auth/status')
   ).json()) as { user: { id: string } };
-  const key = `automation-policy:${room.id}:room`;
+  const key = `automation-policy-edit:${room.id}:room`;
   const path = '/me/drafts/conversation';
   const draftURL = `/api${path}?key=${encodeURIComponent(key)}`;
   const localRules = 'Keep my unsaved local policy draft.';
   const remoteRules = 'The other session saved this private policy draft.';
+  const base = {
+    mode: 'off-observe',
+    rules: '',
+    actors: '',
+    participantAgentIds: [],
+    firstAgentId: '',
+    maxTurns: 6,
+    maxModelRequests: 24,
+    dailyEvaluations: 20,
+    dailyTasks: 5,
+    itemBudget: {
+      maxEvaluations: 12,
+      maxTasks: 4,
+      maxModelRequests: 96,
+      maxActions: 16,
+      maxFollowUps: 8,
+    },
+    allowAnswers: false,
+    allowComments: false,
+  };
   const makeDraft = (rules: string) => ({
     revision: 0,
-    actors: '',
-    values: {
-      enabled: false,
-      mode: 'observe',
-      rules,
-      allowedActorIds: [],
-      participantAgentIds: [],
-      firstAgentId: '',
-      maxTurns: 6,
-      maxModelRequests: 24,
-      dailyEvaluations: 20,
-      dailyTasks: 5,
-      allowAnswers: false,
-      allowComments: false,
-    },
+    base,
+    values: { ...base, rules },
   });
   const created = await mutate(
     page,
@@ -599,6 +615,10 @@ test('a late private draft conflict stays reachable in Settings and blocks leavi
   ).toHaveAttribute('aria-selected', 'true');
   await expect(comparison).toBeVisible();
   await expect(comparison.locator('pre')).toContainText(remoteRules);
+  await expect(comparison.locator('pre')).toContainText(
+    'Actions per work item: 16',
+  );
+  await expect(comparison.locator('pre')).not.toContainText('GitHub');
   await expect(panel(page).getByRole('alert')).toContainText(
     'This private draft changed in another session.',
   );
@@ -647,7 +667,7 @@ test('a late private draft conflict stays reachable in Settings and blocks leavi
   expect(errors.errors).toEqual([]);
 });
 
-test('policy conflicts keep local edits and require an explicit new baseline', async ({
+test('policy conflicts merge unchanged limits and require a choice for each concurrent edit', async ({
   page,
   browserName,
 }) => {
@@ -657,60 +677,118 @@ test('policy conflicts keep local edits and require an explicit new baseline', a
     page,
     `Automation conflict ${randomUUID().slice(0, 8)}`,
   );
-  await openAutomation(page);
-  await panel(page)
-    .getByLabel('Rules', { exact: true })
-    .fill('My private rule.');
-  const saved = await mutate(
-    page,
-    `/rooms/${room.id}/automation-policies/room`,
-    {
-      requestId: randomUUID(),
-      revision: 0,
-      enabled: false,
-      mode: 'observe',
-      rules: 'Rules saved in another session.',
-      allowedActorIds: [],
-      participantAgentIds: [],
-      firstAgentId: '',
-      maxTurns: 6,
-      maxModelRequests: 24,
-      dailyEvaluations: 20,
-      dailyTasks: 5,
-      allowAnswers: false,
-      allowComments: false,
-    },
-    'PUT',
-  );
-  expect(saved.ok()).toBe(true);
+  const path = `/rooms/${room.id}/automation-policies`;
+  const current = async () =>
+    (
+      (await (await page.request.get('/api' + path)).json())
+        .policies as AutomationPolicy[]
+    )[0];
+  const itemBudget = {
+    maxEvaluations: 12,
+    maxTasks: 4,
+    maxModelRequests: 96,
+    maxActions: 16,
+    maxFollowUps: 8,
+  };
+  const base = {
+    enabled: false,
+    mode: 'observe',
+    rules: 'Only prepare summaries.',
+    allowedActorIds: [],
+    participantAgentIds: [],
+    firstAgentId: '',
+    maxTurns: 6,
+    maxModelRequests: 24,
+    dailyEvaluations: 20,
+    dailyTasks: 5,
+    allowAnswers: false,
+    allowComments: false,
+    itemBudget,
+  };
+  const write = async (revision: number, changes: Partial<typeof base>) => {
+    const result = await mutate(
+      page,
+      path + '/room',
+      {
+        ...base,
+        ...changes,
+        requestId: randomUUID(),
+        revision,
+      },
+      'PUT',
+    );
+    expect(result.ok()).toBe(true);
+  };
+  await write(0, {});
+  await openAutomationForRecovery(page);
+  const rules = panel(page).getByLabel('Rules', { exact: true });
+  const save = panel(page).getByRole('button', {
+    name: 'Save Policy',
+    exact: true,
+  });
+  await expect(rules).toHaveValue(base.rules);
+  await rules.fill('My private rule.');
+  await panel(page).getByText('Adjust allowance', { exact: true }).click();
+  await panel(page).getByLabel('Daily tasks', { exact: true }).fill('7');
+  await panel(page).getByLabel('Actions', { exact: true }).fill('6');
+  await panel(page).getByRole('button', { name: 'Back to Discussion' }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await openAutomationForRecovery(page);
+  await expect(rules).toHaveValue('My private rule.');
+  const newer = {
+    rules: 'Rules saved in another session.',
+    dailyTasks: 3,
+    dailyEvaluations: 9,
+    itemBudget: { ...itemBudget, maxActions: 1, maxFollowUps: 0 },
+  };
+  await write(1, newer);
   await panel(page).getByRole('button', { name: 'Refresh Policies' }).click();
+  const review = panel(page).getByRole('region', {
+    name: 'Review policy changes',
+  });
+  await expect(review).toBeVisible();
+  await expect(review).not.toContainText('GitHub');
+  await expect(review).toContainText('Only prepare summaries.');
+  await expect(review).toContainText('My private rule.');
+  await expect(review).toContainText(newer.rules);
+  const field = (name: string) =>
+    review.getByRole('group', { name, exact: true });
+  const choose = (name: string, side: string) =>
+    field(name).getByRole('radio', { name: side }).check();
+  const apply = panel(page).getByRole('button', { name: 'Apply to Draft' });
+  await expect(save).toHaveCount(0);
+  await expect(apply).toBeDisabled();
+  await expect(field('Follow-ups per work item')).toContainText('0');
   await expect(
-    panel(page).getByText(
-      'The saved policy changed. Your edits are preserved.',
-    ),
-  ).toBeVisible();
-  await expect(panel(page).getByLabel('Rules', { exact: true })).toHaveValue(
-    'My private rule.',
-  );
-  await expect(
-    panel(page).getByRole('button', { name: 'Save Policy', exact: true }),
-  ).toBeDisabled();
-  await panel(page).getByRole('button', { name: 'Keep My Edits' }).click();
-  const before = (await (
-    await page.request.get(`/api/rooms/${room.id}/automation-policies`)
-  ).json()) as { policies: AutomationPolicy[] };
-  expect(before.policies[0].rules).toBe('Rules saved in another session.');
-  await panel(page)
-    .getByRole('button', { name: 'Save Policy', exact: true })
-    .click();
-  await expect
-    .poll(async () => {
-      const result = (await (
-        await page.request.get(`/api/rooms/${room.id}/automation-policies`)
-      ).json()) as { policies: AutomationPolicy[] };
-      return result.policies[0].rules;
-    })
-    .toBe('My private rule.');
+    field('Follow-ups per work item').getByRole('radio'),
+  ).toHaveCount(0);
+  await choose('Rules', 'Your draft');
+  await choose('Daily tasks', 'Saved policy');
+  await expect(apply).toBeDisabled();
+  await choose('Actions per work item', 'Saved policy');
+  await expect(apply).toBeEnabled();
+  await write(2, { ...newer, dailyEvaluations: 2 });
+  await panel(page).getByRole('button', { name: 'Refresh Policies' }).click();
+  await expect(review).toContainText('revision 1 to 3');
+  await expect(apply).toBeDisabled();
+  await expect(review.getByRole('radio', { checked: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 712 });
+  await choose('Rules', 'Your draft');
+  await choose('Daily tasks', 'Saved policy');
+  await choose('Actions per work item', 'Saved policy');
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  await apply.click();
+  await expect(rules).toHaveValue('My private rule.');
+  await expect(panel(page).getByText(/1 action · 0 follow-ups/)).toBeVisible();
+  expect((await current()).rules).toBe(newer.rules);
+  await save.click();
+  await expect.poll(current).toMatchObject({
+    revision: 4,
+    rules: 'My private rule.',
+    dailyTasks: 3,
+    dailyEvaluations: 2,
+    itemBudget: newer.itemBudget,
+  });
   expect(errors.errors).toEqual([]);
 });
 
@@ -762,6 +840,12 @@ test('policy controls retain Off intent, first participant and folded allowance 
     panel(page).getByRole('button', { name: 'Save Policy', exact: true }),
   ).toBeDisabled();
   expect(writes).toEqual([]);
+  const showField = panel(page).getByRole('button', {
+    name: 'Show field',
+    exact: true,
+  });
+  await showField.click();
+  await expect(panel(page).getByLabel('Rules', { exact: true })).toBeFocused();
   await panel(page)
     .getByLabel('Rules', { exact: true })
     .fill('Prepare a concise proposal for an approved request.');
@@ -769,7 +853,11 @@ test('policy controls retain Off intent, first participant and folded allowance 
     name: 'Allowed members',
     exact: true,
   });
-  await allowed.locator('summary').click();
+  await panel(page)
+    .getByRole('radio', { name: 'Observe', exact: true })
+    .check();
+  await showField.click();
+  await expect(allowed.getByRole('checkbox').first()).toBeFocused();
   await allowed
     .getByRole('checkbox', { name: 'Browser Owner', exact: true })
     .check();
@@ -777,7 +865,8 @@ test('policy controls retain Off intent, first participant and folded allowance 
     name: 'Participants (up to 8)',
     exact: true,
   });
-  await participants.locator('summary').click();
+  await showField.click();
+  await expect(participants.getByRole('checkbox').first()).toBeFocused();
   await participants
     .getByRole('checkbox', { name: agents[0].name, exact: true })
     .check();
@@ -810,9 +899,18 @@ test('policy controls retain Off intent, first participant and folded allowance 
     ['narrow', { width: 390, height: 844 }],
   ] as const) {
     await page.setViewportSize(viewport);
-    await panel(page).evaluate((element) => {
+    const sheet = panel(page).locator('.automation-settings-scroll');
+    await sheet.evaluate((element) => {
       element.scrollTop = 0;
     });
+    await expect(
+      panel(page).getByRole('button', { name: 'Save Policy', exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    expect(
+      await sheet.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth + 1,
+      ),
+    ).toBe(true);
     const path = `test-results/automation-${test.info().project.name}-settings-configured-${scene}.png`;
     await workspace(page).screenshot({ path });
     expect(
@@ -866,9 +964,27 @@ test('policy controls retain Off intent, first participant and folded allowance 
   await expect(
     panel(page).getByLabel('Daily assessments', { exact: true }),
   ).toBeHidden();
+  await expect(panel(page).getByRole('alert')).toBeInViewport({ ratio: 1 });
   await expect(
     panel(page).getByRole('button', { name: 'Save Policy', exact: true }),
   ).toBeDisabled();
+  await page.setViewportSize({ width: 390, height: 712 });
+  await expect(showField).toBeInViewport({ ratio: 1 });
+  await showField.click();
+  const daily = panel(page).getByLabel('Daily assessments', { exact: true });
+  await expect(daily).toBeFocused();
+  await expect(daily).toBeInViewport({ ratio: 1 });
+  await daily.fill('2');
+  await panel(page).getByLabel('Daily tasks', { exact: true }).fill('3');
+  const actions = panel(page).getByLabel('Actions', { exact: true });
+  await actions.fill('0');
+  await panel(page).getByText('Adjust allowance', { exact: true }).click();
+  await expect(actions).toBeHidden();
+  await expect(showField).toBeInViewport({ ratio: 1 });
+  await showField.press('Enter');
+  await expect(actions).toBeFocused();
+  await expect(actions).toBeInViewport({ ratio: 1 });
+  await expect(panel(page).getByRole('alert')).toBeInViewport({ ratio: 1 });
   expect(writes).toHaveLength(1);
   expect(
     (
@@ -1388,6 +1504,7 @@ test('comment credential recovery keeps the synthetic token out of browser stora
     ),
   ).not.toContain(token);
   await errors.reload();
+  await openApp(page, 'Discussion');
   await openAutomationForRecovery(page);
   await panel(page)
     .getByLabel('Event source', { exact: true })
@@ -1644,9 +1761,10 @@ test('following an event and recovering an unknown comment retain their explicit
     expect(route.request().url()).toContain(recoveryId);
     return route.fulfill({ json: { kind: 'delivery', delivery } });
   });
-  // These fixtures replace state already read by the Workspace. Start a fresh
+  // These fixtures replace state already read by the Discussion. Start a fresh
   // query session after installing them instead of relying on idle polling.
   await errors.reload();
+  await openApp(page, 'Discussion');
   await openActivity(page);
   const events = panel(page).getByRole('region', { name: 'Automation events' });
   await events.getByText('Details', { exact: true }).click();

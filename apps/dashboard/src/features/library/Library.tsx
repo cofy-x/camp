@@ -18,12 +18,12 @@ export function Library({ desktop, window }: AppWindowProps) {
   const {
     team,
     sourcesOpen,
-    setSourcesOpen,
+    setSourcesPane,
     importOpen,
     setImportOpen,
     sourcesId,
     sourcesToggle,
-    importLauncher,
+    draftsToggle,
     libraryActions,
     fileSelection,
     sourcesPanel,
@@ -64,9 +64,12 @@ export function Library({ desktop, window }: AppWindowProps) {
     publicationOperation,
     refresh,
     openLibraryActions,
+    onBackToWork,
     resource,
+    sourceRoom,
     reference,
     selectResource,
+    createWorkingCopy,
     edit,
     openDraft,
     openImport,
@@ -79,6 +82,35 @@ export function Library({ desktop, window }: AppWindowProps) {
     restore,
   } = useLibraryController({ desktop, window });
   const configuring = environmentOpen && Boolean(resource);
+  const pinnedVersion = !history && resource ? version : null;
+  const folders = resources.filter((item) => !item.immutable);
+  const originals = resources.filter((item) => item.immutable);
+  const roomOriginals = sourceRoom
+    ? originals.filter((item) => item.uploadRoomId === sourceRoom.id)
+    : [];
+  const choices = resource?.immutable
+    ? roomOriginals
+    : files.map((name) => ({ id: name, name }));
+  const firstOriginal =
+    !resource?.immutable && !version && !libraryError
+      ? roomOriginals[0]
+      : undefined;
+  const draftPaths = new Set<string>();
+  const repeatedPaths = new Set<string>();
+  for (const draft of drafts) {
+    if (draftPaths.has(draft.path)) repeatedPaths.add(draft.path);
+    draftPaths.add(draft.path);
+  }
+  const sourceGroups = [
+    { title: 'Working files', items: folders },
+    { title: 'Originals', items: roomOriginals, room: sourceRoom },
+    {
+      title: roomOriginals.length ? 'Other originals' : 'Originals',
+      items: sourceRoom
+        ? originals.filter((item) => item.uploadRoomId !== sourceRoom.id)
+        : originals,
+    },
+  ];
   return (
     <div className="camp-library">
       <div
@@ -94,16 +126,16 @@ export function Library({ desktop, window }: AppWindowProps) {
         {sourcesOpen && !importOpen && !configuring && (
           <button
             className="camp-library-nav-backdrop"
-            aria-label="Close Library sources"
+            aria-label="Close Files sources"
             tabIndex={-1}
             onPointerDown={(event) => event.preventDefault()}
             onClick={closeSources}
           />
         )}
         <aside
-          hidden={importOpen || configuring}
-          className={`camp-resource-nav app-control-nav ${sourcesOpen ? 'is-open' : ''}`}
-          aria-label="Library resources"
+          hidden={!sourcesOpen || importOpen || configuring}
+          className="camp-resource-nav app-control-nav"
+          aria-label="Files resources"
           id={sourcesId}
           ref={sourcesPanel}
           onBlur={(event) => {
@@ -112,31 +144,30 @@ export function Library({ desktop, window }: AppWindowProps) {
               event.relatedTarget instanceof Node &&
               !event.currentTarget.contains(event.relatedTarget)
             )
-              setSourcesOpen(false);
+              setSourcesPane(null);
           }}
         >
           <header className="camp-library-sources-heading">
             <h2>Sources</h2>
-            <Button
-              className="camp-library-sources-toggle"
-              onClick={closeSources}
-            >
-              Done
-            </Button>
+            <Button onClick={closeSources}>Done</Button>
           </header>
           <div className="camp-library-source-list">
-            {[false, true].map((immutable) => {
-              const group = resources.filter(
-                (item) => item.immutable === immutable,
-              );
-              if (group.length === 0) return null;
+            {sourceGroups.map(({ title, items, room }) => {
+              if (!items.length) return null;
               return (
-                <section key={String(immutable)}>
-                  <h3>{immutable ? 'Originals' : 'Working files'}</h3>
-                  {group.map((item) => {
-                    const room = rooms.find(
-                      (room) => room.resourceId === item.id,
-                    );
+                <section key={title}>
+                  <h3>
+                    {title}
+                    {room && ` · ${room.name}`}
+                  </h3>
+                  {items.map((item) => {
+                    const owner = room
+                      ? undefined
+                      : rooms.find((entry) =>
+                          item.immutable
+                            ? entry.id === item.uploadRoomId
+                            : entry.resourceId === item.id,
+                        );
                     return (
                       <button
                         key={item.id}
@@ -147,15 +178,15 @@ export function Library({ desktop, window }: AppWindowProps) {
                         onClick={() => void selectResource(item.id)}
                       >
                         <PixelIcon
-                          name={immutable ? 'document' : 'folder'}
+                          name={item.immutable ? 'document' : 'folder'}
                           size={22}
                         />
                         <span>
                           {item.name}
-                          {room &&
+                          {owner &&
                             item.name.toLowerCase() !==
-                              `${room.name} files`.toLowerCase() && (
-                              <small>{room.name}</small>
+                              `${owner.name} files`.toLowerCase() && (
+                              <small>{owner.name}</small>
                             )}
                         </span>
                       </button>
@@ -165,25 +196,34 @@ export function Library({ desktop, window }: AppWindowProps) {
               );
             })}
             {drafts.length > 0 && (
-              <section>
+              <section data-drafts>
                 <h3>Your drafts</h3>
-                {drafts.map((item) => (
-                  <button key={item.key} onClick={() => void openDraft(item)}>
-                    <PixelIcon name="notes" size={20} />
-                    <span>{item.path}</span>
-                  </button>
-                ))}
+                {drafts.map((item) => {
+                  const owner = repeatedPaths.has(item.path)
+                    ? resources.find((target) => target.id === item.resourceId)
+                        ?.name
+                    : undefined;
+                  return (
+                    <button key={item.key} onClick={() => void openDraft(item)}>
+                      <PixelIcon name="notes" size={20} />
+                      <span>
+                        {item.path}
+                        {owner && <small>{owner}</small>}
+                      </span>
+                    </button>
+                  );
+                })}
               </section>
             )}
             {draftsError && (
-              <p className="app-error" role="alert">
+              <p data-drafts className="app-error" role="alert">
                 {draftsError}{' '}
                 <Button onClick={() => void retryDrafts()}>Retry Drafts</Button>
               </p>
             )}
           </div>
           <footer className="camp-library-sources-footer">
-            <Button ref={importLauncher} onClick={() => void openImport()}>
+            <Button onClick={() => void openImport()}>
               Import from Runner…
             </Button>
             {user.role === 'admin' && (
@@ -192,7 +232,7 @@ export function Library({ desktop, window }: AppWindowProps) {
                   void team
                     .navigate({ app: 'settings', section: 'storage' })
                     .then((opened) => {
-                      if (opened) setSourcesOpen(false);
+                      if (opened) setSourcesPane(null);
                     })
                 }
               >
@@ -208,47 +248,48 @@ export function Library({ desktop, window }: AppWindowProps) {
                 className="app-toolbar camp-library-toolbar"
                 hidden={configuring}
               >
+                {onBackToWork && (
+                  <Button
+                    className="camp-library-back"
+                    disabled={pending}
+                    onClick={() => void onBackToWork()}
+                  >
+                    Back to Work
+                  </Button>
+                )}
                 <Button
                   className="camp-library-sources-toggle"
                   ref={sourcesToggle}
                   aria-controls={sourcesId}
                   aria-expanded={sourcesOpen}
                   aria-pressed={sourcesOpen}
-                  title={
-                    sourcesOpen
-                      ? 'Hide sources sidebar'
-                      : 'Show sources sidebar'
-                  }
-                  onClick={() => setSourcesOpen(!sourcesOpen)}
+                  title="Working folders, originals, private drafts and imports"
+                  onClick={() => setSourcesPane('folders')}
                 >
-                  <svg
-                    className="camp-library-sidebar-icon"
-                    width="16"
-                    height="12"
-                    viewBox="0 0 16 12"
-                    aria-hidden="true"
-                    focusable="false"
-                    shapeRendering="crispEdges"
-                  >
-                    <rect
-                      x="0.5"
-                      y="0.5"
-                      width="15"
-                      height="11"
-                      fill="none"
-                      stroke="currentColor"
-                    />
-                    <path d="M5.5 1v10" stroke="currentColor" />
-                    <path
-                      className="camp-library-sidebar-pane"
-                      d="M2 2h2v8H2z"
-                      fill="currentColor"
-                    />
-                  </svg>
+                  <PixelIcon name="folder" size={16} />
                   Sources
                 </Button>
+                {resource && !resource.immutable && folders.length > 1 && (
+                  <Select
+                    className="camp-library-folder"
+                    aria-label="Working folder"
+                    title={resource.name}
+                    value={resource.id}
+                    onChange={(event) =>
+                      void selectResource(event.target.value)
+                    }
+                  >
+                    {folders.map((folder) => (
+                      <option key={folder.id} value={folder.id}>
+                        {folder.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
                 <div className="app-actions">
                   <Button
+                    aria-label="New Document"
+                    className="camp-library-new"
                     disabled={
                       importOpen ||
                       !resource ||
@@ -259,7 +300,7 @@ export function Library({ desktop, window }: AppWindowProps) {
                     }
                     onClick={() => void edit(true)}
                   >
-                    New Document
+                    New<span> Document</span>
                   </Button>
                   <Button
                     disabled={!resource || Boolean(requestReview) || importOpen}
@@ -269,7 +310,7 @@ export function Library({ desktop, window }: AppWindowProps) {
                   </Button>
                   <Button
                     ref={libraryActions}
-                    aria-label="More Library actions"
+                    aria-label="More Files actions"
                     aria-haspopup="menu"
                     onClick={(event) => openLibraryActions(event.currentTarget)}
                     onKeyDown={(event) => {
@@ -338,22 +379,6 @@ export function Library({ desktop, window }: AppWindowProps) {
                   </Button>
                 </div>
               )}
-              {resource && version && !history && !environmentOpen && (
-                <div className="camp-version-banner" role="status">
-                  <span>
-                    <strong>
-                      {version.commit === resource?.currentCommit
-                        ? 'Saved version'
-                        : 'Historical version'}{' '}
-                      · read only
-                    </strong>
-                    {version.createdAt
-                      ? ` · ${new Date(version.createdAt).toLocaleString()}`
-                      : ''}
-                  </span>
-                  <Button onClick={returnToLatest}>Return to Latest</Button>
-                </div>
-              )}
               {error && (
                 <p className="app-error" role="alert">
                   {error}
@@ -362,12 +387,12 @@ export function Library({ desktop, window }: AppWindowProps) {
               {libraryError && (
                 <p className="app-error" role="alert">
                   {libraryError}{' '}
-                  <Button onClick={refresh}>Retry Library</Button>
+                  <Button onClick={refresh}>Retry Sources</Button>
                 </p>
               )}
               {loading && !resources.length && (
                 <div className="camp-empty" role="status">
-                  Opening Library…
+                  Opening Files…
                 </div>
               )}
             </>
@@ -377,13 +402,9 @@ export function Library({ desktop, window }: AppWindowProps) {
               onClose={(restoreFocus) => {
                 setImportOpen(false);
                 if (restoreFocus)
-                  requestAnimationFrame(() => {
-                    const target = importLauncher.current?.getClientRects()
-                      .length
-                      ? importLauncher.current
-                      : sourcesToggle.current;
-                    target?.focus({ preventScroll: true });
-                  });
+                  requestAnimationFrame(() =>
+                    sourcesToggle.current?.focus({ preventScroll: true }),
+                  );
               }}
             />
           ) : requestReview ? (
@@ -419,7 +440,10 @@ export function Library({ desktop, window }: AppWindowProps) {
               content={editor.content}
               baseCommit={editor.baseCommit}
               onPublished={refresh}
-              onClose={() => void closeEditor()}
+              onAttach={
+                onBackToWork ? (commit) => void onBackToWork(commit) : undefined
+              }
+              onClose={(published) => void closeEditor(published)}
             />
           ) : environmentOpen ? (
             <EnvironmentEditor
@@ -471,25 +495,29 @@ export function Library({ desktop, window }: AppWindowProps) {
               </div>
             ) : (
               <div className="camp-library-content">
-                <nav
-                  className="camp-file-list"
-                  aria-label="Resource files"
-                  hidden={!files.length}
+                {files.length > 1 && (
+                  <nav className="camp-file-list" aria-label="Resource files">
+                    <h2>Files</h2>
+                    {files.map((file) => (
+                      <button
+                        key={file}
+                        className={file === path ? 'selected' : ''}
+                        aria-current={file === path ? 'true' : undefined}
+                        onClick={() => void selectFile(file)}
+                      >
+                        <PixelIcon name="document" size={18} />
+                        <span>{file}</span>
+                      </button>
+                    ))}
+                  </nav>
+                )}
+                <div
+                  className="camp-file-selection"
+                  ref={fileSelection}
+                  role="group"
+                  aria-label={path || resource.name}
+                  tabIndex={-1}
                 >
-                  <h2>Files</h2>
-                  {files.map((file) => (
-                    <button
-                      key={file}
-                      className={file === path ? 'selected' : ''}
-                      aria-current={file === path ? 'true' : undefined}
-                      onClick={() => void selectFile(file)}
-                    >
-                      <PixelIcon name="document" size={18} />
-                      <span>{file}</span>
-                    </button>
-                  ))}
-                </nav>
-                <div className="camp-file-selection" ref={fileSelection}>
                   {reference ? (
                     <FileDetail
                       resource={resource}
@@ -499,27 +527,49 @@ export function Library({ desktop, window }: AppWindowProps) {
                       contextRoomId={contextRoomId}
                       historical={Boolean(version)}
                       pending={pending}
+                      onCreateWorkingCopy={createWorkingCopy}
                       filePicker={
-                        <Select
-                          aria-label="File"
-                          value={path}
-                          onChange={(event) =>
-                            void selectFile(event.target.value)
-                          }
-                        >
-                          {files.map((file) => (
-                            <option key={file} value={file}>
-                              {file}
-                            </option>
-                          ))}
-                        </Select>
+                        choices.length > 1 && (
+                          <Select
+                            aria-label={
+                              resource.immutable ? 'Original' : 'File'
+                            }
+                            title={resource.immutable ? resource.name : path}
+                            value={resource.immutable ? resource.id : path}
+                            onChange={(event) => {
+                              const choose = resource.immutable
+                                ? selectResource
+                                : selectFile;
+                              void choose(event.target.value);
+                            }}
+                          >
+                            {choices.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.name}
+                              </option>
+                            ))}
+                          </Select>
+                        )
                       }
                       onEdit={() => void edit()}
                     />
                   ) : (
                     <div className="camp-library-empty">
                       <PixelIcon name="folder" />
-                      <p>No files yet</p>
+                      {firstOriginal ? (
+                        <>
+                          <p>No working files in this Room</p>
+                          <Button
+                            onClick={() =>
+                              void selectResource(firstOriginal.id)
+                            }
+                          >
+                            Show originals…
+                          </Button>
+                        </>
+                      ) : (
+                        <p>No files yet</p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -529,23 +579,47 @@ export function Library({ desktop, window }: AppWindowProps) {
         </main>
       </div>
       {!importOpen && !configuring && (
-        <StatusBar>
-          <span>Team Library</span>
-          {resource && (
-            <span>
-              {filesLoading
-                ? 'Loading files…'
-                : filesError
-                  ? 'Files unavailable'
-                  : `${files.length} ${files.length === 1 ? 'file' : 'files'}`}
-              {resource?.immutable
-                ? ' · Read only'
-                : version
-                  ? version.commit === resource?.currentCommit
-                    ? ' · Saved version'
-                    : ' · Historical version'
-                  : ''}
+        <StatusBar className="camp-library-status">
+          {pinnedVersion ? (
+            <span className="camp-library-version">
+              <strong>
+                {pinnedVersion.commit === resource?.currentCommit
+                  ? 'Saved version'
+                  : 'Historical version'}{' '}
+                · read only
+              </strong>
+              {pinnedVersion.createdAt && (
+                <time dateTime={pinnedVersion.createdAt}>
+                  {new Date(pinnedVersion.createdAt).toLocaleString()}
+                </time>
+              )}
+              <Button onClick={returnToLatest}>Return to Latest</Button>
             </span>
+          ) : (
+            <span>
+              {!resource
+                ? 'Shared files'
+                : filesLoading
+                  ? 'Loading files…'
+                  : filesError
+                    ? 'Files unavailable'
+                    : `${files.length} ${files.length === 1 ? 'file' : 'files'}`}
+            </span>
+          )}
+          {!editor && (drafts.length > 0 || draftsError) && (
+            <Button
+              ref={draftsToggle}
+              variant="text"
+              aria-controls={sourcesId}
+              aria-expanded={sourcesOpen}
+              onClick={() => setSourcesPane('drafts')}
+            >
+              {draftsError
+                ? 'Check drafts…'
+                : drafts.length === 1
+                  ? '1 private draft'
+                  : `${drafts.length} private drafts`}
+            </Button>
           )}
         </StatusBar>
       )}

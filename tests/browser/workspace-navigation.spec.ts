@@ -52,14 +52,10 @@ test('Room daily navigation opens work directly and remembers a message with exa
   );
   const actions = win.locator('.workspace-toolbar-actions');
   await expect(actions.getByRole('button')).toHaveText([
-    'Discussion',
-    'Work',
+    'Back to Work',
     'Files',
     'More',
   ]);
-  await expect(
-    actions.getByRole('button', { name: 'Discussion', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
   const original =
     'Use the customer-facing title when publishing the weekly summary.';
   await post(page, room.name, original);
@@ -112,19 +108,21 @@ test('Room daily navigation opens work directly and remembers a message with exa
     /is-source/,
   );
   await expect(
-    actions.getByRole('button', { name: 'Work', exact: true }),
+    actions.getByRole('button', { name: 'Back to Work', exact: true }),
   ).not.toHaveAttribute('aria-pressed');
-  await actions.getByRole('button', { name: 'Work', exact: true }).click();
+  await actions
+    .getByRole('button', { name: 'Back to Work', exact: true })
+    .click();
   await expect(work(page)).toBeVisible();
   await expect(work(page)).toHaveClass(/is-active/);
   await page.screenshot({ path: info.outputPath('room-daily-work.png') });
   await expect(
     win.getByRole('region', { name: 'Room management', exact: true }),
   ).toHaveCount(0);
-  await openApp(page, 'Workspace');
+  await openApp(page, 'Discussion');
   await openRoomMore(page, 'Execution history…');
   await expect(win.locator('.p9-window-title')).toHaveText(
-    `Execution history — ${room.name} — Workspace`,
+    `Execution history — ${room.name} — Discussion`,
   );
   await expect(
     win.getByRole('region', { name: 'Collaborations', exact: true }),
@@ -149,6 +147,7 @@ test('Room creation and rename keep the submitted name through explicit recovery
       json: { error: 'Room storage is unavailable.' },
     });
   });
+  await openApp(page, 'Discussion');
   await openRoomMore(page, 'New Room…');
   const win = workspace(page);
   const create = page.getByRole('dialog', { name: 'New Room', exact: true });
@@ -395,6 +394,7 @@ for (const kind of ['create', 'rename'] as const) {
           body: 'The Room response could not be forwarded.',
         });
     });
+    if (!before) await openApp(page, 'Discussion');
     await openRoomMore(page, `${label}…`);
     const dialog = page.getByRole('dialog', { name: label, exact: true });
     await dialog.getByLabel('Room name').fill(name);
@@ -490,11 +490,12 @@ test('Inbox identifies the actual matter and opens it from a linked execution no
   await errors.get(page)!.reload();
   await expect(workspace(page)).toBeVisible();
   const inbox = await openInboxActivity(page);
-  await expect(inbox.getByText(goal, { exact: true })).toBeVisible();
-  await expect(inbox.getByText(question, { exact: true })).toBeVisible();
-  await expect(inbox).not.toContainText('An older execution summary.');
+  const activity = inbox.getByRole('list', { name: 'Activity' });
+  await expect(activity.getByText(goal, { exact: true })).toBeVisible();
+  await expect(activity.getByText(question, { exact: true })).toBeVisible();
+  await expect(activity).not.toContainText('An older execution summary.');
   await page.screenshot({ path: info.outputPath('inbox-actual-matter.png') });
-  await inbox.getByRole('button').filter({ hasText: goal }).click();
+  await activity.getByRole('button').filter({ hasText: goal }).click();
   await expect(work(page)).toContainText(goal);
   await expect(
     workspace(page).getByRole('region', {
@@ -608,8 +609,7 @@ test('linked execution attention and system records open the matter without read
   await expect(
     work(page).getByRole('region', { name: 'Work item detail', exact: true }),
   ).toContainText(goal);
-  await openApp(page, 'Workspace');
-  await win.getByRole('button', { name: 'Discussion', exact: true }).click();
+  await openApp(page, 'Discussion');
   await win
     .locator(`[data-message-id="${system.id}"]`)
     .getByRole('button', { name: 'Open work', exact: true })
@@ -617,8 +617,7 @@ test('linked execution attention and system records open the matter without read
   await expect(
     work(page).getByRole('region', { name: 'Work item detail', exact: true }),
   ).toContainText(goal);
-  await openApp(page, 'Workspace');
-  await win.getByRole('button', { name: 'Discussion', exact: true }).click();
+  await openApp(page, 'Discussion');
   await attention
     .getByRole('button', { name: 'View work', exact: true })
     .click();
@@ -649,7 +648,7 @@ test('a narrow Room chooser and compact actions fit long names without duplicati
       win.getByRole('button', { name: 'Rooms', exact: true }),
     ).toHaveCount(0);
     await expect(
-      win.getByRole('complementary', { name: 'Workspace navigation' }),
+      win.getByRole('navigation', { name: 'Rooms', exact: true }),
     ).toBeHidden();
     await expect
       .poll(() =>
@@ -663,9 +662,17 @@ test('a narrow Room chooser and compact actions fit long names without duplicati
     const menuBounds = (await menu.boundingBox())!;
     const libraryBounds = (await library.boundingBox())!;
     const windowBounds = (await win.boundingBox())!;
-    expect(actionsBounds.y).toBeGreaterThanOrEqual(
-      chooserBounds.y + chooserBounds.height,
-    );
+    // The Room chooser and commands can share a line if both fit.
+    expect(
+      actionsBounds.y >= chooserBounds.y + chooserBounds.height ||
+        actionsBounds.x >= chooserBounds.x + chooserBounds.width,
+    ).toBe(true);
+    await expect(
+      win
+        .getByLabel('Room members')
+        .getByRole('button', { name: /^Ask / })
+        .first(),
+    ).toBeInViewport();
     expect(chooserBounds.x).toBeGreaterThanOrEqual(windowBounds.x);
     expect(chooserBounds.x + chooserBounds.width).toBeLessThanOrEqual(
       windowBounds.x + windowBounds.width,
@@ -750,7 +757,7 @@ test('the Room pop-up supports keyboard and touch selection while keeping privat
   await chooser.press('Tab');
   await expect(popup).toHaveCount(0);
   await expect(
-    win.getByRole('button', { name: 'Discussion', exact: true }),
+    win.getByRole('button', { name: 'Back to Work', exact: true }),
   ).toBeFocused();
 
   await chooser.focus();

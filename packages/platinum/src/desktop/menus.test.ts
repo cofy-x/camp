@@ -11,6 +11,7 @@ function desktopAPI(): DesktopAPI {
     closeWindow: vi.fn(async () => true),
     focusWindow: vi.fn(),
     setTitle: vi.fn(),
+    showDesktop: vi.fn(),
     showAllWindows: vi.fn(),
     arrangeIcons: vi.fn(),
     contextMenu: vi.fn(),

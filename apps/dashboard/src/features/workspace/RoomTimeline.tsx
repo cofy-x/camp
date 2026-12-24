@@ -1,13 +1,6 @@
 import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { compareServerTimestamps } from '../../shared/api/timestamp';
-import {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   PixelIcon,
@@ -26,36 +19,8 @@ import { References } from './References';
 import { WorkActivity } from './WorkActivity';
 import { SystemMessage } from './SystemMessage';
 import type { ConversationTask, useWorkspace } from './useWorkspace';
-import {
-  readStored,
-  subscribeStored,
-  writeStored,
-} from '../../shared/tabState';
+import { readStored, writeStored } from '../../shared/tabState';
 import { conversationKey } from './conversationState';
-
-const starters = [
-  {
-    icon: 'document' as const,
-    title: 'Draft a document',
-    description: 'Draft a proposal, guide, or report.',
-    prompt:
-      'Draft a one-page customer onboarding guide in onboarding.md for a small team. Include three preparation steps, role owners, relative deadlines, and a measurable go-live checklist. Keep it practical and concise.',
-  },
-  {
-    icon: 'checklist' as const,
-    title: 'Make a plan',
-    description: 'Plan milestones, owners, and next steps.',
-    prompt:
-      'Create launch-plan.md for a small team preparing its first product launch. Include a two-week timeline, owners, dependencies, and a short launch-day checklist. State your assumptions.',
-  },
-  {
-    icon: 'conversation' as const,
-    title: 'Explore an idea',
-    description: 'Compare options and decide what to do next.',
-    prompt:
-      'Help me think through an idea. Start by asking what I want to achieve and what constraints matter, then help me compare practical options.',
-  },
-];
 
 export function agentIcon(icon: string) {
   return (
@@ -181,80 +146,6 @@ function WorkCard({
   );
 }
 
-function RoomWelcome({
-  draftKey,
-  members,
-  membersReady,
-  onAgents,
-  onPrepared,
-}: {
-  draftKey: string;
-  members: Agent[];
-  membersReady: boolean;
-  onAgents: () => void;
-  onPrepared: () => void;
-}) {
-  const draft = useSyncExternalStore(
-    useCallback(
-      (listener) => subscribeStored(`draft:${draftKey}`, listener),
-      [draftKey],
-    ),
-    () => readStored(`draft:${draftKey}`),
-    () => '',
-  );
-  const hasMember = members.some((agent) => agent.enabled);
-  return (
-    <div className="workspace-room-welcome">
-      <PixelIcon name="conversation" size={28} />
-      <h2>What would you like to work on?</h2>
-      {membersReady &&
-        (hasMember ? (
-          <>
-            <div className="workspace-starters" aria-label="Starting points">
-              {starters.map((starter) => (
-                <Button
-                  key={starter.title}
-                  aria-label={starter.title}
-                  aria-description={starter.description}
-                  disabled={Boolean(draft.trim())}
-                  onClick={() => {
-                    if (readStored(`draft:${draftKey}`).trim()) return;
-                    writeStored(`draft:${draftKey}`, starter.prompt);
-                    const agent = members.find((member) => member.enabled);
-                    if (agent)
-                      writeStored(
-                        `recipients:${draftKey}`,
-                        JSON.stringify([agent.id]),
-                      );
-                    onPrepared();
-                  }}
-                >
-                  <PixelIcon name={starter.icon} size={24} />
-                  <span className="workspace-starter-copy">
-                    <span>{starter.title}</span>
-                    <span className="workspace-starter-description">
-                      {starter.description}
-                    </span>
-                  </span>
-                </Button>
-              ))}
-            </div>
-            <p className="workspace-starter-hint">
-              {draft.trim()
-                ? 'Edit your draft below, then send when ready.'
-                : 'Choose a starting point to edit below.'}
-            </p>
-          </>
-        ) : (
-          <div className="workspace-welcome-invite">
-            <p>Post a message or add an Agent to help.</p>
-            <Button onClick={onAgents}>Add an agent</Button>
-          </div>
-        ))}
-    </div>
-  );
-}
-
 export function RoomTimeline({
   desktop,
   room,
@@ -279,7 +170,6 @@ export function RoomTimeline({
   onRemember,
   onSource,
   onReference,
-  onAgents,
 }: {
   desktop: DesktopAPI;
   room: Room;
@@ -293,14 +183,13 @@ export function RoomTimeline({
   onRemember: (message: Message) => void;
   onSource: (messageId: string) => void;
   onReference: (reference: Reference) => void;
-  onAgents: () => void;
   runs: RunTimeline[];
   tasks: ConversationTask[];
   history: ReturnType<typeof useWorkspace>['history'];
   agents: Agent[];
   members: Agent[];
   membersReady?: boolean;
-  available: boolean;
+  available: boolean | undefined;
   onThread: (id: string) => void;
   onInspect: (id: string) => void;
   onReview: (id: string) => void;
@@ -319,7 +208,6 @@ export function RoomTimeline({
   const scrollIntent = useRef(false);
   const [newActivity, setNewActivity] = useState(false);
   const key = conversationKey(room.id, threadId);
-  const [focusRequest, setFocusRequest] = useState(0);
   const lookup = useMemo(() => {
     const replies = new Set(
       messages
@@ -422,6 +310,19 @@ export function RoomTimeline({
     history.anchored,
     history.hasNewer,
   ]);
+
+  useLayoutEffect(() => {
+    const node = scroll.current;
+    if (!node) return;
+    // Follow the latest message as the composer or window changes size.
+    // Explicit history navigation keeps its own reading position.
+    const observer = new ResizeObserver(() => {
+      if (initialized.current && follow.current && !history.anchored)
+        node.scrollTop = node.scrollHeight;
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [history.anchored]);
 
   useLayoutEffect(() => {
     if (!sourceId || focusedSource.current === sourceRequest) return;
@@ -527,13 +428,28 @@ export function RoomTimeline({
         }}
       >
         {!messages.length && !threadId && (
-          <RoomWelcome
-            draftKey={key}
-            members={members}
-            membersReady={membersReady}
-            onAgents={onAgents}
-            onPrepared={() => setFocusRequest((value) => value + 1)}
-          />
+          <div className="workspace-room-welcome">
+            <PixelIcon name="conversation" size={32} />
+            <h2>Start a discussion</h2>
+            <p>
+              {membersReady && members.some((member) => member.enabled)
+                ? 'Choose an agent or type @ to ask a question here.'
+                : 'Write a message below to start the conversation.'}
+            </p>
+            <p>Everyone in this room can read the replies.</p>
+            <Button
+              variant="text"
+              onClick={() =>
+                void team.navigate({
+                  app: 'work',
+                  roomId: room.id,
+                  newWork: true,
+                })
+              }
+            >
+              New work…
+            </Button>
+          </div>
         )}
         {messages.map((message) => {
           const run =
@@ -562,15 +478,15 @@ export function RoomTimeline({
               : (agent?.name ?? 'Agent');
           const work = lookup.pending.get(message.id) ?? [];
           const threadWork = lookup.threads.get(message.id);
-          const threadLabel = threadWork
-            ? `Open thread · ${runStatusLabel(threadWork.status)}`
+          const threadLabel = message.replyCount
+            ? `${message.replyCount} ${message.replyCount === 1 ? 'reply' : 'replies'}`
             : 'Reply in thread';
           const linked = message.taskId || run?.taskId || message.reviewId;
 
           function openMessageActions(button: HTMLButtonElement) {
             const actions: MenuItem[] = [
-              { label: 'Ask agent…', action: () => onAsk(message, run) },
               { label: 'Follow up…', action: () => onFollowUp(message) },
+              { label: 'Ask agent…', action: () => onAsk(message, run) },
               { label: 'Remember this…', action: () => onRemember(message) },
             ];
             if (message.reviewId && (message.taskId || run?.taskId))
@@ -578,7 +494,7 @@ export function RoomTimeline({
                 label: 'Open Review',
                 action: () => onReview(message.reviewId!),
               });
-            if (linked && !threadId)
+            if (linked && !threadId && !message.replyCount)
               actions.push({
                 label: threadLabel,
                 action: () => onThread(message.id),
@@ -703,14 +619,22 @@ export function RoomTimeline({
                     <Button onClick={() => onReview(message.reviewId!)}>
                       Open Review
                     </Button>
-                  ) : !threadId ? (
+                  ) : null}
+                  {!threadId && (!linked || Boolean(message.replyCount)) && (
                     <button
                       className="workspace-text-button"
                       onClick={() => onThread(message.id)}
                     >
                       {threadLabel}
                     </button>
-                  ) : null}
+                  )}
+                  {!threadId && threadWork && (
+                    <span
+                      className={`workspace-result-status state-${threadWork.status}`}
+                    >
+                      Thread · {runStatusLabel(threadWork.status)}
+                    </span>
+                  )}
                   <button
                     className="workspace-text-button workspace-message-more"
                     aria-label="More message actions"
@@ -750,7 +674,6 @@ export function RoomTimeline({
         available={available}
         resources={resources}
         onSource={onSource}
-        focusRequest={focusRequest}
       />
     </section>
   );

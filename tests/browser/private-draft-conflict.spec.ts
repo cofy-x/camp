@@ -4,6 +4,7 @@ import {
   library,
   mutate,
   newDocument,
+  openApp,
   owner,
   signIn,
   workspace,
@@ -178,7 +179,7 @@ test('two sessions compare a private draft conflict before explicitly replacing 
     await second.getByLabel('Username', { exact: true }).fill(owner.username);
     await second.getByLabel(/^Password/).fill(owner.password);
     await second.getByRole('button', { name: 'Sign In', exact: true }).click();
-    await expect(workspace(second)).toBeVisible();
+    await openApp(second, 'Discussion');
     if (isMobile)
       await workspace(second)
         .getByRole('combobox', { name: 'Room', exact: true })

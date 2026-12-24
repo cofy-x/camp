@@ -39,12 +39,19 @@ func (w *WorkItemState) RequestJudgment(question string) {
 	w.Question, w.QuestionKind = question, WorkQuestionJudgment
 }
 
-func (w WorkItem) PlanOperation(actor string, in WorkItemOperation, now time.Time) (WorkChange, error) {
-	if w.Revision != in.Revision {
-		return WorkChange{}, rejection.New("revision_conflict", "The work item changed. Reload it before deciding.")
+func (w WorkItemState) CheckChange(revision int64) error {
+	if w.Revision != revision {
+		return rejection.New("revision_conflict", "The work item changed. Reload it before deciding.")
 	}
 	if w.Terminal() {
-		return WorkChange{}, rejection.New("work_item_finished", "This work item is finished. Create a new matter to authorize further work.")
+		return rejection.New("work_item_finished", "This work item is finished. Create a new matter to authorize further work.")
+	}
+	return nil
+}
+
+func (w WorkItem) PlanOperation(actor string, in WorkItemOperation, now time.Time) (WorkChange, error) {
+	if err := w.CheckChange(in.Revision); err != nil {
+		return WorkChange{}, err
 	}
 	reason, source, err := in.auditReason()
 	if err != nil {

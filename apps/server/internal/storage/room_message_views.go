@@ -14,11 +14,11 @@ type MessageWorkOrigin struct {
 }
 
 // Batch one bounded message page instead of reading Task snapshots per message.
-func (s *Store) messageWorkOrigins(ctx context.Context, messages []Message) error {
-	return messageWorkOrigins(ctx, s.queries(), messages)
+func (s *Store) applyMessageViews(ctx context.Context, messages []Message) error {
+	return applyMessageViews(ctx, s.queries(), messages)
 }
 
-func messageWorkOrigins(ctx context.Context, q *sqlgen.Queries, messages []Message) error {
+func applyMessageViews(ctx context.Context, q *sqlgen.Queries, messages []Message) error {
 	if len(messages) == 0 {
 		return nil
 	}
@@ -30,17 +30,19 @@ func messageWorkOrigins(ctx context.Context, q *sqlgen.Queries, messages []Messa
 	if err != nil {
 		return err
 	}
-	rows, err := q.MessageWorkOrigins(ctx, string(raw))
+	rows, err := q.MessageViews(ctx, string(raw))
 	if err != nil {
 		return err
 	}
-	origins := make(map[string]string, len(rows))
+	views := make(map[string]sqlgen.MessageViewsRow, len(rows))
 	for _, row := range rows {
-		origins[row.ID] = row.WorkItemID
+		views[row.ID] = row
 	}
 	for i := range messages {
-		if id := origins[messages[i].ID]; id != "" {
-			messages[i].WorkOrigin = &MessageWorkOrigin{WorkItemID: id}
+		view := views[messages[i].ID]
+		messages[i].ReplyCount = view.ReplyCount
+		if view.WorkItemID != "" {
+			messages[i].WorkOrigin = &MessageWorkOrigin{WorkItemID: view.WorkItemID}
 		}
 	}
 	return nil

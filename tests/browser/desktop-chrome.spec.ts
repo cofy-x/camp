@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { Preferences } from '../../apps/dashboard/src/features/appearance/preferences';
 import {
+  campDesktop,
   createRoom,
+  inbox,
   inboxToggle,
   library,
   mutate,
@@ -13,45 +15,93 @@ import {
   workspace,
 } from './team-helpers';
 
-test('Control Strip shortcuts reopen the current app windows and fit beside Inbox', async ({
+test('window picker keeps focus on choices and returns to the same Work draft', async ({
+  page,
+  isMobile,
+}) => {
+  await signIn(page, 'desktop');
+  await campDesktop(page).getByRole('button', { name: 'New work…' }).click();
+  const goal = work(page).getByLabel('What needs to happen?', { exact: true });
+  await goal.fill('Keep this draft through window changes.');
+  await inboxToggle(page).click();
+  await openApp(page, 'Files');
+  await expect(library(page)).toHaveClass(/is-active/);
+  await openApp(page, 'Discussion');
+  await openApp(page, 'Work');
+  await expect(goal).toHaveValue('Keep this draft through window changes.');
+  await openApp(page, 'Discussion');
+  const menu = page
+    .getByRole('menubar')
+    .getByRole('menuitem', { name: 'Window', exact: true });
+  const toggle = page.getByRole('button', { name: 'Show All Windows' });
+  const show = async () => {
+    if (isMobile) {
+      await menu.tap();
+      await page
+        .getByRole('menu')
+        .getByRole('menuitem', { name: 'Show All Windows' })
+        .tap();
+    } else await toggle.click();
+  };
+  await show();
+  const picker = page.getByRole('group', { name: 'Choose a window' });
+  const choice = picker.getByRole('button', { name: 'Switch to New Work' });
+  await expect(picker.getByRole('button')).toHaveCount(2);
+  await expect(picker.locator('[aria-current]')).toBeFocused();
+  await expect(campDesktop(page)).toBeHidden();
+  await expect(work(page)).toHaveAttribute('inert', '');
+  await page.keyboard.press('Tab');
+
+  await expect(choice).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(isMobile ? menu : toggle).toBeFocused();
+
+  await show();
+  await page.keyboard.press('Shift+Tab');
+  await expect(choice).toBeFocused();
+  if (isMobile) await choice.tap();
+  else await page.keyboard.press('Enter');
+  await expect(picker).toBeHidden();
+  await expect(work(page)).toBeFocused();
+  await expect(goal).toHaveValue('Keep this draft through window changes.');
+});
+
+test('Control Strip switches between open windows and the desktop without duplicate pages', async ({
   page,
   isMobile,
 }, info) => {
   await signIn(page);
   const room = await createRoom(page, `Shortcut room ${info.project.name}`);
   const strip = page.getByRole('group', { name: 'Control Strip', exact: true });
-  const shortcut = (name: string) =>
-    strip.getByRole('button', { name: `Open ${name}`, exact: true });
-  const launch = async (name: string) => {
-    if (isMobile) await shortcut(name).tap();
-    else await shortcut(name).press('Enter');
+  const launch = async (name: string | RegExp) => {
+    const button = strip.getByRole('button', { name, exact: true });
+    if (isMobile) await button.tap();
+    else await button.press('Enter');
   };
   const composer = workspace(page).getByLabel(`Message ${room.name}`, {
     exact: true,
   });
   await composer.fill('Keep this Room draft while switching apps.');
-  await expect(shortcut('Workspace')).toHaveAttribute('aria-current', 'true');
-  await launch('Work');
+  await launch('Desktop');
+  await expect(campDesktop(page)).toBeVisible();
+  await expect(composer).toBeHidden();
+  await launch('Switch to Work');
   await expect(work(page)).toHaveClass(/is-active/);
-  await expect(shortcut('Work')).toHaveAttribute('aria-current', 'true');
-  await launch('Library');
-  await expect(library(page)).toHaveClass(/is-active/);
-  await expect(shortcut('Library')).toHaveAttribute('aria-current', 'true');
-  await launch('Workspace');
+  await inboxToggle(page).click();
+  await expect(strip.getByRole('button', { name: /Switch to/ })).toHaveCount(1);
+  await launch(/Switch to .*Discussion/);
   await expect(composer).toHaveValue(
     'Keep this Room draft while switching apps.',
   );
-  await launch('Work');
-  await expect(work(page)).toHaveCount(1);
-  await launch('Library');
-  await expect(library(page)).toHaveCount(1);
-
+  await launch('Switch to Inbox');
+  await inbox(page).getByRole('button', { name: 'Files', exact: true }).click();
+  await expect(library(page)).toHaveClass(/is-active/);
+  await expect(strip.getByRole('button', { name: /Switch to/ })).toHaveCount(1);
   if (isMobile) {
     await page.setViewportSize({ width: 320, height: 740 });
     const stripBounds = (await strip.boundingBox())!;
-    const inboxBounds = (await inboxToggle(page).boundingBox())!;
-    expect(stripBounds.x + stripBounds.width).toBeLessThan(inboxBounds.x);
-    await launch('Workspace');
+    expect(stripBounds.x + stripBounds.width).toBeLessThanOrEqual(320);
+    await openApp(page, 'Discussion');
     await expect(composer).toHaveValue(
       'Keep this Room draft while switching apps.',
     );
@@ -78,7 +128,7 @@ test('Control Strip visibility survives reload and keeps shortcuts after a faile
   await page.reload();
   await expect(handle).toHaveAttribute('aria-expanded', 'false');
   await expect(
-    strip.getByRole('button', { name: 'Open Work', exact: true }),
+    strip.getByRole('button', { name: 'Desktop', exact: true }),
   ).toHaveCount(0);
   await handle.press('Enter');
   await expect(handle).toHaveAttribute('aria-expanded', 'true');
@@ -123,7 +173,8 @@ test('desktop preference edits from two tabs preserve each other', async ({
     expect(reset.ok()).toBeTruthy();
     await page.reload();
     await other.goto('/');
-    await expect(workspace(other)).toBeVisible();
+    await openApp(other, 'Work');
+    await expect(work(other)).toBeVisible();
 
     await page.bringToFront();
     const handle = page
@@ -207,7 +258,7 @@ test('Getting Ready and administrator panels follow the active account role', as
     expect(accepted.ok()).toBe(true);
     const { user } = await accepted.json();
     await member.reload();
-    await expect(workspace(member)).toBeVisible();
+    await expect(campDesktop(member)).toBeVisible();
     const help = member.getByRole('menubar').getByRole('menuitem', {
       name: 'Help',
       exact: true,
@@ -272,93 +323,41 @@ test('Getting Ready and administrator panels follow the active account role', as
   }
 });
 
-test('Inbox palette restores focus and File names the selected desktop application', async ({
+test('Camp keeps one main surface and restores a draft after switching', async ({
   page,
-  isMobile,
-}, testInfo) => {
+}, info) => {
   await signIn(page);
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  const toggle = inboxToggle(page);
-  const panel = page.getByRole('region', { name: 'Your inbox', exact: true });
-  const activate = async (element: typeof toggle) =>
-    isMobile ? element.tap() : element.click();
-  await activate(toggle);
-  await expect(panel).toBeVisible();
-  const close = panel.getByRole('button', { name: 'Close inbox', exact: true });
-  await expect(close).toBeFocused();
-  await close.press('Escape');
-  await expect(panel).toHaveCount(0);
-  await expect(toggle).toBeFocused();
-  await toggle.press('Enter');
-  await activate(close);
-  await expect(toggle).toBeFocused();
-  await activate(toggle);
-  const menu = page
-    .getByRole('menubar')
-    .getByRole('menuitem', { name: 'File', exact: true });
-  await activate(menu);
-  await expect(panel).toHaveCount(0);
-  await expect(page.getByRole('menu')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await workspace(page)
-    .getByRole('button', { name: /^Close .*Workspace$/ })
+  const goal = work(page).getByLabel('What needs to happen?', { exact: true });
+  await goal.fill('Preserve this thought');
+  const bounds = await work(page).boundingBox();
+  await inboxToggle(page).click();
+  await expect(inbox(page)).toBeVisible();
+  await expect(work(page)).toBeHidden();
+  expect(await inbox(page).boundingBox()).toEqual(bounds);
+  await inbox(page)
+    .getByRole('tab', { name: /^Activity/ })
     .click();
-  await activate(
-    page
-      .getByRole('group', { name: 'Desktop icons' })
-      .getByRole('button', { name: 'Settings', exact: true }),
-  );
-  await activate(menu);
+  await inbox(page).getByRole('button', { name: 'Files', exact: true }).click();
+  await expect(library(page)).toBeVisible();
+  await expect(inbox(page)).toBeHidden();
+  expect(await library(page).boundingBox()).toEqual(bounds);
+  await inboxToggle(page).click();
   await expect(
-    page.getByRole('menuitem', { name: 'Open Settings', exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole('menuitem', { name: 'Open Settings', exact: true })
-    .click();
-  await expect(settings(page)).toBeVisible();
-  await activate(menu);
-  await page
-    .getByRole('menuitem', { name: 'Close Window', exact: true })
-    .click();
-  await expect(settings(page)).toHaveCount(0);
-  await activate(
-    page
-      .getByRole('group', { name: 'Desktop icons' })
-      .getByRole('button', { name: 'Library', exact: true }),
-  );
-  await activate(menu);
-  await expect(
-    page.getByRole('menuitem', { name: 'Open Library', exact: true }),
-  ).toBeVisible();
-  await page.keyboard.press('Escape');
-  await openApp(page, 'Workspace');
-  await activate(toggle);
-  await page.screenshot({ path: testInfo.outputPath('inbox-palette.png') });
-  expect(errors).toEqual([]);
+    inbox(page).getByRole('tab', { name: /^Activity/ }),
+  ).toHaveAttribute('aria-selected', 'true');
+  await page.screenshot({ path: info.outputPath('inbox-window.png') });
+  await inbox(page).getByRole('button', { name: 'Work', exact: true }).click();
+  await expect(goal).toHaveValue('Preserve this thought');
 });
 
-test('Room Work opens its application and Library history provides an explicit return', async ({
+test('Room Work opens its application and Files history provides an explicit return', async ({
   page,
 }, testInfo) => {
   await signIn(page);
   await createRoom(page, `Selected views ${testInfo.project.name}`);
-  const discussion = workspace(page).getByRole('button', {
-    name: 'Discussion',
-    exact: true,
-  });
-  const workShortcut = workspace(page).getByRole('button', {
-    name: 'Work',
-    exact: true,
-  });
-  await expect(discussion).toHaveAttribute('aria-pressed', 'true');
-  await expect(workShortcut).not.toHaveAttribute('aria-pressed');
-  await workShortcut.click();
+  await workspace(page).getByRole('button', { name: 'Back to Work' }).click();
   await expect(work(page)).toHaveClass(/is-active/);
-  await openApp(page, 'Workspace');
-  await discussion.press('Enter');
-  await expect(discussion).toHaveAttribute('aria-pressed', 'true');
-  await expect(workShortcut).not.toHaveAttribute('aria-pressed');
+  await openApp(page, 'Discussion');
   await workspace(page)
     .getByRole('button', { name: 'Files', exact: true })
     .click();
@@ -378,4 +377,165 @@ test('Room Work opens its application and Library history provides an explicit r
   await back.press('Enter');
   await expect(history).toBeVisible();
   await expect(library(page).locator('.camp-library-history')).toHaveCount(0);
+});
+
+test('touch targets extend beyond compact bevels without changing adjacent controls', async ({
+  page,
+  hasTouch,
+}) => {
+  test.skip(!hasTouch, 'Touch controls');
+  await signIn(page, 'desktop');
+  const window = work(page);
+  const create = campDesktop(page).getByRole('button', { name: 'New work…' });
+  const button = (await create.boundingBox())!;
+  expect(button.height).toBe(28);
+  await page.touchscreen.tap(button.x + button.width / 2, button.y - 2);
+  await expect(window.getByRole('form', { name: 'New work' })).toBeVisible();
+  const shade = window.getByRole('button', { name: 'Collapse New Work' });
+  const control = (await shade.boundingBox())!;
+  expect(control.width).toBe(13);
+  await page.touchscreen.tap(control.x - 4, control.y + control.height / 2);
+  await expect(
+    window.getByRole('button', { name: 'Expand New Work' }),
+  ).toBeVisible();
+});
+
+test('desktop isolates read errors and links a written report to its work', async ({
+  page,
+  isMobile,
+}) => {
+  await signIn(page);
+  const { rooms } = await (await page.request.get('/api/rooms')).json();
+  const room = rooms.find((item: { name: string }) => item.name === 'general');
+  const goal = 'Compare the two proposed schedules';
+  const created = await mutate(page, '/rooms/' + room.id + '/work-items', {
+    goal,
+    requestId: randomUUID(),
+  });
+  expect(created.ok()).toBeTruthy();
+  const { item } = await created.json();
+  let unavailable = true;
+  await page.route('**/api/desktop/overview', (route) =>
+    unavailable
+      ? route.fulfill({
+          status: 503,
+          json: { error: 'Activity is temporarily unavailable.' },
+        })
+      : route.fulfill({
+          json: {
+            runningCount: 0,
+            running: [],
+            recentResults: [1, 2, 3].map((index) => ({
+              workItemId: index === 3 ? item.id : 'example-' + index,
+              goal: index === 3 ? goal : 'Review schedule ' + index,
+              roomId: room.id,
+              roomName: room.name,
+              createdAt: item.createdAt,
+              source: 'report',
+              summary: 'Two milestones can be combined.',
+            })),
+          },
+        }),
+  );
+  await openApp(page, 'Show Desktop');
+  const surface = campDesktop(page);
+  const results = surface.getByRole('region', { name: 'Recent results' });
+  await expect(results.getByRole('alert')).toContainText(
+    'Activity is temporarily unavailable.',
+  );
+  await expect(
+    surface.getByRole('button', { name: 'Open Inbox' }),
+  ).toBeEnabled();
+  await expect(surface.getByRole('button', { name: 'Manage' })).toBeEnabled();
+  unavailable = false;
+  await results.getByRole('button', { name: 'Retry' }).click();
+  const report = results.getByRole('button').filter({ hasText: goal });
+  await expect(report).toBeHidden();
+  const more = results.getByRole('button', { name: 'Show 1 more' });
+  if (isMobile) await more.tap();
+  else await more.click();
+  await expect(report).toContainText('Two milestones');
+  await report.click();
+  await expect(work(page).getByRole('heading', { name: goal })).toBeVisible();
+  await work(page).getByRole('button', { name: 'Back to Desktop' }).click();
+  await expect(surface).toBeVisible();
+});
+
+test('Camp and Work share a private goal until explicitly recorded', async ({
+  page,
+}) => {
+  await signIn(page, 'desktop');
+  const desktop = campDesktop(page);
+  const field = desktop.getByRole('textbox', { name: 'What needs to happen?' });
+  const title = '整理本周的访谈记录';
+  const changes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/work-items'))
+      changes.push(request.postDataJSON().goal);
+  });
+  await field.fill(title);
+  await field.press('End');
+  await field.press('Shift+Enter');
+  await page.keyboard.insertText('保留原始录音');
+  const text = title + '\n保留原始录音';
+  await expect(field).toHaveValue(text);
+  await field.press('Enter');
+  const form = work(page).getByRole('form', { name: 'New work' });
+  const goal = form.getByLabel('What needs to happen?', { exact: true });
+  await expect(goal).toHaveValue(text);
+  await goal.fill(title);
+  await work(page).getByRole('button', { name: 'Back to Desktop' }).click();
+  await expect(field).toHaveValue(title);
+  await page.getByRole('button', { name: 'Close Camp', exact: true }).click();
+  await expect(desktop).toBeHidden();
+  await openApp(page, 'Show Desktop');
+  await expect(field).toHaveValue(title);
+  expect(changes).toEqual([]);
+  await desktop.getByRole('button', { name: 'New work…' }).click();
+  await expect(goal).toHaveValue(title);
+  await form.getByRole('button', { name: 'Keep track', exact: true }).click();
+  const detail = work(page).getByRole('region', { name: 'Work item detail' });
+  await expect(detail).toContainText(title);
+  expect(changes).toEqual([title]);
+  await detail.getByRole('button', { name: 'Back to Desktop' }).click();
+  await expect(field).toHaveValue('');
+});
+
+test('the Camp window can move, resize, zoom and shade without covering app icons', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, 'Phone windows fit the viewport');
+  await signIn(page, 'desktop');
+  const frame = page.getByRole('region', { name: 'Camp', exact: true });
+  const original = (await frame.boundingBox())!;
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+  const moved = { ...original, x: original.x + 48, y: original.y - 22 };
+  await drag(original.x + 150, original.y + 10, 48, -22);
+  await expect.poll(() => frame.boundingBox()).toEqual(moved);
+  const resized = {
+    ...moved,
+    width: moved.width + 50,
+    height: moved.height + 32,
+  };
+  await drag(moved.x + moved.width - 4, moved.y + moved.height - 4, 50, 32);
+  await expect.poll(() => frame.boundingBox()).toEqual(resized);
+  await frame.getByRole('button', { name: 'Zoom Camp' }).click();
+  await expect(page.getByRole('group', { name: 'Desktop icons' })).toBeHidden();
+  await frame.getByRole('button', { name: 'Restore Camp' }).click();
+  await expect.poll(() => frame.boundingBox()).toEqual(resized);
+  await frame.getByRole('button', { name: 'Collapse Camp' }).click();
+  await expect(campDesktop(page)).toBeHidden();
+  await frame.getByRole('button', { name: 'Expand Camp' }).click();
+  await expect(campDesktop(page)).toBeVisible();
+  const icons = page.getByRole('group', { name: 'Desktop icons' });
+  await icons.getByRole('button', { name: 'Work', exact: true }).dblclick();
+  await expect(work(page)).toBeVisible();
+  await openApp(page, 'Show Desktop');
+  await expect.poll(() => frame.boundingBox()).toEqual(resized);
 });

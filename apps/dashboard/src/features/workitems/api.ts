@@ -3,6 +3,7 @@ import type {
   GitHubDeliverySpec,
 } from '../github-delivery/api';
 import { request } from '../../shared/api/http';
+import type { FileVersion } from '../../shared/content/fileVersion';
 
 export interface WorkBudget {
   maxEvaluations: number;
@@ -37,7 +38,16 @@ export type CurrentWorkDecision =
     }
   | { kind: 'judgment' | 'completion'; text: string };
 
-export interface WorkItem {
+export interface WorkFilePage {
+  manualFiles?: (FileVersion & {
+    attachedByUserId: string;
+    attachedByName: string;
+    createdAt: string;
+  })[];
+  manualFilesBefore?: number;
+}
+
+export interface WorkItem extends WorkFilePage {
   completionWait?: 'work_result' | 'delivery';
   projectRevision?: number;
   githubDelivery?: GitHubDelivery;
@@ -183,11 +193,13 @@ export type WorkActionName =
   | 'stop'
   | 'delegate'
   | 'attach'
+  | 'attach_file'
   | 'follow'
   | 'unfollow'
   | 'authorize';
 
 export interface WorkActionInput {
+  file?: FileVersion;
   deliveryRevision?: number;
   completionMode?: 'automatic' | 'human';
   completionCriteria?: string;
@@ -314,6 +326,7 @@ export const decisionLabel: Record<string, string> = {
   complete: 'Complete work item',
   cancel: 'Cancel work item',
   evidence: 'Add evidence',
+  attach_file: 'Attach shared file',
   answer: 'Record judgment',
   follow: 'Follow conversation',
   unfollow: 'Stop following conversation',

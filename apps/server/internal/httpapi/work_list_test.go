@@ -6,11 +6,51 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
+
+func TestWorkDesktopHTTPGoalSearch(t *testing.T) {
+	f := newTeamFixture(t)
+	goals := []string{"First QA 核对 50%_折扣", "Second Qa 核对 50%_折扣", "QA 核对 50X_折扣", "QA 核对 50%X折扣"}
+	for index, goal := range goals {
+		requireHTTP(t, teamRequest(t, f, f.adminCookie, "POST", "/api/rooms/"+f.room.ID+"/work-items", map[string]any{
+			"requestId": fmt.Sprintf("search-work-%d", index), "goal": goal, "completionCriteria": goals[0],
+		}), 200)
+	}
+	read := func(query string) storage.WorkListPage {
+		t.Helper()
+		response := teamRequest(t, f, f.memberCookie, "GET", "/api/work-items?"+query, nil)
+		requireHTTP(t, response, 200)
+		var page storage.WorkListPage
+		if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	const needle = "qa 核对 50%_折"
+	if own := read("q=" + url.QueryEscape(needle)); len(own.Items) != 0 {
+		t.Fatal("search bypassed owner filter", own)
+	}
+	first := read("scope=team&limit=1&q=" + url.QueryEscape("　"+needle+" "))
+	if len(first.Items) != 1 || first.Items[0].Goal != goals[1] || !first.HasMore {
+		t.Fatal(first)
+	}
+	next := "scope=team&limit=1&cursor=" + url.QueryEscape(first.NextCursor)
+	if second := read(next + "&q=" + url.QueryEscape(needle)); len(second.Items) != 1 || second.Items[0].Goal != goals[0] || second.HasMore {
+		t.Fatal(second)
+	}
+	if unfiltered := read("scope=team&q=+"); len(unfiltered.Items) != len(goals) {
+		t.Fatal(unfiltered)
+	}
+	read("q=" + url.QueryEscape(" "+strings.Repeat("审", 128)+" "))
+	for _, invalid := range []string{next, next + "&q=qa", "q=a&q=b", "q=%FF", "q=%ZZ", "q=" + url.QueryEscape(strings.Repeat("审", 129))} {
+		requireHTTP(t, teamRequest(t, f, f.memberCookie, "GET", "/api/work-items?"+invalid, nil), 400)
+	}
+}
 
 func TestWorkDesktopHTTPDefaultsCursorAndCurrentAuthority(t *testing.T) {
 	f := newTeamFixture(t)

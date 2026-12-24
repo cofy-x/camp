@@ -15,7 +15,10 @@ import { useRead, useReadStore } from '../shared/reads/useRead';
 import type { Message, Reference, Run } from '../features/workspace/api';
 import type { WorkspaceEvent } from '../shared/reads/invalidation';
 import type { SourceEvent } from '../features/source-events/api';
+import type { FileVersion } from '../shared/content/fileVersion';
 import type { AttentionPage } from '../features/attention/api';
+
+export type WorkReturn = 'inbox' | 'desktop';
 
 export type NavigationTarget =
   | {
@@ -40,8 +43,12 @@ export type NavigationTarget =
       sourceMessage?: Message;
       sourceEvent?: SourceEvent;
       taskId?: string;
-      view?: 'needs_me';
+      newWork?: true;
+      agentId?: string;
+      returnTo?: WorkReturn;
+      suggestedFile?: FileVersion;
     }
+  | { app: 'inbox'; activity?: true }
   | {
       app: 'library';
       resourceId?: string;
@@ -49,10 +56,17 @@ export type NavigationTarget =
       contextRoomId?: string;
       commit?: string;
       requestReview?: true;
+      fromWorkId?: string;
+      createDocument?: true;
     }
   | { app: 'agents'; agentId?: string }
-  | { app: 'runners'; runnerId?: string; connect?: boolean }
-  | { app: 'settings'; section?: string };
+  | { app: 'runners'; runnerId?: string; connect?: boolean; fromDesktop?: true }
+  | {
+      app: 'settings';
+      section?: string;
+      roomId?: string;
+      fromDiscussion?: true;
+    };
 
 export type NavigationIntent = NavigationTarget & { revision: number };
 
@@ -68,6 +82,7 @@ interface TeamState {
   navigation: NavigationIntent | null;
   navigate: (value: NavigationTarget) => Promise<boolean>;
   cancelNavigation: () => void;
+  releaseNavigation: (revision: number) => void;
   getNavigationRevision: () => number;
   navigationError: string;
   refresh: () => void;
@@ -124,6 +139,12 @@ export function TeamProvider({
   const refresh = useCallback(() => store.invalidateAll(), [store]);
   const cancelNavigation = useCallback(() => {
     navigationRequest.current++;
+  }, []);
+  // A fresh window must not repeat a command from a window that was closed.
+  const releaseNavigation = useCallback((revision: number) => {
+    setNavigation((current) =>
+      current?.revision === revision ? null : current,
+    );
   }, []);
   const getNavigationRevision = useCallback(
     () => navigationRequest.current,
@@ -232,10 +253,7 @@ export function TeamProvider({
         return false;
       }
       setNavigationError('');
-      setNavigation((current) => ({
-        ...target,
-        revision: (current?.revision ?? 0) + 1,
-      }));
+      setNavigation({ ...target, revision: request });
       openApp(target.app ?? 'workspace');
       return true;
     },
@@ -255,6 +273,7 @@ export function TeamProvider({
       navigationError,
       navigate,
       cancelNavigation,
+      releaseNavigation,
       getNavigationRevision,
       refresh,
       readRoom,
@@ -273,6 +292,7 @@ export function TeamProvider({
       navigationError,
       navigate,
       cancelNavigation,
+      releaseNavigation,
       getNavigationRevision,
       refresh,
       readRoom,

@@ -36,10 +36,7 @@ func currentWorkItemDetails(ctx context.Context, q *sqlgen.Queries, w orchestrat
 			w.Decisions = append(w.Decisions, decision)
 		}
 	}
-	if err := populateWorkWatches(ctx, q, &w); err != nil {
-		return w, err
-	}
-	err := populateWorkView(ctx, q, &w)
+	err := populateWorkDetail(ctx, q, &w)
 	return w, err
 }
 

@@ -29,6 +29,20 @@ type RecoveryControl = {
   target?: 'activity' | 'start';
 };
 
+export function isTrackingWork(item: WorkItem) {
+  return (
+    (item.status === 'open' || item.status === 'waiting') &&
+    !item.policyId &&
+    !item.activeTaskId &&
+    !item.result &&
+    !item.execution &&
+    !item.githubDelivery &&
+    !item.completionWait &&
+    !item.currentDecision &&
+    !item.workRecovery
+  );
+}
+
 export function workItemCommands({
   item,
   user,
@@ -144,63 +158,68 @@ export function workItemCommands({
 
   function menuItems() {
     const items: MenuItem[] = [];
-    if (editable && !closing) {
-      items.push(
+    if (editable && !closing && item) {
+      const trackingOverview =
+        selectedView === 'overview' && isTrackingWork(item);
+      if (!item.activeTaskId) {
+        if (question?.kind === 'completion') {
+          items.push({ label: 'Reply…', action: () => manage('reply') });
+        } else if (
+          recovery &&
+          !item.result &&
+          recoveryControl?.target !== 'start'
+        ) {
+          items.push({ label: 'Start work…', action: () => manage('start') });
+        } else if (item.result) {
+          items.push({
+            label: 'Request changes…',
+            action: () => manage('changes'),
+          });
+        }
+        if (
+          !trackingOverview &&
+          !item.completionWait &&
+          question?.kind !== 'completion' &&
+          (!item.result || item.completionMode !== 'human')
+        )
+          items.push({ label: 'Mark done…', action: () => manage('complete') });
+        if (!item.completionWait && !question)
+          items.push({
+            label: item.policyId ? 'Schedule follow-up…' : 'Set reminder…',
+            action: () => manage('reminder'),
+          });
+      }
+      if (!trackingOverview)
+        items.push({ label: 'Add context…', action: () => manage('context') });
+      if (item.watches?.some((watch) => watch.enabled))
+        items.push({
+          label: 'Linked conversations…',
+          action: () => manage('following'),
+        });
+      const settings: MenuItem[] = [
         { label: 'Allowance and access…', action: () => manage('allowance') },
-        {
+      ];
+      if (!item.activeTaskId)
+        settings.push({
           label: 'Completion…',
-          disabled: Boolean(item?.activeTaskId),
           action: () => manage('completion'),
-        },
-        {
-          label: item?.policyId ? 'Schedule follow-up…' : 'Set reminder…',
-          disabled: Boolean(item?.activeTaskId),
-          action: () => manage('reminder'),
-        },
-        { label: 'Add context…', action: () => manage('context') },
-        { label: 'Following…', action: () => manage('following') },
-        ...(policies.some(
+        });
+      if (
+        item.policyId ||
+        policies.some(
           (policy) =>
             policy.enabled &&
             policy.mode === 'auto' &&
             policy.ownerUserId === user.id,
-        ) || item?.policyId
-          ? [
-              {
-                label: 'Automatic follow-up…',
-                disabled: !contextReady,
-                action: () => manage('automatic'),
-              },
-            ]
-          : []),
-        {
-          label: item?.activeTaskId ? 'Stop work…' : 'Stop following up…',
-          action: () => manage('stop'),
-        },
-      );
-    }
-    if (editable && !closing && item && !item.activeTaskId) {
-      if (recovery && !item.result && recoveryControl?.target !== 'start')
-        items.push({ label: 'Start work…', action: () => manage('start') });
-      if (item.result && question?.kind !== 'completion')
-        items.push({
-          label: 'Request changes…',
-          action: () => manage('changes'),
-        });
-      if (
-        !item.completionWait &&
-        question?.kind !== 'completion' &&
-        (!item.result || item.completionMode !== 'human')
+        )
       )
-        items.push({ label: 'Mark done…', action: () => manage('complete') });
-    }
-    if (editable && !closing && question && !item?.activeTaskId) {
-      items.push({
-        label: 'Answer and start work…',
-        action: () => manage('continue'),
-      });
-      if (question.kind === 'completion')
-        items.push({ label: 'Reply…', action: () => manage('reply') });
+        settings.push({
+          label: 'Automatic follow-up…',
+          disabled: !contextReady,
+          action: () => manage('automatic'),
+        });
+      items.push({ label: 'Work settings', children: settings });
+      items.push({ separator: true });
     }
     const delivery = item?.githubDelivery;
     if (
@@ -236,6 +255,12 @@ export function workItemCommands({
       action: refresh,
     });
 
+    if (editable && !closing) {
+      items.push(
+        { separator: true },
+        { label: 'Stop work…', action: () => manage('stop') },
+      );
+    }
     return items;
   }
 

@@ -140,7 +140,7 @@ test('Work opens human review of its exact published file and follows its delive
     await reviewer
       .getByRole('button', { name: 'Join Team', exact: true })
       .click();
-    await expect(workspace(reviewer)).toBeVisible();
+    await expect(work(reviewer)).toBeVisible();
     const { user } = await read<{ user: { id: string } }>(
       reviewer,
       '/auth/status',

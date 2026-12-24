@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, type Page, type TestInfo } from '@playwright/test';
 import { readBrowserManifest } from './browser-fixture';
+import { openApp, work } from './team-helpers';
 
 export async function remoteBrowserEnvironment(
   info: TestInfo,
@@ -76,7 +77,7 @@ export async function remoteBrowserEnvironment(
   return {
     origin,
     directory,
-    async setup(page: Page) {
+    async setup(page: Page, identity?: { teamName: string; name: string }) {
       const account = {
         username: 'remote-owner',
         password: `Private browser ${randomUUID()}`,
@@ -84,7 +85,7 @@ export async function remoteBrowserEnvironment(
       await page.goto(origin);
       await page
         .getByLabel('Team name', { exact: true })
-        .fill('Remote browser team');
+        .fill(identity?.teamName ?? 'Remote browser team');
       await page
         .getByLabel(/^Setup token/)
         .fill(
@@ -95,15 +96,19 @@ export async function remoteBrowserEnvironment(
             )
           ).trim(),
         );
-      await page.getByLabel('Your name', { exact: true }).fill('Remote Owner');
+      await page
+        .getByLabel('Your name', { exact: true })
+        .fill(identity?.name ?? 'Remote Owner');
       await page.getByLabel('Username', { exact: true }).fill(account.username);
       await page.getByLabel(/^Password/).fill(account.password);
       await page
         .getByRole('button', { name: 'Create Team', exact: true })
         .click();
       await expect(
-        page.getByRole('region', { name: 'general — Workspace', exact: true }),
+        page.getByRole('main', { name: 'Camp desktop' }),
       ).toBeVisible();
+      await openApp(page, 'Work');
+      await expect(work(page)).toBeVisible();
       return account;
     },
     async join(name: string, token: string) {

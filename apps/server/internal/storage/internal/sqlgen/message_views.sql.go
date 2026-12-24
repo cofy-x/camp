@@ -9,32 +9,38 @@ import (
 	"context"
 )
 
-const messageWorkOrigins = `-- name: MessageWorkOrigins :many
-SELECT m.id,w.id AS work_item_id
+const messageViews = `-- name: MessageViews :many
+SELECT m.id, CAST(coalesce(w.id,'') AS TEXT) AS work_item_id,
+ CAST(CASE WHEN m.thread_root_id IS NULL THEN
+  (SELECT count(*) FROM messages reply WHERE reply.room_id=m.room_id AND reply.thread_root_id=m.id)
+ ELSE 0 END AS INTEGER) AS reply_count
 FROM messages m
-JOIN collaboration_tasks t ON t.id=m.task_id AND t.room_id=m.room_id
-JOIN work_item_tasks link ON link.task_id=t.id
-JOIN work_items w ON w.id=link.work_item_id AND w.room_id=m.room_id
-WHERE m.id IN (SELECT CAST(value AS TEXT) FROM json_each(?1))
+LEFT JOIN collaboration_tasks t ON t.id=m.task_id AND t.room_id=m.room_id
  AND m.id=CAST(json_extract(t.snapshot,'$.originMessageId') AS TEXT)
+LEFT JOIN work_item_tasks link ON link.task_id=t.id
+LEFT JOIN work_items w ON w.id=link.work_item_id AND w.room_id=m.room_id
  AND w.id=CAST(json_extract(t.snapshot,'$.workItemId') AS TEXT)
+WHERE m.id IN (SELECT CAST(value AS TEXT) FROM json_each(?1))
 `
 
-type MessageWorkOriginsRow struct {
+type MessageViewsRow struct {
 	ID         string
 	WorkItemID string
+	ReplyCount int64
 }
 
-func (q *Queries) MessageWorkOrigins(ctx context.Context, messageIds interface{}) ([]MessageWorkOriginsRow, error) {
-	rows, err := q.db.QueryContext(ctx, messageWorkOrigins, messageIds)
+// Count replies via message_thread for just the visible roots, independently
+// of the current thread page, Run activity and Work membership.
+func (q *Queries) MessageViews(ctx context.Context, messageIds interface{}) ([]MessageViewsRow, error) {
+	rows, err := q.db.QueryContext(ctx, messageViews, messageIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []MessageWorkOriginsRow{}
+	items := []MessageViewsRow{}
 	for rows.Next() {
-		var i MessageWorkOriginsRow
-		if err := rows.Scan(&i.ID, &i.WorkItemID); err != nil {
+		var i MessageViewsRow
+		if err := rows.Scan(&i.ID, &i.WorkItemID, &i.ReplyCount); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

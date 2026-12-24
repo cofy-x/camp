@@ -250,9 +250,11 @@ func TestUploadedOriginalIsVisibleImmutableAndCopyable(t *testing.T) {
 	for _, item := range items {
 		if item.ID == originalID {
 			found = true
-			if !item.Immutable || item.Name != "source.bin" || item.Source == nil || item.Source.Commit != commit || item.Source.Origin != "upload" || item.Source.UploadedByUserID != receipt.Reference.UploadedByUserID {
+			if !item.Immutable || item.UploadRoomID != room.ID || item.Name != "source.bin" || item.Source == nil || item.Source.Commit != commit || item.Source.Origin != "upload" || item.Source.UploadedByUserID != receipt.Reference.UploadedByUserID {
 				t.Fatalf("incorrect original metadata: %+v", item)
 			}
+		} else if item.UploadRoomID != "" {
+			t.Fatalf("working resource attributed to an upload: %+v", item)
 		}
 	}
 	if !found {

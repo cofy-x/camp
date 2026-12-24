@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import {
   createRoom,
-  inboxToggle,
+  inbox,
   mutate,
   openApp,
   openWorkAction,
@@ -156,15 +156,15 @@ test('optional delivery stays quiet until opened and keeps public merge and rele
     return route.fulfill({ json: { repositories: [repository] } });
   });
   await openApp(page, 'Work');
-  await work(page)
-    .getByRole('button', { name: 'New work…', exact: true })
-    .click();
+  await openWorkAction(page, 'New work…');
   await work(page)
     .getByRole('combobox', { name: 'Room', exact: true })
     .selectOption(room.id);
   await work(page)
     .getByLabel('What needs to happen?', { exact: true })
     .fill('Improve the release notes');
+  await expect(work(page).locator('.work-grant-limits')).toHaveCount(0);
+  await work(page).getByRole('checkbox', { name: 'Delegate to AI' }).check();
   await expect(work(page).locator('.work-grant-limits').first()).toBeVisible();
   expect(reads).toBe(0);
   await work(page).getByText('Delivery', { exact: true }).click();
@@ -180,6 +180,9 @@ test('optional delivery stays quiet until opened and keeps public merge and rele
     .selectOption('release');
   await work(page).getByLabel('Release tag', { exact: true }).fill('v0.1.1');
   await work(page).getByText('Delivery', { exact: true }).click();
+  await expect(
+    work(page).getByText('GitHub · Merge and release', { exact: true }),
+  ).toBeVisible();
   await expect(
     work(page).getByText(
       'Public example/notes · main · Merge and release v0.1.1 after CI',
@@ -318,9 +321,8 @@ test('Needs me opens uncertain GitHub delivery for receipt recovery @work-loop',
     },
   );
   await page.reload();
-  await inboxToggle(page).click();
-  await page
-    .getByRole('region', { name: 'Your inbox', exact: true })
+  await openApp(page, 'Inbox');
+  await inbox(page)
     .getByRole('button', { name: /Improve the notes app/ })
     .click();
   await expect(

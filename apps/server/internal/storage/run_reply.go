@@ -24,7 +24,7 @@ func (s *Store) GetRunReply(ctx context.Context, id string) (*Message, error) {
 		return nil, err
 	}
 	messages := []Message{message}
-	if err = s.messageWorkOrigins(ctx, messages); err != nil {
+	if err = s.applyMessageViews(ctx, messages); err != nil {
 		return nil, err
 	}
 	return &messages[0], nil

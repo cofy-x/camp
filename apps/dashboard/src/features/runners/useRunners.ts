@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useRead } from '../../shared/reads/useRead';
-import type { Runner, RunnerSource } from './api';
+import type { EnrollmentRecord, Runner, RunnerSource } from './api';
 
 export function useRunners() {
   const {
@@ -23,4 +23,10 @@ export function useRunnerSources(runnerId: string | undefined, enabled = true) {
     runnerId ? `/runners/${encodeURIComponent(runnerId)}/sources` : null,
     { enabled },
   );
+}
+
+export function useRunnerEnrollments(enabled: boolean) {
+  return useRead<{ enrollments: EnrollmentRecord[] }>('/runner-enrollments', {
+    enabled,
+  });
 }

@@ -202,13 +202,9 @@ async function fixture(page: Page) {
   await expect(
     detail(page).getByRole('button', { name: 'View progress', exact: true }),
   ).toBeVisible();
-  await work(page)
-    .getByRole('button', { name: 'More work actions', exact: true })
-    .click();
   await expect(
-    page.getByRole('menuitem', { name: 'Stop work…', exact: true }),
+    detail(page).getByRole('button', { name: 'Stop work…', exact: true }),
   ).toBeEnabled();
-  await page.keyboard.press('Escape');
   return {
     room,
     get item() {
@@ -225,7 +221,9 @@ async function fixture(page: Page) {
 }
 
 async function stopDraft(page: Page, text: string) {
-  await openWorkAction(page, 'Stop work…');
+  await detail(page)
+    .getByRole('button', { name: 'Stop work…', exact: true })
+    .click();
   const note = detail(page).getByRole('textbox', {
     name: 'Note (optional)',
     exact: true,

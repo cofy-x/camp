@@ -13,11 +13,10 @@ import {
 
 async function showLibrarySources(win: Locator) {
   await expect(
-    win.getByRole('button', { name: 'More Library actions', exact: true }),
+    win.getByRole('button', { name: 'More Files actions', exact: true }),
   ).toBeVisible();
-  const sources = win.getByRole('button', { name: 'Sources', exact: true });
-  if (await sources.isVisible()) await sources.click();
-  return win.getByRole('complementary', { name: 'Library resources' });
+  await win.getByRole('button', { name: 'Sources', exact: true }).click();
+  return win.getByRole('complementary', { name: 'Files resources' });
 }
 
 test('a lost working copy response is recovered without another write after reload', async ({
@@ -63,7 +62,7 @@ test('a lost working copy response is recovered without another write after relo
     win.getByText('Working copy save unconfirmed.', { exact: false }),
   ).toBeVisible();
   await page.reload();
-  await openApp(page, 'Library');
+  await openApp(page, 'Files');
   await win.getByRole('button', { name: 'Check Saved Publication' }).click();
   await expect(
     win.getByText('Working copy saved.', { exact: true }),
@@ -247,7 +246,7 @@ test('an uncertain document publish retries its frozen text after reload and pre
   ).toBeTruthy();
 
   await page.reload();
-  await openApp(page, 'Library');
+  await openApp(page, 'Files');
   await (
     await showLibrarySources(win)
   )

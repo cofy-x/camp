@@ -1,7 +1,8 @@
 import { useId } from 'react';
 import { Button, Checkbox, Select } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
-import type { Agent } from '../workspace/api';
+import { useAccount } from '../../team/AuthContext';
+import type { Agent, WorkspaceStatus } from '../workspace/api';
 import type { WorkItemDefaults } from './api';
 import type { useWorkExecution } from './useWorkExecution';
 
@@ -46,6 +47,54 @@ export function workAgentSummary(agents: Agent[]) {
   return labels.join(', ') || 'Choose an Agent';
 }
 
+export type WorkAvailability = Pick<WorkspaceStatus, 'available' | 'reason'> & {
+  retry?: () => Promise<void>;
+};
+
+export function workStartBlock(
+  members: Agent[],
+  availability?: WorkAvailability,
+) {
+  if (availability?.available === false) return availability;
+  if (!members.some((agent) => agent.enabled))
+    return { available: false, reason: 'No available Agents in this Room.' };
+}
+
+export function WorkSetupNotice({
+  roomId,
+  blocked,
+  id,
+}: {
+  roomId: string;
+  blocked: WorkAvailability;
+  id?: string;
+}) {
+  const { navigate } = useTeam();
+  const { user } = useAccount();
+  return (
+    <div className="work-execution-notice app-error" role="alert" id={id}>
+      <span>
+        <strong>Start work unavailable.</strong> {blocked.reason}
+      </span>
+      {blocked.retry ? (
+        <Button onClick={() => void blocked.retry?.()}>
+          Retry availability
+        </Button>
+      ) : (
+        user.role === 'admin' && (
+          <Button
+            onClick={() =>
+              void navigate({ app: 'settings', section: 'readiness', roomId })
+            }
+          >
+            Open Getting Ready
+          </Button>
+        )
+      )}
+    </div>
+  );
+}
+
 export function WorkGrant({
   members,
   selected,
@@ -58,6 +107,7 @@ export function WorkGrant({
   editable = true,
   policyScoped = false,
   showTotalAllowance = false,
+  completionMode,
   execution,
   executionNoticeId,
 }: WorkParticipantsProps & {
@@ -66,6 +116,7 @@ export function WorkGrant({
   editable?: boolean;
   policyScoped?: boolean;
   showTotalAllowance?: boolean;
+  completionMode: 'automatic' | 'human' | undefined;
   execution?: ReturnType<typeof useWorkExecution>;
   executionNoticeId?: string;
 }) {
@@ -121,7 +172,14 @@ export function WorkGrant({
         {showTotalAllowance && requests !== undefined && (
           <span>{requests} model requests total</span>
         )}
+      </p>
+      <p className="work-grant-effects">
         <span>Team-visible draft</span>
+        <span>
+          {completionMode === 'automatic'
+            ? 'AI can mark this work complete'
+            : "You'll confirm completion"}
+        </span>
       </p>
       {execution && (
         <ExecutionNotice

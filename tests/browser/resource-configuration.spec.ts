@@ -29,7 +29,7 @@ async function editor(page: Page, name: string) {
   const win = library(page);
   await expect(win.getByText('No files yet', { exact: true })).toBeVisible();
   await win
-    .getByRole('button', { name: 'More Library actions', exact: true })
+    .getByRole('button', { name: 'More Files actions', exact: true })
     .click();
   await page
     .getByRole('menuitem', { name: 'Environment…', exact: true })
@@ -253,7 +253,7 @@ test('an uncertain save keeps its payload until the user can verify saved settin
     await expect(
       panel.getByRole('button', { name: 'Save', exact: true }),
     ).toBeDisabled();
-    // The successful write emits a background Library refresh even though its
+    // The successful write emits a background Files refresh even though its
     // response and the direct readback are lost. Replacing the frozen draft
     // here could later label a different form as the confirmed saved payload.
     await expect(

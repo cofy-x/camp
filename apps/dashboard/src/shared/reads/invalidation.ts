@@ -58,6 +58,10 @@ export function affectedRead(path: string, event: WorkspaceEvent): boolean {
         type,
       )
     );
+  if (route === '/desktop/overview')
+    return /^(work_item\.|room\.updated|task\.|run\.(queued|updated|finished)|resource\.updated|agent\.updated)/.test(
+      type,
+    );
   if (route === '/rooms')
     return /^(room\.|message\.|membership\.|task\.|run\.(queued|finished)|resource\.)/.test(
       type,

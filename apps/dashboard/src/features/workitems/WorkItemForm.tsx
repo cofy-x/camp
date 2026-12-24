@@ -1,42 +1,75 @@
+import { useWorkFieldFocus } from './useWorkFieldFocus';
 import { GitHubDeliverySummary } from '../github-delivery/GitHubDeliverySummary';
 import { useId, useRef, useState } from 'react';
 import { Button, Checkbox, Radio } from '@cofy-x/camp-platinum';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
+import { useGlobalWorkDraft } from './GlobalWorkDraft';
 import { useAccount } from '../../team/AuthContext';
-import { useTeam } from '../../team/TeamContext';
 import { DraftRecovery } from '../../team/DraftRecovery';
-import type { Agent, Message, WorkspaceStatus } from '../workspace/api';
+import type { Agent, Message } from '../workspace/api';
 import type { SourceEvent } from '../source-events/api';
 import type { AutomationPolicy } from '../automation/api';
 import { useWorkItemOperation } from './useWorkItemOperation';
 import { WorkCreationOptions } from './WorkCreationOptions';
-import { WorkGrant, suggestedParticipants } from './WorkGrant';
+import {
+  WorkGrant,
+  WorkSetupNotice,
+  workStartBlock,
+  suggestedParticipants,
+  type WorkAvailability,
+} from './WorkGrant';
 import { useWorkDefaults } from './useWorkDefaults';
 import { useWorkExecution } from './useWorkExecution';
 import {
+  recordingInput,
   matchesCreationDraft,
   matchesWorkDefaults,
   workDefaultsFields,
-  type WorkDefaultsFields,
+  type CreationDraft,
+  type CreateDraft,
 } from './creationDraft';
-import type { WorkItem, WorkItemInput } from './api';
+import type { WorkItem } from './api';
 import { utcDateTime } from './workSettings';
 import './new-work.css';
 
-type CreateDraft = Omit<WorkItemInput, 'requestId'> & {
-  expiryEdited?: boolean;
-  projectDefaultsPending?: boolean;
-  customDefaults?: WorkDefaultsFields;
-};
+interface FormProps {
+  roomId: string;
+  globalDraft?: boolean;
+  compact?: boolean;
+  assignedAgentId?: string;
+  contextReady?: boolean;
+  members: Agent[];
+  policies: AutomationPolicy[];
+  defaultAgentId?: string;
+  sourceEvent?: SourceEvent;
+  sourceMessage?: Message;
+  availability?: WorkAvailability;
+  onCreated: (item: WorkItem, fromRoom: string) => void;
+}
 
-type UnassignedDraft = {
-  goal: string;
-  rooms: Record<string, Omit<CreateDraft, 'goal'>>;
-};
+export function WorkItemForm(props: FormProps) {
+  if (props.globalDraft) return <GlobalForm {...props} />;
+  const scope = props.sourceMessage?.id ?? props.sourceEvent?.id ?? 'manual';
+  const draftKey = `work-item-create:${props.roomId}:${scope}`;
+  return <ScopedForm key={draftKey} {...props} draftKey={draftKey} />;
+}
 
-export function WorkItemForm({
+function GlobalForm(props: FormProps) {
+  const draft = useGlobalWorkDraft();
+  return <WorkFields {...props} draft={draft} />;
+}
+
+function ScopedForm({ draftKey, ...props }: FormProps & { draftKey: string }) {
+  const draft = usePrivateDraft<CreationDraft>('conversation', draftKey, null);
+  return <WorkFields {...props} draft={draft} />;
+}
+
+function WorkFields({
+  draft,
   roomId,
   globalDraft = false,
+  compact = false,
+  assignedAgentId,
   contextReady = true,
   members,
   policies,
@@ -45,47 +78,31 @@ export function WorkItemForm({
   sourceMessage,
   availability,
   onCreated,
-  onClose,
-  showHeader = true,
-}: {
-  roomId: string;
-  globalDraft?: boolean;
-  contextReady?: boolean;
-  members: Agent[];
-  policies: AutomationPolicy[];
-  defaultAgentId?: string;
-  sourceEvent?: SourceEvent;
-  sourceMessage?: Message;
-  availability?: Pick<WorkspaceStatus, 'available' | 'reason'> & {
-    retry?: () => Promise<void>;
-  };
-  onCreated: (item: WorkItem, fromRoom: string) => void;
-  onClose: () => void;
-  showHeader?: boolean;
-}) {
+}: FormProps & { draft: ReturnType<typeof useGlobalWorkDraft> }) {
   const { user } = useAccount();
-  const { navigate } = useTeam();
   const goalId = useId();
   const startNoticeId = useId();
   const recordNoticeId = useId();
   const settingsModeId = useId();
   const revealingInvalid = useRef(false);
+  const [expanded, setExpanded] = useState(false);
+  const collapsed = compact && !expanded;
   const [githubDestinationRoom, setGitHubDestinationRoom] = useState<string>();
   const [deliveryReady, setDeliveryReady] = useState(false);
   const scope = sourceMessage?.id ?? sourceEvent?.id ?? 'manual';
   const draftRoom = globalDraft ? '' : roomId;
-  const draft = usePrivateDraft<CreateDraft | UnassignedDraft | null>(
-    'conversation',
-    `work-item-create:${draftRoom}:${scope}`,
-    null,
-  );
   const unassigned = draft.value && 'rooms' in draft.value ? draft.value : null;
   const saved = globalDraft
     ? unassigned?.rooms[roomId]
     : draft.value && !('rooms' in draft.value)
       ? draft.value
       : null;
+  // Getting Ready proposes a participant once. Subsequent edits, including
+  // clearing delegation, belong to the draft and must survive revalidation.
+  const [edited, setEdited] = useState(false);
+  const assignedAgent = edited ? undefined : assignedAgentId;
   const initial = {
+    delegate: false,
     completionMode: 'automatic' as const,
     completionCriteria: '',
     evidenceIds: sourceEvent ? [sourceEvent.id] : [],
@@ -94,15 +111,29 @@ export function WorkItemForm({
   };
   const baseValues: CreateDraft = {
     ...(saved ?? initial),
+    ...(assignedAgent
+      ? {
+          delegate: true,
+          participantAgentIds: [assignedAgent],
+          firstAgentId: assignedAgent,
+          projectDefaultsPending: false,
+        }
+      : {}),
     goal:
       draft.value?.goal ?? sourceMessage?.content ?? sourceEvent?.preview ?? '',
   };
-  const settings = useWorkDefaults(roomId, baseValues.policyId, contextReady);
-  const defaults = settings.defaults;
+  const delegating = !collapsed && Boolean(baseValues.delegate);
+  const settings = useWorkDefaults(
+    roomId,
+    baseValues.policyId,
+    delegating && contextReady && draft.loaded,
+  );
+  const defaults = delegating ? settings.defaults : null;
   const project = defaults?.project?.enabled ? defaults.project : undefined;
+  const applyProject = saved ? saved.projectDefaultsPending : !assignedAgent;
   const values: CreateDraft = {
     ...baseValues,
-    ...((!saved || saved.projectDefaultsPending) && project
+    ...(applyProject && project
       ? {
           ...workDefaultsFields(project),
           projectRevision: project.revision,
@@ -153,7 +184,7 @@ export function WorkItemForm({
       policy.mode === 'auto' &&
       policy.ownerUserId === user.id,
   );
-  const selectedPolicy = policies.find(
+  const selectedPolicy = delegated.find(
     (policy) => policy.id === values.policyId,
   );
   const invalidDelivery =
@@ -165,6 +196,7 @@ export function WorkItemForm({
         !values.githubDelivery.tag?.trim() &&
         !values.githubDelivery.versionLine?.trim()));
   const disabled = operation.blocked || !draft.loaded || Boolean(draft.error);
+  const goalField = useWorkFieldFocus(!compact && !disabled);
   const invalidParticipants =
     !participants.length ||
     participants.some(
@@ -174,28 +206,36 @@ export function WorkItemForm({
     roomId,
     participants,
     values.completionMode,
-    contextReady &&
+    delegating &&
+      contextReady &&
       Boolean(defaults) &&
       !invalidParticipants &&
       availability?.available !== false,
   );
   const canRecord = Boolean(
+    !collapsed &&
     !disabled &&
     roomId &&
-    contextReady &&
-    defaults &&
     values.goal.trim() &&
-    !staleProject &&
-    !incompleteGitHub &&
-    !invalidDelivery,
+    (!delegating ||
+      (contextReady &&
+        defaults &&
+        !settings.error &&
+        !staleProject &&
+        !incompleteGitHub &&
+        !invalidDelivery &&
+        (!values.policyId || selectedPolicy))),
   );
   const canStart =
-    canRecord && execution.ready && availability?.available !== false;
+    delegating &&
+    canRecord &&
+    execution.ready &&
+    availability?.available !== false;
   const blockedStart =
-    roomId && contextReady && availability?.available === false
-      ? availability
-      : null;
-  const recordingOnly = Boolean(
+    delegating && roomId && contextReady
+      ? workStartBlock(members, availability)
+      : undefined;
+  const showStartNotice = Boolean(
     blockedStart || execution.issue || execution.error,
   );
   const followLabel = sourceMessage
@@ -206,11 +246,11 @@ export function WorkItemForm({
       : 'Follow this conversation';
 
   function edit(change: Partial<CreateDraft>) {
+    setEdited(true);
     const next = {
       ...values,
       ...change,
-      projectDefaultsPending:
-        !defaults && (!saved || saved.projectDefaultsPending),
+      projectDefaultsPending: !defaults && applyProject,
     };
     if (globalDraft) {
       const { goal, ...roomValues } = next;
@@ -252,35 +292,32 @@ export function WorkItemForm({
 
   function create(start: boolean) {
     if (!(start ? canStart : canRecord)) return;
-    const {
-      expiryEdited,
-      customDefaults: _customDefaults,
-      projectDefaultsPending: _projectDefaultsPending,
-      ...input
-    } = values;
-    void operation.create(
-      roomId,
-      {
-        ...input,
-        projectRevision: usesProject ? input.projectRevision : undefined,
+    const input = recordingInput(values, sourceMessage?.id, sourceEvent?.id);
+    if (delegating) {
+      Object.assign(input, {
         start,
+        completionMode: values.completionMode,
+        githubDelivery: values.githubDelivery,
+        projectRevision: usesProject ? values.projectRevision : undefined,
+        policyId: values.policyId,
         policyRevision: values.policyId ? selectedPolicy?.revision : undefined,
         budget: values.budget ?? defaults?.budget,
-        expiresAt: expiryEdited
+        expiresAt: values.expiryEdited
           ? utcDateTime(values.expiresAt ?? '')
           : (values.expiresAt ?? defaults?.expiresAt),
-        sourceEventId: sourceEvent?.id,
-        messageId: sourceMessage?.id,
         participantAgentIds: start ? participants : undefined,
         firstAgentId: start ? first : undefined,
-      },
-      JSON.stringify(draft.getValue()),
-    );
+      });
+    }
+    void operation.create(roomId, input, JSON.stringify(draft.getValue()));
   }
 
   return (
     <form
       className="work-item-form new-work-form"
+      data-compact={compact || undefined}
+      data-delegating={delegating || undefined}
+      data-collapsed={collapsed || undefined}
       aria-label="New work"
       onInvalid={(event) => {
         const field = event.target;
@@ -298,26 +335,27 @@ export function WorkItemForm({
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        create(true);
+        create(delegating);
       }}
     >
-      {showHeader && (
-        <div className="workspace-panel-heading">
-          <h3>New work</h3>
-          <Button onClick={onClose}>Back to Work</Button>
-        </div>
-      )}
       <DraftRecovery draft={draft} preview={(value) => value?.goal ?? ''} />
-      <fieldset disabled={disabled}>
+      <fieldset disabled={disabled} className="work-creation-goal">
         <div className="new-work-goal">
-          <label htmlFor={goalId}>What needs to happen?</label>
+          <label
+            htmlFor={goalId}
+            className={compact ? 'visually-hidden' : undefined}
+          >
+            What needs to happen?
+          </label>
           <textarea
             id={goalId}
             className="p9-field"
-            rows={4}
+            rows={compact ? 1 : 3}
+            placeholder={compact ? 'What needs to happen?' : undefined}
             required
             maxLength={16000}
-            autoFocus
+            ref={goalField}
+            onFocus={compact ? () => setExpanded(true) : undefined}
             value={values.goal}
             onChange={(event) => edit({ goal: event.target.value })}
           />
@@ -343,91 +381,89 @@ export function WorkItemForm({
             />
           </div>
         )}
-        {roomId && contextReady && (
-          <fieldset className="work-proposal" disabled={!defaults}>
-            <legend>Execution</legend>
-            {project && !staleProject && (
-              <fieldset
-                className="work-default-mode"
-                aria-label="Settings for this Work"
-              >
-                <Radio
-                  name={settingsModeId}
-                  label="Use my defaults"
-                  checked={usesProject}
-                  onChange={usePersonalDefaults}
-                />
-                <Radio
-                  name={settingsModeId}
-                  label="This Work only"
-                  checked={!usesProject}
-                  onChange={customizeWork}
-                />
-              </fieldset>
-            )}
-            <WorkGrant
-              members={members}
-              selected={participants}
-              defaults={defaults}
-              maxRequests={values.budget?.maxModelRequests}
-              editable={!usesProject && !staleProject}
-              policyScoped={Boolean(values.policyId)}
-              showTotalAllowance
-              execution={execution}
-              executionNoticeId={blockedStart ? undefined : startNoticeId}
-              firstAgentId={first}
-              onChange={(participantAgentIds) => edit({ participantAgentIds })}
-              onFirstChange={(firstAgentId) => edit({ firstAgentId })}
-            />
-            {values.completionMode !== 'automatic' && (
-              <p className="work-grant-limits">You'll confirm completion</p>
-            )}
-            {blockedStart && (
-              <div
-                className="work-execution-notice app-error"
-                role="alert"
-                id={startNoticeId}
-              >
-                <span>
-                  <strong>Start work unavailable.</strong> {blockedStart.reason}
-                </span>
-                {blockedStart.retry ? (
-                  <Button onClick={() => void blockedStart.retry?.()}>
-                    Retry availability
-                  </Button>
-                ) : (
-                  user.role === 'admin' && (
-                    <Button
-                      onClick={() =>
-                        void navigate({ app: 'settings', section: 'readiness' })
-                      }
-                    >
-                      Open Getting Ready
-                    </Button>
-                  )
-                )}
-              </div>
-            )}
-            {values.githubDelivery && (
-              <GitHubDeliverySummary
-                value={values.githubDelivery}
-                onReady={setDeliveryReady}
-              />
-            )}
-            {values.githubDelivery && values.completionMode !== 'automatic' && (
-              <p role="alert" className="app-error">
-                GitHub delivery requires automatic completion.
-              </p>
-            )}
-            {incompleteGitHub && (
-              <p role="status">
-                Choose a GitHub repository or switch to Room files.
-              </p>
-            )}
-          </fieldset>
+        {!collapsed && roomId && (
+          <Checkbox
+            label="Delegate to AI"
+            checked={delegating}
+            onChange={(event) => edit({ delegate: event.target.checked })}
+          />
         )}
       </fieldset>
-      {selectedPolicy && (
+      {delegating && roomId && contextReady && defaults && (
+        <fieldset className="work-proposal" disabled={disabled}>
+          <legend>Agent access</legend>
+          {project && !staleProject && (
+            <fieldset
+              className="work-default-mode"
+              aria-label="Settings for this Work"
+            >
+              <Radio
+                name={settingsModeId}
+                label="Use my defaults"
+                checked={usesProject}
+                onChange={usePersonalDefaults}
+              />
+              <Radio
+                name={settingsModeId}
+                label="This Work only"
+                checked={!usesProject}
+                onChange={customizeWork}
+              />
+            </fieldset>
+          )}
+          <WorkGrant
+            members={members}
+            selected={participants}
+            completionMode={values.completionMode}
+            defaults={defaults}
+            maxRequests={values.budget?.maxModelRequests}
+            editable={!usesProject && !staleProject}
+            policyScoped={Boolean(values.policyId)}
+            showTotalAllowance
+            execution={execution}
+            executionNoticeId={blockedStart ? undefined : startNoticeId}
+            firstAgentId={first}
+            onChange={(participantAgentIds) => edit({ participantAgentIds })}
+            onFirstChange={(firstAgentId) => edit({ firstAgentId })}
+          />
+          {blockedStart && (
+            <WorkSetupNotice
+              roomId={roomId}
+              blocked={blockedStart}
+              id={startNoticeId}
+            />
+          )}
+          {values.githubDelivery && (
+            <GitHubDeliverySummary
+              value={values.githubDelivery}
+              onReady={setDeliveryReady}
+            />
+          )}
+          {values.githubDelivery && values.completionMode !== 'automatic' && (
+            <p role="alert" className="app-error">
+              GitHub delivery requires automatic completion.
+            </p>
+          )}
+          {incompleteGitHub && (
+            <p role="status">
+              Choose a GitHub repository or switch to Room files.
+            </p>
+          )}
+        </fieldset>
+      )}
+      {delegating &&
+        contextReady &&
+        values.policyId &&
+        !selectedPolicy &&
+        !settings.error && (
+          <p className="app-error" role="alert">
+            The saved follow-up rule is unavailable.{' '}
+            <Button disabled={disabled} onClick={() => edit({ policyId: '' })}>
+              Clear follow-up rule
+            </Button>
+          </p>
+        )}
+      {delegating && selectedPolicy && (
         <div className="work-item-delegation">
           <p>
             Future evidence may start work automatically under this rule and the
@@ -462,10 +498,11 @@ export function WorkItemForm({
           </Button>
         </p>
       )}
-      {roomId && contextReady && !defaults && !settings.error && (
-        <p role="status">Loading work settings…</p>
-      )}
-      {settings.error && (
+      {delegating &&
+        roomId &&
+        (!contextReady || !defaults) &&
+        !settings.error && <p role="status">Loading work settings…</p>}
+      {delegating && settings.error && (
         <p className="app-error" role="alert">
           {settings.error}{' '}
           <Button onClick={() => void settings.retry()}>
@@ -478,46 +515,71 @@ export function WorkItemForm({
           )}
         </p>
       )}
-      {roomId && contextReady && (
+      {!collapsed && roomId && (
         <WorkCreationOptions
+          delegating={delegating}
           key={roomId}
           values={values}
           roomId={roomId}
           defaults={defaults}
           delegated={delegated}
           custom={!usesProject && !staleProject}
-          disabled={disabled || !defaults}
+          disabled={disabled || (delegating && !defaults)}
           useGitHub={useGitHub}
           onDeliveryDestinationChange={setDeliveryDestination}
           onChange={edit}
         />
       )}
       {operation.feedback}
-      <footer className="work-create-actions">
-        {recordingOnly && (
-          <span id={recordNoticeId}>Records this without running Agents.</span>
-        )}
-        <div className="app-actions">
-          <Button
-            primary={recordingOnly}
-            disabled={!canRecord}
-            aria-describedby={recordingOnly ? recordNoticeId : undefined}
-            onClick={(event) => {
-              if (event.currentTarget.form?.reportValidity()) create(false);
-            }}
-          >
-            Keep track
-          </Button>
-          <Button
-            type="submit"
-            primary={!recordingOnly}
-            disabled={!canStart}
-            aria-describedby={recordingOnly ? startNoticeId : undefined}
-          >
-            {operation.busy ? 'Saving…' : 'Start work'}
-          </Button>
-        </div>
-      </footer>
+      {!collapsed && (
+        <footer className="work-create-actions">
+          {!roomId && <span>Choose a Room to continue.</span>}
+          {delegating && (
+            <span id={recordNoticeId}>
+              {values.policyId
+                ? 'Keep track allows this rule to start future work automatically.'
+                : 'Keep track saves the goal without starting an Agent.'}
+            </span>
+          )}
+          <div className="app-actions">
+            {compact && (
+              <Button
+                variant="text"
+                disabled={disabled}
+                onClick={() => setExpanded(false)}
+              >
+                Collapse
+              </Button>
+            )}
+            <Button
+              type={delegating ? 'button' : 'submit'}
+              primary={!delegating || showStartNotice}
+              disabled={!canRecord}
+              aria-describedby={delegating ? recordNoticeId : undefined}
+              onClick={
+                delegating
+                  ? (event) => {
+                      if (event.currentTarget.form?.reportValidity())
+                        create(false);
+                    }
+                  : undefined
+              }
+            >
+              {operation.busy && !delegating ? 'Saving…' : 'Keep track'}
+            </Button>
+            {delegating && (
+              <Button
+                type="submit"
+                primary={!showStartNotice}
+                disabled={!canStart}
+                aria-describedby={showStartNotice ? startNoticeId : undefined}
+              >
+                {operation.busy ? 'Saving…' : 'Start work'}
+              </Button>
+            )}
+          </div>
+        </footer>
+      )}
     </form>
   );
 }

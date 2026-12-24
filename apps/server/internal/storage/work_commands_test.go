@@ -46,8 +46,17 @@ func TestWorkExpiryMigrationPreservesHumanAuthorityAndOriginalReceipts(t *testin
 	actor, _ := teamUsers(t, s)
 	runner, _ := enrollTestRunner(t, s, actor, "runner")
 	room, _ := remoteTestRoom(t, s, actor, runner)
-	w := createTestWork(t, s, actor, room)
-	if _, err := s.db.Exec("UPDATE work_items SET value=json_remove(json_set(value,'$.deadline','2021-02-03T04:05:06Z','$.completionMode','criteria'),'$.expiresAt') WHERE id=?", w.ID); err != nil {
+	// Seed the version 48 record directly. Today's creation projection also
+	// reads attachment tables that do not exist at this migration boundary.
+	id := newID()
+	const criteria = "The reviewed release document is ready."
+	if _, err := s.db.Exec(`INSERT INTO work_items(id,room_id,owner_user_id,status,revision,value,created_at,updated_at)
+		VALUES (?,?,?,'open',1,json_object('goal','Prepare the release','completionCriteria',?, 'deadline','2021-02-03T04:05:06Z','completionMode','criteria'),?,?)`,
+		id, room.ID, actorID(actor), criteria, now(), now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO work_item_requests(user_id,request_id,request_hash,result)
+		SELECT owner_user_id,?, 'fixture', json_set(value,'$.id',id,'$.revision',revision) FROM work_items WHERE id=?`, newID(), id); err != nil {
 		t.Fatal(err)
 	}
 	var before, after string
@@ -60,8 +69,8 @@ func TestWorkExpiryMigrationPreservesHumanAuthorityAndOriginalReceipts(t *testin
 	if err := s.db.QueryRow("SELECT result FROM work_item_requests").Scan(&after); err != nil {
 		t.Fatal(err)
 	}
-	current, err := s.GetWorkItem(actor, w.ID)
-	if err != nil || current.ExpiresAt != "2021-02-03T04:05:06Z" || current.CompletionMode != "human" || current.CompletionCriteria != w.CompletionCriteria || before != after {
+	current, err := s.GetWorkItem(actor, id)
+	if err != nil || current.ExpiresAt != "2021-02-03T04:05:06Z" || current.CompletionMode != "human" || current.CompletionCriteria != criteria || before != after {
 		t.Fatal("migration changed an original or enlarged a grant", current, err)
 	}
 	if err = s.FireWorkItemTimers(ctx); err != nil {

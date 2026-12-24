@@ -1,0 +1,98 @@
+.camp-main {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  container: camp / inline-size;
+  background: var(--p9-face);
+}
+.camp-main > nav {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--p9-shadow);
+  box-shadow: inset 0 -1px white;
+}
+.camp-main > nav button {
+  display: flex;
+  align-items: center;
+  padding: 2px 10px;
+  gap: 6px;
+  min-height: 26px;
+  color: var(--p9-text);
+  font: 12px/1.4 var(--p9-font);
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+}
+.camp-main > nav .camp-identity {
+  padding: 2px 6px 2px 3px;
+  margin-right: 4px;
+  border-right-color: var(--p9-shadow);
+  box-shadow: 1px 0 white;
+}
+.camp-main > nav button:hover {
+  background: var(--p9-light);
+}
+.camp-main > nav button[aria-current] {
+  background: var(--p9-highlight);
+  border: 1px solid var(--p9-text);
+  color: white;
+  box-shadow:
+    inset 1px 1px #7575bd,
+    1px 1px white;
+}
+.camp-main > nav button:focus-visible {
+  outline-offset: -3px;
+}
+.camp-main > nav button[aria-current]:focus-visible {
+  outline-color: var(--p9-lavender);
+}
+.camp-count {
+  display: flex;
+  gap: 4px;
+  margin-inline-start: auto;
+  align-items: center;
+  font: 600 12px/1.2 var(--p9-body-font);
+}
+.camp-count:empty {
+  display: none;
+}
+.camp-count i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.camp-nav-space {
+  flex: 1;
+}
+.camp-surface {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+@container camp (max-width:610px) {
+  .camp-main > nav button {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .camp-main > nav button[title] span {
+    display: none;
+  }
+}
+@container camp (max-width:415px) {
+  .camp-main > nav button:not([title]) .p9-pixel-icon {
+    display: none;
+  }
+  .camp-main > nav {
+    padding-inline: 3px;
+    gap: 1px;
+  }
+  .camp-main > nav button {
+    padding-inline: 5px;
+  }
+}

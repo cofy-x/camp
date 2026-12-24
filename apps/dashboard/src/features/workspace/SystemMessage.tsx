@@ -75,7 +75,8 @@ export function SystemMessage({
     items.push({ label: 'Ask agent…', action: onAsk });
     items.push({ label: 'Follow up…', action: onFollowUp });
     items.push({ label: 'Remember this…', action: onRemember });
-    if (onThread) items.push({ label: threadLabel, action: onThread });
+    if (onThread && !message.replyCount)
+      items.push({ label: threadLabel, action: onThread });
     const rect = button.getBoundingClientRect();
     desktop.contextMenu(items, { x: rect.left, y: rect.bottom });
   }
@@ -139,6 +140,11 @@ export function SystemMessage({
                 Details
               </button>
             ) : null}
+            {onThread && Boolean(message.replyCount) && (
+              <button className="workspace-text-button" onClick={onThread}>
+                {threadLabel}
+              </button>
+            )}
             <button
               className="workspace-text-button workspace-system-event-more"
               aria-label="More event actions"

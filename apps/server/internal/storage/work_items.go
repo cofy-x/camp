@@ -149,14 +149,11 @@ func workItemDetails(ctx context.Context, q *sqlgen.Queries, w orchestration.Wor
 		}
 		w.Actions = append(w.Actions, orchestration.WorkAction{ID: a.ID, Kind: a.Kind, Status: a.CurrentStatus, TaskID: a.TaskID, DeliveryID: a.DeliveryID, Body: a.Body, CreatedAt: a.CreatedAt})
 	}
-	if err = populateWorkWatches(ctx, q, &w); err != nil {
-		return w, err
-	}
-	err = populateWorkView(ctx, q, &w)
+	err = populateWorkDetail(ctx, q, &w)
 	return w, err
 }
 
-func populateWorkWatches(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem) error {
+func populateWorkDetail(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem) error {
 	watches, err := q.WorkWatches(ctx, w.ID)
 	if err != nil {
 		return err
@@ -164,7 +161,11 @@ func populateWorkWatches(ctx context.Context, q *sqlgen.Queries, w *orchestratio
 	for _, v := range watches {
 		w.Watches = append(w.Watches, orchestration.WorkWatch{SourceID: v.SourceID, ThreadKey: v.ThreadKey, Enabled: v.Enabled != 0})
 	}
-	return nil
+	w.WorkFilePage, err = listWorkFiles(ctx, q, w.ID, 0)
+	if err != nil {
+		return err
+	}
+	return populateWorkView(ctx, q, w)
 }
 
 func (s *Store) GetWorkItem(ctx context.Context, id string) (orchestration.WorkItem, error) {

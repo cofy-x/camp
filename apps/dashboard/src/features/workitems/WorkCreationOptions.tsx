@@ -19,11 +19,18 @@ export type WorkCreationOptionValues = Pick<
   | 'policyId'
 > & { expiryEdited?: boolean };
 
+const githubDestinations = {
+  pr: 'GitHub · Pull request',
+  merge: 'GitHub · Merge',
+  release: 'GitHub · Merge and release',
+};
+
 export function WorkCreationOptions({
   values,
   roomId,
   defaults,
   delegated,
+  delegating,
   custom,
   disabled,
   useGitHub,
@@ -34,6 +41,7 @@ export function WorkCreationOptions({
   roomId: string;
   defaults: WorkItemDefaults | null;
   delegated: AutomationPolicy[];
+  delegating: boolean;
   custom: boolean;
   disabled: boolean;
   useGitHub: boolean;
@@ -43,23 +51,28 @@ export function WorkCreationOptions({
   const group = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const completion = values.completionMode ?? 'human';
+  const budget = values.budget ?? defaults?.budget ?? initialWorkBudget;
+  const expiresAt = values.expiryEdited
+    ? (values.expiresAt ?? '')
+    : localDateTime(values.expiresAt ?? defaults?.expiresAt ?? '');
   return (
     <fieldset
       className="work-creation-options"
       aria-label="Work options"
       disabled={disabled}
     >
-      {custom && (
+      {delegating && custom && (
         <>
           <details name={group} className="work-creation-option-section">
             <summary>
               <span>Delivery</span>
-              {!useGitHub && (
-                <span className="work-creation-option-current">
-                  {completion === 'automatic' && 'When the goal is met · '}
-                  Room files
-                </span>
-              )}
+              <span className="work-creation-option-current">
+                {values.githubDelivery
+                  ? githubDestinations[values.githubDelivery.mode]
+                  : useGitHub
+                    ? 'Choose a repository'
+                    : 'Room files'}
+              </span>
             </summary>
             <div className="work-creation-option-fields">
               <div className="work-creation-option-pair">
@@ -98,10 +111,19 @@ export function WorkCreationOptions({
             </div>
           </details>
           <details name={group} className="work-creation-option-section">
-            <summary>Allowance</summary>
+            <summary>
+              <span>Allowance</span>
+              <span className="work-creation-option-current">
+                {budget.maxTasks}{' '}
+                {budget.maxTasks === 1 ? 'collaboration' : 'collaborations'} ·{' '}
+                {budget.maxModelRequests}{' '}
+                {budget.maxModelRequests === 1 ? 'request' : 'requests'}
+                {expiresAt && ` · Expires ${expiresAt.replace('T', ' ')}`}
+              </span>
+            </summary>
             <div className="work-creation-option-fields">
               <WorkBudgetEditor
-                value={values.budget ?? defaults?.budget ?? initialWorkBudget}
+                value={budget}
                 onChange={(budget) => onChange({ budget })}
               />
               <label className="work-creation-option-date">
@@ -109,13 +131,7 @@ export function WorkCreationOptions({
                 <input
                   className="p9-field"
                   type="datetime-local"
-                  value={
-                    values.expiryEdited
-                      ? (values.expiresAt ?? '')
-                      : localDateTime(
-                          values.expiresAt ?? defaults?.expiresAt ?? '',
-                        )
-                  }
+                  value={expiresAt}
                   onChange={(event) =>
                     onChange({
                       expiresAt: event.target.value,
@@ -140,7 +156,12 @@ export function WorkCreationOptions({
             setDetailsOpen(event.currentTarget.open);
         }}
       >
-        <summary>Details</summary>
+        <summary>
+          <span>Details</span>
+          <span className="work-creation-option-current">
+            {values.dueAt ? `Due ${values.dueAt}` : 'Due date, context'}
+          </span>
+        </summary>
         <div className="work-creation-option-fields">
           <label className="work-creation-option-date">
             Due date
@@ -157,7 +178,7 @@ export function WorkCreationOptions({
               className="p9-field"
               rows={2}
               placeholder={
-                values.completionMode === 'automatic'
+                delegating && values.completionMode === 'automatic'
                   ? 'Use the goal above'
                   : undefined
               }
@@ -174,7 +195,7 @@ export function WorkCreationOptions({
               onChange={(evidenceIds) => onChange({ evidenceIds })}
             />
           )}
-          {(delegated.length > 0 || values.policyId) && (
+          {delegating && (delegated.length > 0 || values.policyId) && (
             <Select
               label="Future follow-up"
               value={values.policyId ?? ''}

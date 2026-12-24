@@ -136,7 +136,7 @@ async function openImport(page: Page) {
     .getByRole('button', { name: 'Import from Runner…', exact: true })
     .click();
   await expect(library(page).locator('.p9-window-title')).toHaveText(
-    'Import from Runner — Library',
+    'Import from Runner — Files',
   );
   const panel = library(page).getByRole('region', {
     name: 'Import from Runner',
@@ -249,7 +249,7 @@ test('Imported working files retain the initial Runner snapshot provenance', asy
       file.getByRole('button', { name: 'Edit Text', exact: true }),
     ).toBeDisabled();
   } finally {
-    // Library refreshes can still be reading routed API responses when the
+    // Files refreshes can still be reading routed API responses when the
     // assertions finish. Drain them before Playwright disposes the context.
     await page.unrouteAll({ behavior: 'wait' });
   }
@@ -434,6 +434,39 @@ test('Runner navigation separates connection codes from machine details and reta
   await dialog
     .getByRole('button', { name: 'Keep Access', exact: true })
     .click();
+});
+
+test('Runner setup keeps pairing visible in landscape and refreshes connection status without issuing a code', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await signIn(page);
+  await openApp(page, 'Runners');
+  const app = runnerApp(page);
+  const codes = '**/api/runner-enrollments';
+  let writes = 0;
+  await page.route(codes, (route) => {
+    if (route.request().method() === 'GET') return route.continue();
+    writes++;
+    return route.abort();
+  });
+  const opening = page.waitForResponse(codes);
+  const panel = await connectRunner(page);
+  await opening;
+  const name = panel.getByRole('textbox', { name: 'Runner name' });
+  const create = panel.getByRole('button', { name: 'Create Connection Code' });
+  await expect(name).toBeInViewport({ ratio: 1 });
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await expect(create).toBeDisabled();
+  await name.fill('Studio');
+  const refreshed = page.waitForResponse(codes);
+  await app.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await refreshed;
+  await expect(name).toHaveValue('Studio');
+  await expect(create).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(create).toBeInViewport({ ratio: 1 });
+  expect(writes).toBe(0);
 });
 
 test('Connect Runner shows source setup and keeps hidden codes revocable', async ({
@@ -827,7 +860,7 @@ test('Runner reconnect between pointer down and up keeps the import action stati
     route.fulfill({ json: { sourceImport: value } }),
   );
   await signIn(page);
-  await openApp(page, 'Library');
+  await openApp(page, 'Files');
   const panel = await openImport(page);
   await panel
     .getByLabel('Source Runner', { exact: true })
@@ -925,9 +958,9 @@ test('Runner imports recover an uncertain receipt after closing the panel and ca
     };
     return route.fulfill({ json: { sourceImport: value } });
   });
-  await openApp(page, 'Library');
+  await openApp(page, 'Files');
   const title = library(page).locator('.p9-window-title');
-  await expect(title).toHaveText(/.+ — Library$/);
+  await expect(title).toHaveText(/.+ — Files$/);
   const originalTitle = (await title.textContent())!;
   let panel = await openImport(page);
   await expect(
@@ -1037,7 +1070,7 @@ for (const late of ['accepted', 'rejected'] as const) {
         });
       return route.fulfill({ json: { sourceImport: first } });
     });
-    await openApp(page, 'Library');
+    await openApp(page, 'Files');
     let panel = await openImport(page);
     await panel
       .getByLabel('Source Runner', { exact: true })
@@ -1127,7 +1160,7 @@ test('an admitted import can be cancelled while its receipt check is still pendi
   await page.route('**/api/source-imports/*/cancel', (route) => {
     cancels.push(route);
   });
-  await openApp(page, 'Library');
+  await openApp(page, 'Files');
   let panel = await openImport(page);
   await panel.getByLabel('Source Runner').selectOption(runners[0].id);
   await panel.getByLabel('Registered directory').selectOption('source-notes');
@@ -1218,7 +1251,7 @@ for (const reopened of ['before', 'after'] as const) {
       if (route.request().method() === 'POST') requests.push(route);
       else return route.fulfill({ json: { sourceImports: [history] } });
     });
-    await openApp(page, 'Library');
+    await openApp(page, 'Files');
     let panel = await openImport(page);
     await panel.getByLabel('Source Runner').selectOption(runners[0].id);
     await panel.getByLabel('Registered directory').selectOption('source-notes');
@@ -1302,7 +1335,7 @@ for (const reopened of ['before', 'after'] as const) {
       }),
     );
     await page.reload();
-    await openApp(page, 'Library');
+    await openApp(page, 'Files');
     panel = await openImport(page);
     await expect(panel.getByLabel('New Room name')).toHaveValue(
       'Corrected name',
@@ -1342,7 +1375,7 @@ test('overlapping name refusals reopen the draft when the original import replie
     if (route.request().method() === 'POST') pending.push(route);
     else return route.fulfill({ json: { sourceImports: [] } });
   });
-  await openApp(page, 'Library');
+  await openApp(page, 'Files');
   let panel = await openImport(page);
   await panel
     .getByLabel('Source Runner', { exact: true })
@@ -1400,7 +1433,7 @@ for (const remount of [false, true]) {
       if (route.request().method() === 'POST') pending.push(route);
       else return route.fulfill({ json: { sourceImports: [] } });
     });
-    await openApp(page, 'Library');
+    await openApp(page, 'Files');
     let panel = await openImport(page);
     await panel
       .getByLabel('Source Runner', { exact: true })
@@ -1536,8 +1569,7 @@ for (const outcome of ['accepted', 'rejected', 'name-refused'] as const) {
       });
     });
     await page.reload();
-    await expect(workspace(page)).toBeVisible();
-    await openApp(page, 'Library');
+    await openApp(page, 'Files');
     let panel = await openImport(page);
     await panel
       .getByLabel('Source Runner', { exact: true })
@@ -1553,7 +1585,7 @@ for (const outcome of ['accepted', 'rejected', 'name-refused'] as const) {
 
     async function switchTo(account: { username: string; password: string }) {
       await switchAccount(page, account);
-      await openApp(page, 'Library');
+      await openApp(page, 'Files');
       return openImport(page);
     }
 
@@ -1700,7 +1732,7 @@ test('Runner onboarding reports observed readiness and explicitly sends the firs
       path: info.outputPath('runners-overview-native.png'),
     });
   await expect(
-    readiness.getByRole('heading', { name: 'Verification' }),
+    readiness.getByRole('heading', { name: 'Agent work' }),
   ).toBeVisible();
   const verify = readiness.getByRole('button', {
     name: 'Verify Runner…',
@@ -2074,7 +2106,7 @@ test('sample verification requires the selected Room to remain available', async
   omit = true;
   await retry.click();
   await expect(
-    form.getByRole('button', { name: 'Create a Room in Workspace…' }),
+    form.getByRole('button', { name: 'Create a Room in Discussion…' }),
   ).toBeVisible();
   await expect(run).toBeDisabled();
   omit = false;
@@ -2138,7 +2170,7 @@ test('Late sample preparation cannot share or navigate after switching Runners',
   expect(scene.shares).toHaveLength(1);
 });
 
-test('Closing a sample preserves an admitted late reply without reopening Workspace or sending again', async ({
+test('Closing a sample preserves an admitted late reply without reopening Discussion or sending again', async ({
   page,
 }, info) => {
   const scene = await firstTaskScene(page, `sample-close-${info.project.name}`);
@@ -2543,7 +2575,7 @@ test('a revoked import status hides another import’s details and keeps its rec
       : route.fulfill({ json: { sourceImport: value } });
   });
   await page.reload();
-  await openApp(page, 'Library');
+  await openApp(page, 'Files');
   const panel = await openImport(page);
   await panel.getByText('Recent imports', { exact: true }).click();
   await panel.getByRole('button', { name: 'View Import', exact: true }).click();
@@ -2555,7 +2587,7 @@ test('a revoked import status hides another import’s details and keeps its rec
   await expect.poll(() => statusReads).toBeGreaterThan(0);
   statusError = 503;
   await page.reload();
-  await openApp(page, 'Library');
+  await openApp(page, 'Files');
   await openImport(page);
   await expect(panel.getByRole('alert')).toContainText(
     'Import status is temporarily unavailable.',

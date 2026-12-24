@@ -98,12 +98,12 @@ func (s *Store) RoomMessageWindow(ctx context.Context, room, thread string, posi
 			}
 			out.Messages = append(out.Messages, message)
 		}
-		if err := messageWorkOrigins(ctx, q, out.Messages); err != nil {
+		if err := applyMessageViews(ctx, q, out.Messages); err != nil {
 			return err
 		}
 		if root != nil {
 			roots := []Message{*root}
-			if err := messageWorkOrigins(ctx, q, roots); err != nil {
+			if err := applyMessageViews(ctx, q, roots); err != nil {
 				return err
 			}
 			root = &roots[0]

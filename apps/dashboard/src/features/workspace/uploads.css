@@ -1,16 +1,12 @@
 .workspace-upload-input {
   display: none;
 }
-.workspace-conversation:has(> .workspace-composer) {
-  container-type: size;
-  container-name: composer-space;
-}
-.workspace-conversation > .workspace-composer {
+.workspace-composer {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   max-height: 58%;
-  overflow: visible;
+  min-height: 0;
 }
 .workspace-composer > :not(.workspace-composer-context) {
   flex-shrink: 0;
@@ -21,9 +17,8 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
-.workspace-composer-context > .workspace-references.is-draft {
-  max-height: none;
-  overflow: visible;
+.workspace-attachments-toggle {
+  display: none;
 }
 .workspace-composer > .app-error {
   max-height: 48px;
@@ -54,7 +49,7 @@
   border: 1px solid #bbb;
   background: #fafafa;
 }
-.workspace-upload-row > .p9-icon {
+.workspace-upload-row > .p9-pixel-icon {
   flex: none;
 }
 .workspace-upload-description {
@@ -113,21 +108,46 @@
     min-width: 0;
   }
 }
-@container composer-space (max-height: 360px) {
-  .workspace-conversation > .workspace-composer {
-    max-height: 80%;
+/* Keep the send row and some discussion visible. Only the context above
+   the text field scrolls while choosing recipients or inspecting attachments. */
+@container composer-space (max-height: 380px) {
+  .workspace-composer {
+    max-height: 76%;
+    padding: 4px 8px;
   }
-  .workspace-composer textarea {
+  .workspace-composer-routing {
+    margin-bottom: 4px;
+  }
+  .workspace-composer-actions {
+    margin-top: 4px;
+  }
+  .workspace-keyboard-hint,
+  .workspace-upload-hint,
+  .workspace-draft-attachments .workspace-reference-label {
+    display: none;
+  }
+  .workspace-attachments-toggle {
+    display: inline-block;
+    min-height: 24px;
+    font-size: 11px;
+    max-width: 52%;
+  }
+  .workspace-draft-attachments[data-expanded='false'] {
+    display: none;
+  }
+  .workspace-draft-attachments > section {
+    margin-block: 0 4px;
+  }
+  .workspace-composer textarea.p9-field {
     min-height: 44px;
     height: 44px;
-    max-height: 80px;
-  }
-}
-@container composer-space (max-height: 260px) {
-  .workspace-conversation > .workspace-composer {
-    max-height: 100%;
+    max-height: 64px;
+    padding-block: 3px;
   }
   .workspace-composer > .app-error {
     max-height: 32px;
+  }
+  .workspace-mentions {
+    max-height: min(160px, 50cqh);
   }
 }

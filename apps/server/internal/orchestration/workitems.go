@@ -43,6 +43,7 @@ const (
 // A mutation receipt freezes this view at the accepted revision.
 type WorkItem struct {
 	WorkItemState
+	WorkFilePage
 	CompletionWait  WorkCompletionWait   `json:"completionWait,omitempty"`
 	CurrentDecision *WorkCurrentDecision `json:"currentDecision"`
 	GitHubDelivery  *GitHubDelivery      `json:"githubDelivery,omitempty"`

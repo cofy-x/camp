@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 import {
   Button,
   StatusBar,
@@ -22,18 +28,24 @@ import {
 import { TeamPanel } from './TeamPanel';
 import { ServerSettings } from './ServerSettings';
 
-const memberSections = [
+const executionSections = [
+  ['agents', 'Agents…'],
+  ['runners', 'Runners…'],
+];
+const personalSections = [
   ['github', 'GitHub'],
   ['appearance', 'Appearance'],
   ['account', 'Account'],
 ];
+const memberSections = [...executionSections, ...personalSections];
 const adminSections = [
   ['readiness', 'Getting Ready'],
   ['models', 'Models'],
+  ...executionSections,
   ['environments', 'Environments'],
   ['storage', 'Storage'],
   ['team', 'Team'],
-  ...memberSections,
+  ...personalSections,
 ];
 const credentialWarning =
   'Save or clear the GitHub credential edits before leaving.';
@@ -43,9 +55,12 @@ export function Settings(props: AppWindowProps) {
   const team = useTeam();
   const { beforeClose } = props.desktop;
   const windowId = props.window.id;
+  const content = useRef<HTMLElement>(null);
   const sections = user.role === 'admin' ? adminSections : memberSections;
   const [githubLocked, setGitHubLocked] = useState(false);
   const [modelBlock, setModelBlock] = useState('');
+  const [setupRoomId, setSetupRoomId] = useState('');
+  const [fromDiscussion, setFromDiscussion] = useState(false);
   const [selectedSection, setSection] = useState(
     user.role === 'admin' ? 'readiness' : 'account',
   );
@@ -75,11 +90,20 @@ export function Settings(props: AppWindowProps) {
   }, []);
 
   function selectSection(next: string) {
-    if (next === section || !sections.some(([id]) => id === next)) return;
+    if (!sections.some(([id]) => id === next)) return;
+    if (next === section) {
+      if (next === 'readiness') content.current?.scrollTo(0, 0);
+      return;
+    }
     if (exitBlock) {
       setError(exitBlock);
       return;
     }
+    if (next === 'agents' || next === 'runners') {
+      void team.navigate({ app: next });
+      return;
+    }
+    content.current?.scrollTo(0, 0);
     setSection(next);
     setError('');
   }
@@ -87,8 +111,12 @@ export function Settings(props: AppWindowProps) {
   const applyNavigation = useEffectEvent(selectSection);
   useEffect(() => {
     const intent = team.navigation;
-    if (intent?.app === 'settings' && intent.section)
-      applyNavigation(intent.section);
+    if (intent?.app !== 'settings' || !intent.section) return;
+    if (intent.roomId) {
+      setSetupRoomId(intent.roomId);
+      setFromDiscussion(Boolean(intent.fromDiscussion));
+    }
+    applyNavigation(intent.section);
   }, [team.navigation]);
   useEffect(() => {
     if (section !== 'github' && section !== 'models') return;
@@ -137,8 +165,8 @@ export function Settings(props: AppWindowProps) {
             </button>
           ))}
         </nav>
-        <main className="camp-settings-content">
-          {error && (
+        <main ref={content} className="camp-settings-content">
+          {error && section !== 'models' && (
             <p className="app-error" role="alert">
               {error}
             </p>
@@ -146,21 +174,33 @@ export function Settings(props: AppWindowProps) {
           {section === 'readiness' && (
             <GettingReady
               {...readiness}
-              onRefresh={() => void readiness.refresh()}
+              onRefresh={team.refresh}
               onSection={selectSection}
               onRunners={(connect) =>
                 void team.navigate({ app: 'runners', connect })
               }
-              onWorkspace={() => props.desktop.openApp('workspace')}
+              roomId={setupRoomId}
+              onRoom={setSetupRoomId}
+              onWork={() => props.desktop.openApp('work')}
+              onDiscussion={
+                fromDiscussion
+                  ? () => props.desktop.openApp('workspace')
+                  : undefined
+              }
             />
           )}
           {section === 'models' && (
-            <ModelPanel onSaved={team.refresh} onExitBlock={applyModelBlock} />
+            <ModelPanel
+              onSaved={team.refresh}
+              onExitBlock={applyModelBlock}
+              exitMessage={error}
+              onReadiness={() => selectSection('readiness')}
+            />
           )}
           {user.role === 'admin' && (
             <ServerSettings
               section={section}
-              onRunners={() => props.desktop.openApp('runners')}
+              onRunners={() => selectSection('runners')}
               setError={setError}
             />
           )}

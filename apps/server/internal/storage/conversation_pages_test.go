@@ -132,6 +132,9 @@ func TestThreadWindowsReadRootSeparatelyAndBoundWholeMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if page.Messages[0].ReplyCount != 60 || page.Messages[1].ReplyCount != 0 {
+		t.Fatal("reply count must include older replies and exclude the root")
+	}
 	raw, _ := json.Marshal(page)
 	if len(raw)+1 > MessageWindowBytes || !page.HasOlder || page.HasNewer || page.Messages[0].ID != root.Message.ID || page.Messages[len(page.Messages)-1].Seq != 61 {
 		t.Fatal("thread or byte bound", len(raw), len(page.Messages))
@@ -145,6 +148,14 @@ func TestThreadWindowsReadRootSeparatelyAndBoundWholeMessages(t *testing.T) {
 	older, err := s.RoomMessageWindow(ctx, room.ID, root.Message.ID, MessageWindowPosition{Before: target.Seq})
 	if err != nil || older.Messages[0].ID != root.Message.ID || !older.HasNewer {
 		t.Fatal("root missing on older page", err)
+	}
+	_, err = s.SendMessage(ctx, room.ID, SendMessageInput{Content: "No replies", RequestID: "other", PostOnly: true}, RoomExecution{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := s.RoomMessageWindow(ctx, room.ID, "", MessageWindowPosition{})
+	if err != nil || len(roots.Messages) != 2 || roots.Messages[0].ReplyCount != 60 || roots.Messages[1].ReplyCount != 0 {
+		t.Fatal("room must count each thread independently", err)
 	}
 	_, err = s.RoomMessageWindow(ctx, room.ID, "", MessageWindowPosition{Around: target.ID})
 	requireCode(t, err, "not_found")

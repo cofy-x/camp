@@ -1,8 +1,14 @@
 # Camp
 
-Camp is a self-hosted browser desktop for a trusted team and its AI Agents. A single Server stores conversations, work items and file history. Members join in a browser. Connected Runners execute the work that members authorize.
+Camp is a self-hosted desktop for managing multiple AI jobs on your own machines. The Server keeps your work, conversations and file history. Connected Runners execute the work you authorize. Leave them running and close the browser while they work.
 
-Use Rooms and Threads to discuss a task, give Agents access to selected files, edit privately and publish shared versions. Human review and delivery refer to an exact saved version.
+The Camp window brings together decisions, running work and recent results, with Runner status at the bottom. Type a goal and press Enter to review it in Work. Use the campfire button or **Desktop** in the Control Strip to return without closing your windows.
+
+- **Work** lets you track a goal yourself or delegate it to an Agent with explicit limits. Check progress, add context or stop work.
+- **Inbox** collects questions, reviews and recoverable problems. Answer in context and continue to the next decision.
+- **Files** keeps original sources, private drafts and published versions. Attach a saved version to a work item and reopen it later, even after the shared file changes.
+
+Use Discussion for conversations and Settings for model connections, Agents and Runners. You can use Camp on your own or invite trusted teammates. Read the [daily workflow](docs/workflow.md) for a first project.
 
 Camp is an experimental source project. Build the Server and its Runners from the same commit. Expect breaking changes and use separate data directories when trying a new baseline.
 
@@ -22,7 +28,7 @@ For a local Docker image, use `make docker`. The [Docker guide](docs/install.md#
 
 ## Connect a Runner
 
-Configure a model in Settings and open **Runners → Connect Runner**. Build the [native runtime](docs/native-runner.md) on the execution machine, then pair it using the one-time code. Model credentials stay on the Server.
+Start in **Settings → Getting Ready**. Configure a model and use **Settings → Runners… → Connect Runner**. Build the [native runtime](docs/native-runner.md) on the execution machine, then pair it using the one-time code. Model credentials stay on the Server.
 
 | Component | Hosts |
 | --- | --- |
@@ -34,7 +40,7 @@ See the [installation guide](docs/install.md) for prerequisites, pairing, servic
 
 ## More information
 
-- [Team workflow](docs/workflow.md) covers discussion, Agent work, shared files and human review.
+- [Daily workflow](docs/workflow.md) covers discussion, Agent work, shared files and human review.
 - [Documentation](docs/README.md) maps product and runtime behavior.
 - [Contributing](CONTRIBUTING.md) describes local development and checks.
 - [Security](SECURITY.md) describes trust boundaries and private vulnerability reporting.

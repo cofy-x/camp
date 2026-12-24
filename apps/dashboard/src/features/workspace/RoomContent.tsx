@@ -90,7 +90,9 @@ export function RoomContent({
       <RunInspector
         key={inspect}
         id={inspect}
-        backLabel={panel === 'tasks' ? 'Back to Collaboration' : 'Back to Chat'}
+        backLabel={
+          panel === 'tasks' ? 'Back to Collaboration' : 'Back to Discussion'
+        }
         onClose={() => move(() => setInspect(''))}
         onReference={addReference}
         onSource={(messageId) => void openSource(messageId)}
@@ -221,7 +223,7 @@ export function RoomContent({
       agents={agents}
       members={members}
       membersReady={workspace.membersReady}
-      available={workspace.status?.available ?? false}
+      available={workspace.status?.available}
       resources={workspace.resources}
       sourceId={sourceId}
       sourceRequest={sourceRequest}
@@ -239,7 +241,6 @@ export function RoomContent({
       onInspect={(id) => void navigate(() => setInspect(id))}
       onChange={workspace.refresh}
       onReference={addReference}
-      onAgents={() => void team.navigate({ app: 'agents' })}
     />
   );
 }

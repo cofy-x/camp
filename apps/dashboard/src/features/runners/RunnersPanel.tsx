@@ -13,7 +13,7 @@ import {
   type Runner,
 } from './api';
 import { runnerStatus } from './presentation';
-import { useRunners } from './useRunners';
+import { useRunnerEnrollments, useRunners } from './useRunners';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
 import { RunnerReadiness } from './RunnerReadiness';
@@ -36,11 +36,13 @@ export function RunnersPanel({
     refresh: refreshRunners,
   } = useRunners();
   const { user } = useAccount();
-  const { members, navigation } = useTeam();
+  const { members, navigation, navigate } = useTeam();
   const handledNavigation = useRef(0);
   const [selectedId, setSelectedId] = useState('');
   const [tab, setTab] = useState('overview');
   const [connecting, setConnecting] = useState(false);
+  const [fromDesktop, setFromDesktop] = useState(false);
+  const codesRead = useRunnerEnrollments(connecting);
   const defaultsRead = useRead<ExecutionDefaults>('/execution-defaults');
   const { refresh: refreshDefaults } = defaultsRead;
   const defaults = defaultsRead.data ?? null;
@@ -61,6 +63,7 @@ export function RunnersPanel({
     if (navigation.runnerId && loading) return;
     handledNavigation.current = navigation.revision;
     setConnecting(Boolean(navigation.connect));
+    setFromDesktop(Boolean(navigation.fromDesktop));
     if (navigation.runnerId) {
       if (runners.some((runner) => runner.id === navigation.runnerId)) {
         setSelectedId(navigation.runnerId);
@@ -187,6 +190,13 @@ export function RunnersPanel({
   return (
     <>
       <div className="app-toolbar camp-runners-toolbar">
+        {fromDesktop ? (
+          <Button onClick={desktop.showDesktop}>Back to Desktop</Button>
+        ) : (
+          <Button onClick={() => void navigate({ app: 'settings' })}>
+            Back to Settings
+          </Button>
+        )}
         {!connecting && runners.length > 0 && (
           <div className="camp-runners-chooser">
             <Select
@@ -213,13 +223,16 @@ export function RunnersPanel({
             Connect Runner…
           </Button>
         )}
-        <Button disabled={Boolean(pending)} onClick={refresh}>
+        <Button
+          disabled={Boolean(pending)}
+          onClick={connecting ? () => void codesRead.refresh() : refresh}
+        >
           Refresh
         </Button>
       </div>
       <div className="camp-runners-connect-view" hidden={!connecting}>
         <ConnectRunner
-          active={connecting}
+          codesRead={codesRead}
           onConnected={(id) => {
             select(id);
             setConnecting(false);
@@ -426,6 +439,12 @@ export function RunnersPanel({
                       ? 'Runners unavailable'
                       : 'No Runners connected'}
                 </h2>
+                {!loading && !loadError && (
+                  <p>
+                    Connect a Mac or Linux machine to run Agent tasks. You’ll
+                    build Camp there and pair it with this Server.
+                  </p>
+                )}
               </div>
             </div>
           )}

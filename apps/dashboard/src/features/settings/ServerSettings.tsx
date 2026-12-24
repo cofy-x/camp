@@ -62,7 +62,7 @@ export function ServerSettings({
           <Button variant="text" onClick={onRunners}>
             Open Runners
           </Button>
-          <p>Configure Room checks in Library under Environment.</p>
+          <p>Configure Room checks in Files under Environment.</p>
         </section>
       )}
       {section === 'storage' && (
@@ -94,7 +94,7 @@ export function ServerSettings({
                     setError('');
                     void importResource(importName, importPath)
                       .then(({ resource }) => {
-                        setNotice('Copy imported to Library.');
+                        setNotice('Copy imported to Files.');
                         void team.navigate({
                           app: 'library',
                           resourceId: resource.id,

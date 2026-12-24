@@ -380,7 +380,7 @@ test('a delayed source lookup cannot close a newer Automation view or replace it
     const beforeClose = await selection();
     await win
       .getByRole('button', {
-        name: /^Close .+ — Workspace$/,
+        name: /^Close .+ — Discussion$/,
       })
       .click();
     await expect(win).toHaveCount(0);
@@ -396,7 +396,7 @@ test('a delayed source lookup cannot close a newer Automation view or replace it
         ),
     );
     expect(await selection()).toEqual(beforeClose);
-    await openApp(page, 'Workspace');
+    await openApp(page, 'Discussion');
     await expect(
       win.getByRole('form', { name: 'Room composer', exact: true }),
     ).toBeVisible();
@@ -775,7 +775,7 @@ for (const context of ['room', 'room details', 'thread'] as const) {
     if (threaded)
       await workspace(page)
         .locator(`[data-message-id="${origin.id}"]`)
-        .getByRole('button', { name: /^Open thread/ })
+        .getByRole('button', { name: '1 reply', exact: true })
         .click();
     const message = workspace(page).locator(
       `[data-message-id="${replies[0].id}"]`,

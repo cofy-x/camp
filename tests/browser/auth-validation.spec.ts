@@ -262,6 +262,7 @@ test('draft and network failures leave sign-out available for an explicit retry'
         });
       return route.continue();
     });
+    await openApp(page, 'Discussion');
     const message = workspace(page).getByLabel('Message general', {
       exact: true,
     });
@@ -283,7 +284,7 @@ test('draft and network failures leave sign-out available for an explicit retry'
     expect(attempts).toBe(0);
     await expect(signOut).toBeEnabled();
     rejectDraft = false;
-    await openApp(page, 'Workspace');
+    await openApp(page, 'Discussion');
     await expect(message).toHaveValue('Keep this conversation draft.');
     await workspace(page)
       .getByRole('button', { name: 'Compare Private Drafts', exact: true })

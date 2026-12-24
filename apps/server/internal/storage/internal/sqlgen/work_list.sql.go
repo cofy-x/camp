@@ -21,33 +21,37 @@ func (q *Queries) WorkListFrontier(ctx context.Context) (int64, error) {
 }
 
 const workListPage = `-- name: WorkListPage :many
-WITH attention(seq,id,room_id,owner_user_id,policy_id,status,revision,value,created_at,updated_at,room_name,needs_you) AS (
+WITH attention(seq,id,room_id,owner_user_id,policy_id,status,revision,value,created_at,updated_at,room_name,needs_you,sort_time) AS (
  SELECT w.seq,w.id,w.room_id,w.owner_user_id,w.policy_id,w.status,w.revision,w.value,w.created_at,w.updated_at,r.name AS room_name,
- CAST(EXISTS(SELECT 1 FROM personal_attention a WHERE a.source='work_item' AND a.entity_id=w.id AND a.responsible_user_id=?5) AS INTEGER) AS needs_you
+ CAST(EXISTS(SELECT 1 FROM personal_attention a WHERE a.source='work_item' AND a.entity_id=w.id AND a.responsible_user_id=?6) AS INTEGER) AS needs_you,
+ CAST(CASE WHEN ?1='done' THEN rtrim(w.updated_at,'Z') ELSE '' END AS TEXT) AS sort_time
  FROM work_items w JOIN rooms r ON r.id=w.room_id
- WHERE w.seq<=?6
-  AND (?7='team' OR w.owner_user_id=?5)
-  AND (?8='' OR w.room_id=?8)
+ WHERE w.seq<=?7
+  AND (?8='team' OR w.owner_user_id=?6)
+  AND (?9='' OR w.room_id=?9)
+  AND (?10='' OR instr(lower(json_extract(w.value,'$.goal')),lower(?10))>0)
 )
-SELECT seq, id, room_id, owner_user_id, policy_id, status, revision, value, created_at, updated_at, room_name, needs_you FROM attention
+SELECT seq, id, room_id, owner_user_id, policy_id, status, revision, value, created_at, updated_at, room_name, needs_you, sort_time FROM attention
 WHERE (?1='all'
   OR (?1='active' AND status NOT IN ('completed','cancelled'))
   OR (?1='done' AND status IN ('completed','cancelled'))
   OR (?1='needs_you' AND needs_you=1))
-AND (?2=0 OR needs_you<CAST(?3 AS INTEGER)
- OR (needs_you=CAST(?3 AS INTEGER) AND seq<?2))
-ORDER BY needs_you DESC,seq DESC LIMIT ?4
+AND (?2=0 OR (sort_time,needs_you,seq) <
+ (rtrim(?3,'Z'),CAST(?4 AS INTEGER),?2))
+ORDER BY sort_time DESC,needs_you DESC,seq DESC LIMIT ?5
 `
 
 type WorkListPageParams struct {
 	View           interface{}
 	BeforeSeq      interface{}
+	BeforeTime     string
 	BeforePriority int64
 	PageLimit      int64
 	ActorID        string
 	ThroughSeq     int64
 	Scope          interface{}
 	RoomID         interface{}
+	SearchText     interface{}
 }
 
 type WorkListPageRow struct {
@@ -63,18 +67,23 @@ type WorkListPageRow struct {
 	UpdatedAt   string
 	RoomName    string
 	NeedsYou    int64
+	SortTime    string
 }
 
+// UTC RFC3339Nano timestamps have variable fractional precision. Removing Z
+// orders an exact second before its fractions without rounding nanoseconds.
 func (q *Queries) WorkListPage(ctx context.Context, arg WorkListPageParams) ([]WorkListPageRow, error) {
 	rows, err := q.db.QueryContext(ctx, workListPage,
 		arg.View,
 		arg.BeforeSeq,
+		arg.BeforeTime,
 		arg.BeforePriority,
 		arg.PageLimit,
 		arg.ActorID,
 		arg.ThroughSeq,
 		arg.Scope,
 		arg.RoomID,
+		arg.SearchText,
 	)
 	if err != nil {
 		return nil, err
@@ -96,6 +105,7 @@ func (q *Queries) WorkListPage(ctx context.Context, arg WorkListPageParams) ([]W
 			&i.UpdatedAt,
 			&i.RoomName,
 			&i.NeedsYou,
+			&i.SortTime,
 		); err != nil {
 			return nil, err
 		}

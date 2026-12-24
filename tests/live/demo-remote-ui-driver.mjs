@@ -57,9 +57,9 @@ export async function importDemoRoom({
   snapshot,
 }) {
   const library = page.locator('[data-window-id="library:main"]');
-  await openDemoApp(page, 'Library');
+  await openDemoApp(page, 'Files');
   await expect(
-    library.getByRole('button', { name: 'More Library actions', exact: true }),
+    library.getByRole('button', { name: 'More Files actions', exact: true }),
   ).toBeVisible();
   const drawer = library.getByRole('button', { name: 'Sources', exact: true });
   if (await drawer.isVisible()) await drawer.click();
@@ -160,7 +160,7 @@ export async function createDemoAgent({
     'The demo needs its own enabled writing Agent with the selected explicit Runner.',
   );
   await panel
-    .getByRole('button', { name: 'Back to Chat', exact: true })
+    .getByRole('button', { name: 'Back to Discussion', exact: true })
     .click();
   return agent;
 }

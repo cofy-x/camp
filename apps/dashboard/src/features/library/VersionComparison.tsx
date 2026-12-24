@@ -21,8 +21,11 @@ export function VersionComparison({
   );
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(url, { signal: controller.signal })
-      .then(async (response) => {
+    // Let a same-turn cleanup (including Strict Mode) cancel before dispatch.
+    void Promise.resolve()
+      .then(async () => {
+        if (controller.signal.aborted) return;
+        const response = await fetch(url, { signal: controller.signal });
         if (!response.ok)
           throw new Error('Could not read this version comparison.');
         const content = await readBoundedText(response, 2 * 1024 * 1024);

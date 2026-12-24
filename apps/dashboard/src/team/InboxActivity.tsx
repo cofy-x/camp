@@ -13,6 +13,7 @@ function activityTime(value: string) {
     year:
       date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
     hour: '2-digit',
+    hourCycle: 'h23',
     minute: '2-digit',
   });
 }
@@ -102,42 +103,40 @@ export function InboxActivity({
           {items.map((item) => (
             <li key={item.id}>
               <button
-                className={item.readAt ? '' : 'is-unread'}
+                className={item.readAt ? 'inbox-row' : 'inbox-row is-unread'}
                 onClick={() => onOpen(item)}
               >
                 <PixelIcon
                   name={
                     item.reviewId
                       ? 'checklist'
-                      : item.kind === 'mention'
+                      : item.kind === 'mention' || item.question
                         ? 'conversation'
                         : 'agent'
                   }
                   size={24}
                 />
-                <span className="camp-inbox-copy">
+                <span className="inbox-copy">
                   <strong>{inboxItemTitle(item)}</strong>
                   {inboxItemDetail(item) && (
-                    <span className="camp-inbox-summary">
-                      {inboxItemDetail(item)}
-                    </span>
+                    <small>{inboxItemDetail(item)}</small>
                   )}
-                  <small className="camp-inbox-meta">
-                    <span className="camp-inbox-room" title={item.roomName}>
-                      {item.roomName}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <time
-                      dateTime={item.createdAt}
-                      title={new Date(item.createdAt).toLocaleString()}
-                      aria-label={new Date(item.createdAt).toLocaleString()}
-                    >
-                      {activityTime(item.createdAt)}
-                    </time>
-                  </small>
                 </span>
+                <small className="camp-inbox-meta">
+                  <span className="camp-inbox-room" title={item.roomName}>
+                    {item.roomName}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <time
+                    dateTime={item.createdAt}
+                    title={new Date(item.createdAt).toLocaleString()}
+                    aria-label={new Date(item.createdAt).toLocaleString()}
+                  >
+                    {activityTime(item.createdAt)}
+                  </time>
+                </small>
                 {!item.readAt && (
-                  <span className="camp-inbox-unread" aria-label="Unread" />
+                  <span className="camp-inbox-unread">Unread</span>
                 )}
               </button>
             </li>

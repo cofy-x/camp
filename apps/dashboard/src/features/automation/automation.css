@@ -159,7 +159,30 @@
 }
 .automation-policy-allowance-summary {
   display: grid;
-  gap: 3px;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 14px;
+  margin: 0;
+}
+.automation-policy-allowance-summary dd {
+  margin: 0;
+}
+.automation-policy-allowance-summary dt {
+  color: var(--p9-text-muted, #555);
+}
+.automation-policy-form {
+  max-inline-size: none;
+  margin-block: 0 12px;
+}
+@container policy (min-width: 700px) {
+  .automation-policy-form {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: start;
+    column-gap: 20px;
+  }
+  .automation-policy-form
+    > fieldset:not(.automation-policy-core, .automation-policy-participants) {
+    grid-column: 1 / -1;
+  }
 }
 .automation-policy-limits {
   display: grid;
@@ -167,8 +190,8 @@
   gap: 10px;
   margin-top: 10px;
 }
-.automation-settings > .github-sources {
-  margin-block: 8px 16px;
+.automation-settings-scroll > .github-sources {
+  margin-block: 4px 10px;
 }
 .automation-view-controls {
   display: flex;
@@ -176,7 +199,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  margin-block: 4px 16px;
+  margin-block: 4px 12px;
 }
 .automation-view-controls .p9-select {
   max-width: 100%;
@@ -255,4 +278,136 @@
 }
 .automation-event-list:empty {
   display: none;
+}
+
+.automation-settings {
+  container: policy / size;
+  flex: 1;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+.automation-settings-scroll {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  overflow: auto;
+  scroll-padding-block: 6px 64px;
+}
+.automation-settings-scroll > * {
+  flex-shrink: 0;
+}
+.automation-settings-scroll > :not(.automation-policy-footer) {
+  margin-inline: 4px;
+}
+.automation-policy-footer {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 1;
+  margin-block-start: auto;
+  padding: 9px 4px 4px;
+  background: var(--p9-light);
+  border-block-start: 1px solid var(--p9-mid);
+  box-shadow: inset 0 1px white;
+}
+.automation-policy-footer > * {
+  margin-block: 0;
+}
+.automation-policy-footer > * + * {
+  margin-block-start: 8px;
+}
+.automation-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+}
+.automation-save-row > .app-error,
+.automation-policy-footer > .app-error {
+  margin: 0;
+  padding: 4px 8px;
+}
+.automation-save-row > .app-error {
+  margin-inline-end: auto;
+}
+.automation-save-row > span {
+  color: var(--p9-text-muted, #555);
+  overflow-wrap: anywhere;
+}
+.automation-save-row > button {
+  flex-shrink: 0;
+}
+.automation-policy-review {
+  display: grid;
+  gap: 10px;
+  margin-block: 12px;
+}
+.automation-policy-review fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 8px;
+}
+.automation-comparison {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.automation-comparison > div {
+  min-inline-size: 0;
+  padding: 5px 8px;
+  background: #f7f7f7;
+}
+.automation-comparison > [data-selected='true'] {
+  background: white;
+  box-shadow: inset 0 0 0 1px var(--p9-highlight);
+}
+.automation-policy-review p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.automation-comparison p {
+  margin-block-start: 4px;
+}
+@container policy (max-width: 550px) {
+  .automation-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .automation-comparison > div {
+    display: grid;
+    grid-template-columns: minmax(95px, 35%) minmax(0, 1fr);
+    align-items: start;
+    gap: 6px;
+  }
+  .automation-comparison p {
+    margin: 0;
+  }
+  .automation-view-controls {
+    gap: 6px;
+    margin-block-end: 10px;
+  }
+  .automation-policy-form {
+    gap: 8px;
+    margin-block: 8px;
+  }
+  .automation-settings-scroll {
+    scroll-padding-block-end: 88px;
+  }
+  .automation-save-row > .app-error {
+    flex-basis: 100%;
+  }
+  .automation-policy-footer .app-actions {
+    gap: 6px;
+  }
+}
+@container (max-width: 520px) {
+  .workspace-panel.automation-panel {
+    padding: 8px;
+  }
+  .automation-panel > .workspace-panel-heading {
+    margin-block-end: 6px;
+    padding-block-end: 6px;
+  }
+  .automation-panel > .p9-tabs > .p9-tab-panel {
+    padding: 8px 5px;
+  }
 }

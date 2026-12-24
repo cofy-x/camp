@@ -13,6 +13,7 @@ import {
   post,
   settings,
   signIn,
+  work,
   workspace,
 } from './team-helpers';
 import { watchPageErrors } from './page-errors';
@@ -29,18 +30,20 @@ test.afterEach(async ({ page }) =>
 test('first-run discussion, private drafts, threads and explicit agent requests', async ({
   page,
 }, testInfo) => {
-  for (const name of [
-    'Workspace',
-    'Work',
-    'Library',
-    'Agents',
-    'Runners',
-    'Settings',
-  ])
-    await expect(
-      page.locator('.p9-desktop-icon').getByText(name, { exact: true }),
-    ).toHaveCount(1);
-  await expect(page.locator('.p9-desktop-icon')).toHaveCount(6);
+  await openApp(page, 'Show Desktop');
+  if (!testInfo.project.use.isMobile) {
+    for (const name of ['Work', 'Inbox', 'Files', 'Discussion', 'Settings'])
+      await expect(
+        page.locator('.p9-desktop-icon').getByText(name, { exact: true }),
+      ).toHaveCount(1);
+    await expect(page.locator('.p9-desktop-icon')).toHaveCount(5);
+  }
+  await page.getByRole('button', { name: 'Open Work', exact: true }).click();
+  const navigation = work(page).getByRole('navigation', { name: 'Camp' });
+  await expect(
+    navigation.getByRole('button', { name: 'Work' }),
+  ).toHaveAttribute('aria-current', 'page');
+  await navigation.getByRole('button', { name: 'Discussion' }).click();
   if (['chromium', 'touch'].includes(testInfo.project.name))
     await page.screenshot({
       path: testInfo.outputPath('workspace-first-run.png'),
@@ -58,7 +61,7 @@ test('first-run discussion, private drafts, threads and explicit agent requests'
     'Getting Ready — Settings',
   );
   await settings(page)
-    .getByRole('button', { name: 'Open Workspace', exact: true })
+    .getByRole('button', { name: 'Back to Discussion', exact: true })
     .click();
   const name = `discussion-${testInfo.project.name}`;
   const room = await createRoom(page, name);
@@ -88,6 +91,7 @@ test('first-run discussion, private drafts, threads and explicit agent requests'
     )
     .toBe('Remember our three preparation steps.');
   await errors.get(page)!.reload();
+  await openApp(page, 'Discussion');
   await expect(input).toHaveValue('Remember our three preparation steps.');
   await input.fill('准备一份入门指南。');
   await input.dispatchEvent('compositionstart');
@@ -126,7 +130,7 @@ test('first-run discussion, private drafts, threads and explicit agent requests'
 });
 
 for (const inputMode of ['fill', 'keyboard'] as const) {
-  test(`Library private editing, publication, source handoff and revision conflict (${inputMode})`, async ({
+  test(`Files private editing, publication, source handoff and revision conflict (${inputMode})`, async ({
     page,
   }, testInfo) => {
     const name = `writing-${testInfo.project.name}-${inputMode}-${testInfo.repeatEachIndex}`;
@@ -277,7 +281,7 @@ for (const inputMode of ['fill', 'keyboard'] as const) {
   });
 }
 
-test('invited teammate, human mentions outside Workspace and account revocation', async ({
+test('invited teammate, human mentions outside Discussion and account revocation', async ({
   page,
   browser,
   baseURL,
@@ -325,7 +329,8 @@ test('invited teammate, human mentions outside Workspace and account revocation'
     await member
       .getByRole('button', { name: 'Join Team', exact: true })
       .click();
-    await expect(workspace(member)).toBeVisible();
+    await openApp(member, 'Work');
+    await expect(work(member)).toBeVisible();
     const room = await createRoom(member, `team-${testInfo.project.name}`);
     await post(
       member,
@@ -374,9 +379,9 @@ test('invited teammate, human mentions outside Workspace and account revocation'
       membership.getByRole('button', { name: 'Leave Room', exact: true }),
     ).toHaveCount(0);
     await agents.getByRole('button', { name: /^Close .+ — Agents$/ }).click();
-    await openApp(member, 'Workspace');
+    await openApp(member, 'Discussion');
     await workspace(member)
-      .getByRole('button', { name: /^Close .*Workspace$/ })
+      .getByRole('button', { name: /^Close .*Discussion$/ })
       .click();
     await expect(workspace(member)).toHaveCount(0);
     const notice = await mutate(page, `/rooms/${room.id}/messages`, {
@@ -447,16 +452,15 @@ test('file upload preserves originals and desktop controls fit the viewport', as
     .getByRole('button', { name: 'Files', exact: true })
     .click();
   const original = library(page)
-    .getByRole('complementary', { name: 'Library resources' })
+    .getByRole('complementary', { name: 'Files resources' })
     .getByRole('button')
     .filter({ hasText: filename });
-  if (isMobile)
-    await library(page)
-      .getByRole('button', { name: 'Sources', exact: true })
-      .tap();
+  await library(page)
+    .getByRole('button', { name: 'Sources', exact: true })
+    .click();
   await original.click();
   await library(page)
-    .getByRole('button', { name: 'More Library actions', exact: true })
+    .getByRole('button', { name: 'More Files actions', exact: true })
     .click();
   await expect(
     page.getByRole('menuitem', { name: 'Create Working Copy…', exact: true }),
@@ -469,11 +473,11 @@ test('file upload preserves originals and desktop controls fit the viewport', as
     library(page).getByText('Original customer notes.', { exact: false }),
   ).toBeVisible();
   await expect(library(page).locator('.p9-window-title')).toHaveText(
-    `${filename} — Library`,
+    `${filename} — Files`,
   );
   await page.screenshot({ path: testInfo.outputPath('library-original.png') });
   await library(page)
-    .getByRole('button', { name: `Close ${filename} — Library`, exact: true })
+    .getByRole('button', { name: `Close ${filename} — Files`, exact: true })
     .click();
   const win = workspace(page);
   const viewport = page.viewportSize()!;
@@ -502,11 +506,11 @@ test('file upload preserves originals and desktop controls fit the viewport', as
     expect(moved.x).toBe(rect.x + 20);
     expect(moved.y).toBe(rect.y + 15);
   }
-  const collapse = win.getByRole('button', { name: /^Collapse .*Workspace$/ });
+  const collapse = win.getByRole('button', { name: /^Collapse .*Discussion$/ });
   if (isMobile) await collapse.tap();
   else await collapse.click();
   await expect(win).toHaveClass(/is-shaded/);
-  const expand = win.getByRole('button', { name: /^Expand .*Workspace$/ });
+  const expand = win.getByRole('button', { name: /^Expand .*Discussion$/ });
   if (isMobile) await expand.tap();
   else await expand.click();
   await expect(
@@ -564,11 +568,11 @@ test('publication keeps newer typing private and immediate close flushes the edi
       .getByLabel('Document content', { exact: true })
       .fill('Last keystrokes before closing.');
     await expect(library(page).locator('.p9-window-title')).toHaveText(
-      `${room.name} — Library`,
+      `${room.name} — Files`,
     );
     await library(page)
       .getByRole('button', {
-        name: `Close ${room.name} — Library`,
+        name: `Close ${room.name} — Files`,
         exact: true,
       })
       .click();
@@ -608,7 +612,6 @@ test('publication keeps newer typing private and immediate close flushes the edi
 
 test('history inspects exact versions, downloads differences, and confirms restoration', async ({
   page,
-  isMobile,
 }, testInfo) => {
   const room = await createRoom(page, `history-${testInfo.project.name}`);
   await workspace(page)
@@ -645,12 +648,11 @@ test('history inspects exact versions, downloads differences, and confirms resto
   await library(page)
     .getByRole('button', { name: 'Back to Preview', exact: true })
     .click();
-  if (isMobile)
-    await library(page)
-      .getByRole('button', { name: 'Sources', exact: true })
-      .tap();
   await library(page)
-    .getByRole('complementary', { name: 'Library resources' })
+    .getByRole('button', { name: 'Sources', exact: true })
+    .click();
+  await library(page)
+    .getByRole('complementary', { name: 'Files resources' })
     .getByRole('button')
     .filter({ hasText: `${room.name} files` })
     .click();

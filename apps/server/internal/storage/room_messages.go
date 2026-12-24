@@ -31,7 +31,7 @@ func (s *Store) GetMessage(ctx context.Context, id string) (Message, error) {
 		return out, err
 	}
 	messages := []Message{out}
-	if err = s.messageWorkOrigins(ctx, messages); err != nil {
+	if err = s.applyMessageViews(ctx, messages); err != nil {
 		return Message{}, err
 	}
 	return messages[0], nil
@@ -78,7 +78,7 @@ func (s *Store) RoomMessagePage(ctx context.Context, room, thread string, after 
 			}
 			out.Messages = append(out.Messages, message)
 		}
-		return messageWorkOrigins(ctx, q, out.Messages)
+		return applyMessageViews(ctx, q, out.Messages)
 	})
 	return out, err
 }

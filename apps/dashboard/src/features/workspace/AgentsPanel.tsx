@@ -469,7 +469,7 @@ export function AgentsPanel({
             </Button>
           )}
           <Button disabled={Boolean(pending)} onClick={onClose}>
-            Back to Chat
+            Back to Discussion
           </Button>
         </div>
       </div>

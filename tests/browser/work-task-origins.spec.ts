@@ -2,7 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import type { Task } from '../../apps/dashboard/src/features/collaboration/api';
 import type { Message } from '../../apps/dashboard/src/features/workspace/api';
-import { createRoom, mutate, signIn, work, workspace } from './team-helpers';
+import {
+  createRoom,
+  mutate,
+  openApp,
+  signIn,
+  work,
+  workspace,
+} from './team-helpers';
 
 async function fixture(page: Page, projected: boolean) {
   await signIn(page);
@@ -117,6 +124,7 @@ async function fixture(page: Page, projected: boolean) {
       : route.fulfill({ json: { tasks } }),
   );
   await page.reload();
+  await openApp(page, 'Discussion');
   return { room, root, answer, ordinary, title, instructions, goal };
 }
 

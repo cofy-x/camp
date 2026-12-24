@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import { useAccount } from '../../team/AuthContext';
@@ -6,7 +6,11 @@ import { documentDigest, useLibraryPublication } from './useLibraryPublication';
 import { readTextFile } from './textFile';
 import { registerDraftWriter } from '../../team/draftRegistry';
 import { readResource } from './resource';
-import { filePreviewByteLimit } from '../../shared/content/readFilePreview';
+import {
+  filePreviewByteLimit,
+  filePreviewCharacterLimit,
+} from '../../shared/content/readFilePreview';
+import { MarkdownContent } from '../../shared/content/MarkdownContent';
 
 interface Draft {
   resourceId: string;
@@ -37,6 +41,7 @@ export function DocumentEditor({
   content,
   baseCommit,
   onPublished,
+  onAttach,
   onClose,
 }: {
   resourceId: string;
@@ -45,7 +50,8 @@ export function DocumentEditor({
   content: string;
   baseCommit: string;
   onPublished: () => void;
-  onClose: () => void;
+  onAttach?: (commit: string) => void;
+  onClose: (published: boolean) => void;
 }) {
   const { user } = useAccount();
   const draft = usePrivateDraft<Draft | null>(
@@ -58,6 +64,12 @@ export function DocumentEditor({
     user.id,
     undefined,
     `${resourceId}:${path}`,
+  );
+  const [previewing, setPreviewing] = useState(false);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  const writingPosition = useRef<{ top: number; progress: number } | null>(
+    null,
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -80,6 +92,35 @@ export function DocumentEditor({
   const value = draft.value ?? baseline;
   const saved = Boolean(published && !draft.value);
   const sizeError = useMemo(() => draftSizeError(value), [value]);
+
+  const markdown = /\.(md|markdown)$/i.test(path);
+  const shortened = value.content.length > filePreviewCharacterLimit;
+
+  function togglePreview() {
+    if (!previewing && editor.current) {
+      const { scrollTop, scrollHeight, clientHeight } = editor.current;
+      writingPosition.current = {
+        top: scrollTop,
+        progress: scrollTop / Math.max(1, scrollHeight - clientHeight),
+      };
+    }
+    setPreviewing(!previewing);
+  }
+
+  useLayoutEffect(() => {
+    const position = writingPosition.current;
+    if (!position) return;
+    if (previewing && preview.current) {
+      const pane = preview.current;
+      pane.focus({ preventScroll: true });
+      pane.scrollTop =
+        position.progress * (pane.scrollHeight - pane.clientHeight);
+    } else if (!previewing && editor.current) {
+      editor.current.focus({ preventScroll: true });
+      editor.current.scrollTop = position.top;
+      writingPosition.current = null;
+    }
+  }, [previewing]);
 
   useEffect(
     () =>
@@ -127,9 +168,10 @@ export function DocumentEditor({
       (await readTextFile(resourceId, path, commit));
     const latestDraft = draft.getValue();
     if (latestDraft?.baseCommit === input.expectedCommit) {
-      if (latestDraft.content === savedContent)
+      if (latestDraft.content === savedContent) {
         draft.setValue(null, { keepSavedOnConflict: true });
-      else draft.setValue({ ...latestDraft, baseCommit: commit });
+        setPreviewing(false);
+      } else draft.setValue({ ...latestDraft, baseCommit: commit });
     }
     setPublished({ content: savedContent, commit });
     setLatest(null);
@@ -216,18 +258,37 @@ export function DocumentEditor({
     <section className="camp-document-editor" aria-label={`Edit ${path}`}>
       <div className="camp-section-heading">
         <strong>{path}</strong>
-        <Button onClick={onClose} disabled={pending}>
-          Back to Preview
-        </Button>
+        {markdown && (draft.value || previewing) && (
+          <Button onClick={togglePreview}>
+            {previewing ? 'Edit Draft' : 'Preview Draft'}
+          </Button>
+        )}
+        {onAttach && published && !draft.value ? (
+          <Button
+            primary
+            disabled={pending}
+            onClick={() => onAttach(published.commit)}
+          >
+            Attach to Work…
+          </Button>
+        ) : (
+          <Button
+            onClick={() => onClose(Boolean(published))}
+            disabled={pending}
+          >
+            {draft.value || previewing ? 'Close Draft' : 'Back to Preview'}
+          </Button>
+        )}
       </div>
       <p className="workspace-description">
-        Your draft is private. Publish shares this file with your team and
-        agents. Manual edits do not run checks.
+        Publish shares with your team and agents. No checks run.
       </p>
       {!draft.loaded ? (
         <p role="status">Restoring your draft…</p>
       ) : (
         <textarea
+          ref={editor}
+          hidden={previewing}
           aria-label="Document content"
           value={value.content}
           spellCheck={false}
@@ -238,6 +299,25 @@ export function DocumentEditor({
             })
           }
         />
+      )}
+      {previewing && (
+        <div
+          ref={preview}
+          className="workspace-preview-content camp-draft-preview"
+          role="region"
+          aria-label="Draft preview"
+          tabIndex={0}
+        >
+          <MarkdownContent
+            content={
+              value.content.slice(0, filePreviewCharacterLimit) ||
+              '(Empty document)'
+            }
+          />
+          {shortened && (
+            <p>Preview shortened. Return to the editor to see the full text.</p>
+          )}
+        </div>
       )}
       {sizeError && (
         <p className="app-error" role="alert">

@@ -1,12 +1,17 @@
+import { PixelIcon } from '@cofy-x/camp-platinum';
 import { goalTitle } from '../../shared/content/goal-title';
 import type { AttentionItem } from './api';
 import './attention.css';
 
-const kindLabels = {
-  judgment: 'Decision',
-  review: 'Review',
-  exception: 'Issue',
-};
+function actionLabel(item: AttentionItem) {
+  if (item.source === 'delivery') return 'Check delivery…';
+  if (item.source === 'review') {
+    return item.kind === 'review' ? 'Review…' : 'Open review…';
+  }
+  if (item.kind === 'exception') return 'Check issue…';
+  if (item.currentDecision?.kind === 'completion') return 'Review result…';
+  return 'Answer…';
+}
 
 export function AttentionList({
   items,
@@ -22,22 +27,37 @@ export function AttentionList({
       {items.map((item) => {
         const title =
           item.source === 'review' ? item.title : goalTitle(item.title);
-        const summary = item.workRecovery?.message || item.summary;
+        const prompt = item.workRecovery?.message || item.summary;
+        const context =
+          prompt && prompt !== item.title && prompt !== title ? title : '';
         return (
           <li key={item.id}>
-            <button type="button" onClick={() => onOpen(item)}>
-              <span className="attention-title">{title}</span>
-              {summary && summary !== item.title && summary !== title && (
-                <span className="attention-summary">{summary}</span>
-              )}
-              {item.workRecovery ? (
-                showRoom && <small>{item.roomName}</small>
-              ) : (
-                <small>
-                  {kindLabels[item.kind]}
-                  {showRoom && ` · ${item.roomName}`}
-                </small>
-              )}
+            <button
+              type="button"
+              className="inbox-row"
+              onClick={() => onOpen(item)}
+            >
+              <PixelIcon
+                name={
+                  item.source === 'review'
+                    ? 'document'
+                    : item.kind === 'exception'
+                      ? 'info'
+                      : 'conversation'
+                }
+                size={24}
+              />
+              <span className="inbox-copy">
+                <strong>{prompt || title}</strong>
+                {(context || showRoom) && (
+                  <small>
+                    {context && <span>{context}</span>}
+                    {context && showRoom && ' · '}
+                    {showRoom && <span>{item.roomName}</span>}
+                  </small>
+                )}
+              </span>
+              <span className="attention-action">{actionLabel(item)}</span>
             </button>
           </li>
         );

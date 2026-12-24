@@ -54,6 +54,7 @@
   /* Expand the hit regions above the artwork without scaling the strip. */
   .p9-strip-module {
     height: 32px;
+    padding-top: 10px;
   }
   .p9-strip-handle {
     display: flex;

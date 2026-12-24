@@ -53,6 +53,7 @@ export function WorkBudgetEditor({
               <label htmlFor={id}>{label}</label>
               <input
                 id={id}
+                data-budget-field={key}
                 aria-describedby={description ? `${id}-usage` : undefined}
                 className="p9-field"
                 type="number"

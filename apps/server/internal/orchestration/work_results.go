@@ -48,3 +48,28 @@ type WorkResultFile struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`
 }
+
+// A WorkFileVersion identifies shared Room bytes, independently of any Task.
+type WorkFileVersion struct {
+	ResourceID string `json:"resourceId"`
+	Commit     string `json:"commit"`
+	Path       string `json:"path"`
+}
+
+type WorkFile struct {
+	WorkFileVersion
+	AttachedByUserID string `json:"attachedByUserId"`
+	AttachedByName   string `json:"attachedByName"`
+	CreatedAt        string `json:"createdAt"`
+}
+
+type WorkFilePage struct {
+	ManualFiles       []WorkFile `json:"manualFiles,omitempty"`
+	ManualFilesBefore int64      `json:"manualFilesBefore,omitempty"`
+}
+
+type AttachWorkFileInput struct {
+	RequestID string          `json:"requestId"`
+	Revision  int64           `json:"revision"`
+	File      WorkFileVersion `json:"file"`
+}

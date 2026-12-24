@@ -15,6 +15,7 @@ export interface RunnerSourceProvenance {
 
 export interface LibraryResource extends Resource {
   immutable: boolean;
+  uploadRoomId?: string;
   source: Reference | RunnerSourceProvenance | null;
 }
 

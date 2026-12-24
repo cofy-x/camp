@@ -62,6 +62,7 @@ export interface Reference extends ReferenceInput {
 }
 
 export interface Message {
+  replyCount?: number;
   workOrigin?: { workItemId: string };
   taskId?: string;
   reviewId?: string;

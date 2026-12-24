@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { MarkdownContent } from './MarkdownContent';
 import { ReadingDisclosure } from './ReadingDisclosure';
 
@@ -8,18 +9,25 @@ export function Report({
   stateKey,
   kind = 'report',
   compact = false,
+  details,
 }: {
   content: string;
   stateKey: string;
   kind?: 'reply' | 'report';
   compact?: boolean;
+  details?: ReactNode;
 }) {
   const long = compact
     ? content.length > 240 || /\r?\n\s*\r?\n/.test(content)
     : content.length > 800 || content.split('\n', 13).length > 12;
   const report = <MarkdownContent content={content} />;
   if (!long)
-    return <div className="workspace-agent-reply-inline">{report}</div>;
+    return (
+      <>
+        <div className="workspace-agent-reply-inline">{report}</div>
+        {details}
+      </>
+    );
   const lead =
     kind === 'report'
       ? content
@@ -39,14 +47,17 @@ export function Report({
   );
 
   return (
-    <ReadingDisclosure
-      key={stateKey}
-      className="workspace-agent-reply"
-      label={`Full ${kind}`}
-      preview={preview}
-      stateKey={stateKey}
-    >
-      {report}
-    </ReadingDisclosure>
+    <>
+      {details}
+      <ReadingDisclosure
+        key={stateKey}
+        className="workspace-agent-reply"
+        label={`Full ${kind}`}
+        preview={preview}
+        stateKey={stateKey}
+      >
+        {report}
+      </ReadingDisclosure>
+    </>
   );
 }

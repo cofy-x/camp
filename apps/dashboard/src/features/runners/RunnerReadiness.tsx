@@ -96,12 +96,24 @@ export function RunnerReadiness({
             </div>
           ) : (
             <div className="camp-runner-next-step">
-              <h3>Verification</h3>
+              <h3>Agent work</h3>
               <p>
                 {verified
                   ? 'Verified by completed native work.'
-                  : 'No verified native work recorded for this Runner.'}
+                  : 'Choose a Room and Agent to start work. Running a sample is optional.'}
               </p>
+              {user.role === 'admin' && !verified && (
+                <Button
+                  onClick={() =>
+                    void team.navigate({
+                      app: 'settings',
+                      section: 'readiness',
+                    })
+                  }
+                >
+                  Getting Ready
+                </Button>
+              )}
               {canTest && (!verified || lockedRoomId) ? (
                 <Button
                   ref={verificationAction}
@@ -179,7 +191,7 @@ export function RunnerReadiness({
                 void team.navigate({ app: 'workspace', roomId: '' })
               }
             >
-              Create a Room in Workspace…
+              Create a Room in Discussion…
             </Button>
           )}
           <div className="app-actions">

@@ -1,11 +1,5 @@
 import { expect, test } from '@playwright/test';
-import {
-  library,
-  mockMemberRole,
-  openApp,
-  signIn,
-  workspace,
-} from './team-helpers';
+import { library, mockMemberRole, openApp, signIn } from './team-helpers';
 import { fixtureNotifications } from './fixture-notifications';
 import type { Runner } from '../../apps/dashboard/src/features/runners/api';
 
@@ -62,15 +56,13 @@ test('a member can import from owned Runners while shared execution does not gra
   });
   const notify = await fixtureNotifications(page);
   await page.reload();
-  await expect(workspace(page)).toBeVisible();
-  await openApp(page, 'Library');
+  await openApp(page, 'Files');
   const win = library(page);
   const openImport = async () => {
     await expect(
-      win.getByRole('button', { name: 'More Library actions', exact: true }),
+      win.getByRole('button', { name: 'More Files actions', exact: true }),
     ).toBeVisible();
-    const sources = win.getByRole('button', { name: 'Sources', exact: true });
-    if (await sources.isVisible()) await sources.click();
+    await win.getByRole('button', { name: 'Sources', exact: true }).click();
     await expect(
       win.getByRole('button', { name: 'Storage Settings…', exact: true }),
     ).toHaveCount(0);

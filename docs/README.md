@@ -7,7 +7,7 @@ Start with the guide for the work you are doing. Each contract has one owner; re
 | Guide | Owns |
 | --- | --- |
 | [Product overview](../README.md) | Product scope and quick start |
-| [Team workflow](workflow.md) | Discussion, sources, Agent work, shared files, review and delivery |
+| [Daily workflow](workflow.md) | Work, Inbox, Files, Agent setup, review and delivery |
 | [GitHub integration](github.md) | Repository observations, authorized source delivery, exact-head CI and receipt recovery |
 | [Feishu observations](feishu.md) | Encrypted chat webhooks, external sender identities, source scope and intake recovery |
 | [Installation](install.md) | Local builds, Docker deployment, configuration, backup and stopped storage maintenance |

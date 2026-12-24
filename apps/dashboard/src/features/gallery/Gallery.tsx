@@ -263,7 +263,7 @@ export function Gallery({ desktop }: AppWindowProps) {
             <div className="icon-gallery">
               <div>
                 <CampMark size={32} />
-                <span>tent</span>
+                <span>campfire</span>
               </div>
               {(
                 [

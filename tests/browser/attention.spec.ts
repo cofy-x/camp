@@ -15,6 +15,7 @@ import type { InboxItem } from '../../apps/dashboard/src/team/api';
 import { watchPageErrors } from './page-errors';
 import { remoteBrowserEnvironment } from './remote-browser-helpers';
 import {
+  campDesktop,
   createRoom,
   inboxToggle,
   mutate,
@@ -22,7 +23,7 @@ import {
   openInboxActivity,
   signIn,
   work,
-  openWorkAction,
+  inbox,
   workspace,
 } from './team-helpers';
 
@@ -30,12 +31,9 @@ const workDetail = (page: Page) =>
   work(page).getByRole('region', { name: 'Work item detail', exact: true });
 const reviewDetail = (page: Page) =>
   workspace(page).getByRole('region', { name: 'Document review', exact: true });
-const palette = (page: Page) =>
-  page.getByRole('region', { name: 'Your inbox', exact: true });
+
 const queue = (page: Page) =>
-  palette(page).getByRole('list', { name: 'Needs me', exact: true });
-const workQueue = (page: Page) =>
-  work(page).getByRole('list', { name: 'Needs me', exact: true });
+  inbox(page).getByRole('list', { name: 'Needs me', exact: true });
 
 async function pending(page: Page, roomId = ''): Promise<AttentionPage> {
   const response = await page.request.get(
@@ -50,27 +48,19 @@ async function notices(page: Page): Promise<InboxItem[]> {
 }
 
 async function openPending(page: Page) {
-  if (!(await palette(page).isVisible())) await inboxToggle(page).click();
-  await palette(page)
-    .getByRole('tab', { name: 'Needs me', exact: true })
-    .click();
+  await openApp(page, 'Inbox');
+  await inbox(page).getByRole('tab', { name: 'Needs me', exact: true }).click();
   return queue(page);
 }
 
-async function openWorkPending(page: Page, roomId = '') {
-  await openApp(page, 'Work');
-  const back = workDetail(page).getByRole('button', {
-    name: 'Back to Work',
+async function filterInbox(page: Page, roomId = '') {
+  await openPending(page);
+  const filter = inbox(page).getByRole('combobox', {
+    name: 'Room',
     exact: true,
   });
-  if (await back.isVisible()) await back.click();
-  await work(page)
-    .getByRole('combobox', { name: 'View', exact: true })
-    .selectOption('needs_me');
-  await work(page)
-    .getByRole('combobox', { name: 'Room', exact: true })
-    .selectOption(roomId);
-  return workQueue(page);
+  if (roomId || (await filter.isVisible())) await filter.selectOption(roomId);
+  return queue(page);
 }
 
 type Remote = Awaited<ReturnType<typeof remoteBrowserEnvironment>>;
@@ -245,20 +235,28 @@ remoteTest(
   },
 );
 
-async function question(page: Page, roomId: string, goal: string) {
+async function question(
+  page: Page,
+  roomId: string,
+  goal: string,
+  questionText = `Which date should we use for ${goal}?`,
+) {
   const created = await mutate(page, `/rooms/${roomId}/work-items`, {
     requestId: randomUUID(),
     goal,
   });
   expect(created.ok()).toBe(true);
   const { item } = (await created.json()) as { item: WorkItem };
-  const questionText = `Which date should we use for ${goal}?`;
-  const asked = await mutate(page, `/work-items/${item.id}/actions/request_judgment`, {
-    requestId: randomUUID(),
-    revision: item.revision,
-    comment: 'The customer needs one explicit decision.',
-    question: questionText,
-  });
+  const asked = await mutate(
+    page,
+    `/work-items/${item.id}/actions/request_judgment`,
+    {
+      requestId: randomUUID(),
+      revision: item.revision,
+      comment: 'The customer needs one explicit decision.',
+      question: questionText,
+    },
+  );
   expect(asked.ok()).toBe(true);
   const saved = ((await asked.json()) as { item: WorkItem }).item;
   expect(saved.currentDecision).toEqual({
@@ -355,7 +353,8 @@ async function teammate(browser: Browser, owner: Page, baseURL?: string) {
   expect(response.ok()).toBe(true);
   const { user } = (await response.json()) as { user: { id: string } };
   await page.reload();
-  await expect(workspace(page)).toBeVisible();
+  await openApp(page, 'Work');
+  await expect(work(page)).toBeVisible();
   return { context, page, user };
 }
 
@@ -366,6 +365,9 @@ async function readableFeedback(row: Locator) {
       background: style.backgroundColor,
       text: style.color,
       metadata: getComputedStyle(button.querySelector('small')!).color,
+      action: getComputedStyle(
+        button.querySelector('.attention-action, .camp-inbox-unread')!,
+      ).color,
     };
   });
   const luminance = (color: string) =>
@@ -383,7 +385,7 @@ async function readableFeedback(row: Locator) {
         (sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index],
         0,
       );
-  for (const text of [colors.text, colors.metadata]) {
+  for (const text of [colors.text, colors.metadata, colors.action]) {
     const values = [luminance(text), luminance(colors.background)];
     expect(
       (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05),
@@ -391,6 +393,64 @@ async function readableFeedback(row: Locator) {
   }
   return colors;
 }
+
+remoteTest(
+  'Inbox keeps question actions and unread details in view across room names and scripts',
+  async ({ page, remote }, info) => {
+    await remote.setup(page, { teamName: '北岸编辑部', name: '林夏' });
+
+    async function room(name: string) {
+      const response = await mutate(page, '/rooms', { name });
+      expect(response.ok()).toBe(true);
+      return ((await response.json()) as { room: Room }).room;
+    }
+
+    const guide = await room('杭州特辑');
+    const letters = await room('周末来信');
+    await question(
+      page,
+      guide.id,
+      '选定杭州特辑封面',
+      '封面用断桥晨雾还是西泠落日？',
+    );
+    await question(
+      page,
+      letters.id,
+      '安排本周推送',
+      '读者来信周五傍晚发，还是周六上午发？',
+    );
+    await openPending(page);
+    const panel = inbox(page).getByRole('tabpanel');
+    const checkRows = async (label: string) => {
+      const rows = panel.getByRole('list').getByRole('button');
+      await expect(rows).toHaveCount(2);
+      for (const row of await rows.all()) {
+        await expect(row.getByText(label, { exact: true })).toBeInViewport({
+          ratio: 1,
+        });
+        expect(
+          await row.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+      }
+    };
+    await checkRows('Answer…');
+    await expect(
+      panel.getByRole('combobox', { name: 'Room' }),
+    ).toBeInViewport();
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: info.outputPath('inbox.png') });
+    await inbox(page)
+      .getByRole('tab', { name: /^Activity/ })
+      .click();
+    await checkRows('Unread');
+    await expect(panel.getByText(guide.name, { exact: true })).toBeInViewport();
+    await expect(
+      panel.getByText(letters.name, { exact: true }),
+    ).toBeInViewport();
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: info.outputPath('activity.png') });
+  },
+);
 
 test('Inbox keeps readable feedback and reachable tabs while each view starts at its first item', async ({
   page: ownerPage,
@@ -412,31 +472,36 @@ test('Inbox keeps readable feedback and reachable tabs while each view starts at
         room.id,
         `Choose the customer update priorities and next steps ${index}`,
       );
+    await page.setViewportSize({ width: 820, height: 440 });
     const originalNotices = await notices(page);
     await openPending(page);
     const needs = queue(page).getByRole('button');
-    const viewAll = palette(page).getByRole('button', {
-      name: 'View all in Work',
+    const nextPage = inbox(page).getByRole('button', {
+      name: 'Next',
       exact: true,
     });
     await expect(needs).toHaveCount(7);
-    await expect(viewAll).toHaveCount(0);
+    await expect(nextPage).toHaveCount(0);
     await expect(needs.first()).toBeInViewport();
     await needs.last().scrollIntoViewIfNeeded();
     await expect(needs.first()).not.toBeInViewport();
-    const needsTab = palette(page).getByRole('tab', {
+    const needsTab = inbox(page).getByRole('tab', {
       name: 'Needs me',
       exact: true,
     });
-    const activityTab = palette(page).getByRole('tab', { name: /^Activity/ });
+    const activityTab = inbox(page).getByRole('tab', { name: /^Activity/ });
     await needs.first().scrollIntoViewIfNeeded();
     await needs.first().hover();
     const needsHover = await readableFeedback(needs.first());
     await needsTab.hover();
-    await needsTab.focus();
-    await needsTab.press('Tab');
+    const refresh = inbox(page).getByRole('button', {
+      name: 'Refresh',
+      exact: true,
+    });
+    await refresh.focus();
+    await refresh.press('Tab');
     // Firefox includes native scroll containers in sequential navigation.
-    const scroll = palette(page).locator('.camp-inbox-scroll');
+    const scroll = inbox(page).locator('.camp-inbox-scroll');
     if (await scroll.evaluate((node) => node === document.activeElement))
       await page.keyboard.press('Tab');
     await expect(needs.first()).toBeFocused();
@@ -445,8 +510,9 @@ test('Inbox keeps readable feedback and reachable tabs while each view starts at
     await expect(needs.first()).toHaveCSS('outline-color', needsHover.text);
     await needs.last().scrollIntoViewIfNeeded();
     await expect(activityTab).toBeInViewport();
-    await activityTab.click();
-    const activity = palette(page)
+    await needsTab.press('ArrowRight');
+    await expect(activityTab).toBeFocused();
+    const activity = inbox(page)
       .getByRole('list', { name: 'Activity', exact: true })
       .getByRole('button');
     await expect(activity).toHaveCount(7);
@@ -456,6 +522,8 @@ test('Inbox keeps readable feedback and reachable tabs while each view starts at
     await activityTab.hover();
     await activityTab.focus();
     await activityTab.press('Tab');
+    await expect(inbox(page).getByRole('tabpanel')).toBeFocused();
+    await page.keyboard.press('Tab');
     if (await scroll.evaluate((node) => node === document.activeElement))
       await page.keyboard.press('Tab');
     await expect(activity.first()).toBeFocused();
@@ -476,16 +544,9 @@ test('Inbox keeps readable feedback and reachable tabs while each view starts at
     await needsTab.click();
     await expect(needs).toHaveCount(20);
     await needs.last().scrollIntoViewIfNeeded();
-    await expect(viewAll).toBeInViewport();
-    await viewAll.click();
-    await expect(palette(page)).toHaveCount(0);
-    await expect(
-      work(page).getByRole('combobox', { name: 'View', exact: true }),
-    ).toHaveValue('needs_me');
-    await work(page)
-      .getByRole('button', { name: 'More work', exact: true })
-      .click();
-    await expect(workQueue(page).getByRole('button')).toHaveCount(1);
+    await expect(nextPage).toBeInViewport();
+    await nextPage.click();
+    await expect(queue(page).getByRole('button')).toHaveCount(1);
   } finally {
     await member.context.close();
   }
@@ -550,7 +611,7 @@ test('reading Activity never resolves current questions or reviews, while actual
 
     await openPending(page);
     await expect(
-      palette(page).getByRole('tab', { name: 'Needs me', exact: true }),
+      inbox(page).getByRole('tab', { name: 'Needs me', exact: true }),
     ).toHaveAttribute('aria-selected', 'true');
     const pendingQuestion = queue(page)
       .getByRole('button')
@@ -558,27 +619,37 @@ test('reading Activity never resolves current questions or reviews, while actual
     await expect(
       pendingQuestion.getByText(title, { exact: true }),
     ).toBeVisible();
+    await expect(pendingQuestion.locator('strong')).toHaveText(matter.question);
+    await expect(pendingQuestion.getByText('Answer…')).toBeVisible();
+    await expect(pendingQuestion.locator('small')).toContainText(first.name);
     await expect(
-      pendingQuestion.getByText(matter.question, { exact: true }),
+      queue(page)
+        .getByRole('button')
+        .filter({ hasText: approved.title })
+        .getByText('Review…'),
+    ).toBeVisible();
+    await page.screenshot({ path: info.outputPath('needs-me-cross-room.png') });
+    await openApp(page, 'Work');
+    await filterInbox(page);
+    await expect(
+      queue(page).getByRole('button').filter({ hasText: title }),
     ).toBeVisible();
     await expect(
       queue(page).getByRole('button').filter({ hasText: approved.title }),
     ).toBeVisible();
-    await page.screenshot({ path: info.outputPath('needs-me-cross-room.png') });
-    await palette(page)
-      .getByRole('button', { name: 'Close inbox', exact: true })
-      .click();
-    await openWorkPending(page);
-    await expect(
-      workQueue(page).getByRole('button').filter({ hasText: title }),
-    ).toBeVisible();
-    await expect(
-      workQueue(page).getByRole('button').filter({ hasText: approved.title }),
-    ).toBeVisible();
 
-    const activity = await openInboxActivity(page);
+    await openApp(page, 'Show Desktop');
+    await campDesktop(page)
+      .getByRole('button', { name: /^\d+ unread$/ })
+      .click();
+    const activity = inbox(page);
+    await expect(
+      activity.getByRole('tab', { name: /^Activity/ }),
+    ).toHaveAttribute('aria-selected', 'true');
     const notice = activity.getByRole('button').filter({ hasText: title });
     await expect(notice.getByText(title, { exact: true })).toBeVisible();
+    await expect(notice.getByText('Unread', { exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('inbox-unread.png') });
     await notice.click();
     await expect(work(page)).toHaveClass(/is-active/);
     await expect(workDetail(page)).toContainText(matter.question);
@@ -590,11 +661,12 @@ test('reading Activity never resolves current questions or reviews, while actual
         ),
       )
       .toBe(true);
+    await openInboxActivity(page);
+    await expect(notice).toBeVisible();
+    await expect(notice.getByText('Unread', { exact: true })).toHaveCount(0);
     await openPending(page);
     await expect(pendingQuestion).toBeVisible();
-    await palette(page)
-      .getByRole('button', { name: 'Close inbox', exact: true })
-      .click();
+    await openApp(page, 'Work');
     await workDetail(page)
       .getByLabel('Your answer', { exact: true })
       .fill('Use the customer-confirmed Tuesday.');
@@ -693,9 +765,9 @@ test('review responsibility follows the current actor and an outdated review lea
       action: 'approve',
     });
     expect(unauthorized.status()).toBe(403);
-    await openWorkPending(page, room.id);
+    await filterInbox(page, room.id);
     await expect(
-      workQueue(page).getByRole('button').filter({ hasText: review.title }),
+      queue(page).getByRole('button').filter({ hasText: review.title }),
     ).toHaveCount(0);
 
     const nextCommit = await saveFile(
@@ -708,14 +780,14 @@ test('review responsibility follows the current actor and an outdated review lea
       .toBe(1);
     expect((await pending(member.page, room.id)).total).toBe(0);
     await expect(
-      workQueue(page).getByRole('button').filter({ hasText: review.title }),
+      queue(page).getByRole('button').filter({ hasText: review.title }),
     ).toBeVisible();
     review = await readReview(page, review.id);
     expect(review.outdated).toBe(true);
     review = await actReview(page, review, 'resubmit', nextCommit);
     await expect.poll(async () => (await pending(page, room.id)).total).toBe(0);
     await expect(
-      workQueue(page).getByRole('button').filter({ hasText: review.title }),
+      queue(page).getByRole('button').filter({ hasText: review.title }),
     ).toHaveCount(0);
     expect((await pending(member.page, room.id)).counts.review).toBe(1);
 
@@ -752,9 +824,9 @@ test('Needs me clears prior Room rows while loading and ignores a late response 
     'Choose the original Room date',
   );
   const other = await question(page, second.id, 'Choose the other Room date');
-  await openWorkPending(page, first.id);
+  await filterInbox(page, first.id);
   await expect(
-    workQueue(page).getByRole('button').filter({ hasText: original.goal }),
+    queue(page).getByRole('button').filter({ hasText: original.goal }),
   ).toBeVisible();
   let release = () => {};
   const held = new Promise<void>((resolve) => {
@@ -772,28 +844,28 @@ test('Needs me clears prior Room rows while loading and ignores a late response 
     returned = true;
   });
   try {
-    const room = work(page).getByRole('combobox', {
+    const room = inbox(page).getByRole('combobox', {
       name: 'Room',
       exact: true,
     });
     await room.selectOption(second.id);
     await expect.poll(() => waiting).toBe(true);
     await expect(
-      workQueue(page).getByRole('button').filter({ hasText: original.goal }),
+      queue(page).getByRole('button').filter({ hasText: original.goal }),
     ).toHaveCount(0);
-    await expect(work(page).getByRole('status')).toContainText(/Loading/);
+    await expect(inbox(page).getByRole('status')).toContainText(/Loading/);
     await room.selectOption(first.id);
     await expect(
-      workQueue(page).getByRole('button').filter({ hasText: original.goal }),
+      queue(page).getByRole('button').filter({ hasText: original.goal }),
     ).toBeVisible();
     release();
     await expect.poll(() => returned).toBe(true);
     await expect(room).toHaveValue(first.id);
     await expect(
-      workQueue(page).getByRole('button').filter({ hasText: original.goal }),
+      queue(page).getByRole('button').filter({ hasText: original.goal }),
     ).toBeVisible();
     await expect(
-      workQueue(page).getByRole('button').filter({ hasText: other.goal }),
+      queue(page).getByRole('button').filter({ hasText: other.goal }),
     ).toHaveCount(0);
     expect(errors.errors).toEqual([]);
   } finally {
@@ -869,15 +941,12 @@ test('attention navigation preserves an unfinished answer and blocks leaving whe
       .getByRole('button')
       .filter({ hasText: review.title })
       .click();
-    await expect(work(page)).toHaveClass(/is-active/);
-    await expect(answer).toHaveValue(draft);
+    await expect(inbox(page)).toHaveClass(/is-active/);
     await expect(reviewDetail(page)).toHaveCount(0);
-    await expect(palette(page).getByRole('alert')).toContainText(
-      'Resolve its error before switching',
-    );
-    await palette(page)
-      .getByRole('button', { name: 'Close inbox', exact: true })
-      .click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'Resolve its error' }),
+    ).toContainText('Resolve its error before switching');
+    await openApp(page, 'Work');
     fail = false;
     await workDetail(page)
       .getByRole('button', { name: 'Compare Private Drafts', exact: true })
@@ -928,11 +997,11 @@ test('failed attention refresh shows an unknown count, keeps accepted rows, and 
       room.id,
       'Keep the current review date visible',
     );
-    await openWorkPending(page);
+    await filterInbox(page);
     await expect(
-      workQueue(page).getByRole('button').filter({ hasText: matter.goal }),
+      queue(page).getByRole('button').filter({ hasText: matter.goal }),
     ).toBeVisible();
-    await expect(inboxToggle(page)).toContainText('Needs me (1)');
+    await expect(inboxToggle(page)).toContainText('1');
     let failure = 503;
     let successfulRead = Promise.resolve();
     await page.route('**/api/attention?*', async (route) => {
@@ -960,58 +1029,102 @@ test('failed attention refresh shows an unknown count, keeps accepted rows, and 
       });
       failure = 0;
       try {
-        await palette(page)
+        await inbox(page)
           .getByRole('button', { name: 'Retry attention', exact: true })
           .click();
       } finally {
         releaseRecovery();
       }
     };
-    await openWorkAction(page, 'Refresh');
-    await expect(inboxToggle(page)).toContainText('Needs me (?)');
-    await expect(inboxToggle(page)).toHaveAccessibleName(
+    await inbox(page)
+      .getByRole('button', { name: 'Refresh', exact: true })
+      .click();
+    await expect(inboxToggle(page)).toContainText('?');
+    await expect(inboxToggle(page)).toHaveAccessibleDescription(
       /attention count unavailable/,
     );
     await expect(
-      workQueue(page).getByRole('button').filter({ hasText: matter.goal }),
+      queue(page).getByRole('button').filter({ hasText: matter.goal }),
     ).toBeVisible();
     await openPending(page);
-    await expect(palette(page).getByRole('alert')).toContainText(
+    await expect(inbox(page).getByRole('alert')).toContainText(
       'Attention is temporarily unavailable.',
     );
     await expect(
       queue(page).getByRole('button').filter({ hasText: matter.goal }),
     ).toBeVisible();
     await retryAttention();
-    await expect(palette(page).getByRole('alert')).toHaveCount(0);
-    await expect(inboxToggle(page)).toContainText('Needs me (1)');
-    await palette(page)
-      .getByRole('button', { name: 'Close inbox', exact: true })
-      .click();
-
+    await expect(inbox(page).getByRole('alert')).toHaveCount(0);
+    await expect(inboxToggle(page)).toContainText('1');
     failure = 403;
-    await openWorkAction(page, 'Refresh');
-    await expect(work(page).getByRole('alert')).toContainText(
+    await inbox(page)
+      .getByRole('button', { name: 'Refresh', exact: true })
+      .click();
+    await expect(inbox(page).getByRole('alert')).toContainText(
       'Attention access was refused.',
     );
     await expect(
-      workQueue(page).getByRole('button').filter({ hasText: matter.goal }),
+      queue(page).getByRole('button').filter({ hasText: matter.goal }),
     ).toHaveCount(0);
     await openPending(page);
     await expect(
       queue(page).getByRole('button').filter({ hasText: matter.goal }),
     ).toHaveCount(0);
-    await expect(inboxToggle(page)).toContainText('Needs me (?)');
+    await expect(inboxToggle(page)).toContainText('?');
     await retryAttention();
     await expect(
       queue(page).getByRole('button').filter({ hasText: matter.goal }),
     ).toBeVisible();
-    await expect(inboxToggle(page)).toContainText('Needs me (1)');
+    await expect(inboxToggle(page)).toContainText('1');
     expect((await pending(page, room.id)).total).toBe(1);
     expect(errors.errors).toEqual([]);
   } finally {
     releaseRecovery();
     await page.unrouteAll({ behavior: 'wait' });
+    await member.context.close();
+  }
+});
+
+test('confirmed answers lead to the next decision without starting another task', async ({
+  page: owner,
+  browser,
+  baseURL,
+  hasTouch,
+}) => {
+  await signIn(owner);
+  const room = await createRoom(
+    owner,
+    'Consecutive decisions ' + randomUUID().slice(0, 8),
+  );
+  const member = await teammate(browser, owner, baseURL);
+  const { page } = member;
+  try {
+    const second = await question(page, room.id, 'Second review');
+    const first = await question(page, room.id, 'First review');
+    await openPending(page);
+    const start = inbox(page).getByRole('button', { name: 'Open next' });
+    await expect(start).toHaveAccessibleDescription(first.question);
+    await start.click();
+    const detail = workDetail(page);
+    const answer = detail.getByLabel('Your answer', { exact: true });
+    await expect(answer).toBeEditable();
+    if (!hasTouch) await expect(answer).toBeFocused();
+    await answer.fill('Use Friday.');
+    await detail.getByRole('button', { name: 'Send answer' }).click();
+    const receipt = detail.getByRole('region', { name: 'Answer received' });
+    await expect(receipt).toContainText('Use Friday.');
+    await receipt.getByRole('button', { name: 'Next decision' }).click();
+    await expect(
+      detail.getByRole('heading', { name: second.question }),
+    ).toBeVisible();
+    await expect(receipt).toHaveCount(0);
+    await expect(answer).toHaveValue('');
+    await detail.getByRole('button', { name: 'Back to Inbox' }).click();
+    await expect(
+      queue(page).getByRole('button').filter({ hasText: second.goal }),
+    ).toBeVisible();
+    expect((await pending(page, room.id)).total).toBe(1);
+  } finally {
     await member.context.close();
   }
 });

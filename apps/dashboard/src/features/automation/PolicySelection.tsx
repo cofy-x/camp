@@ -3,6 +3,7 @@ import { Button, Checkbox } from '@cofy-x/camp-platinum';
 type PolicyChoice = { id: string; name: string; enabled: boolean };
 
 export function PolicySelection({
+  field,
   label,
   prompt,
   choices,
@@ -11,6 +12,7 @@ export function PolicySelection({
   max,
   compact = false,
 }: {
+  field: 'actors' | 'participantAgentIds';
   label: string;
   prompt: string;
   choices: PolicyChoice[];
@@ -37,7 +39,10 @@ export function PolicySelection({
     <fieldset className="automation-policy-selection">
       <legend>{label}</legend>
       <details className="automation-policy-picker">
-        <summary className={summary ? 'p9-body-text' : undefined}>
+        <summary
+          data-policy-field={field}
+          className={summary ? 'p9-body-text' : undefined}
+        >
           {summary || prompt}
         </summary>
         <div className="automation-policy-choice-list">
@@ -69,6 +74,9 @@ export function PolicySelection({
           <div className="automation-policy-unavailable" key={id}>
             <span>{name} · Unavailable</span>
             <Button
+              data-policy-field={
+                field === 'participantAgentIds' ? 'unavailableAgent' : undefined
+              }
               aria-label={`Remove ${name}`}
               onClick={() =>
                 onChange(selected.filter((selected) => selected !== id))

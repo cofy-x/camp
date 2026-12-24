@@ -247,9 +247,9 @@ test('personal project defaults keep routine Work concise and freeze the visible
   await work(page)
     .getByRole('button', { name: 'Back to Work', exact: true })
     .click();
-  await work(page)
-    .getByRole('button', { name: 'New work…', exact: true })
-    .click();
+  await openWorkAction(page, 'New work…');
+  await expect(work(page).locator('.work-grant-limits')).toHaveCount(0);
+  await work(page).getByRole('checkbox', { name: 'Delegate to AI' }).check();
   await expect(work(page).locator('.work-grant-limits').first()).toContainText(
     '32 model requests',
   );
@@ -394,15 +394,14 @@ test('New Work switches between personal defaults and a private one-time overrid
   await openApp(page, 'Work');
   const window = work(page);
   const openDraft = async () => {
-    await window
-      .getByRole('button', { name: 'New work…', exact: true })
-      .click();
+    await openWorkAction(page, 'New work…');
     await window
       .getByRole('combobox', { name: 'Room', exact: true })
       .selectOption(room.id);
   };
   await openDraft();
   const form = window.getByRole('form', { name: 'New work', exact: true });
+  await form.getByRole('checkbox', { name: 'Delegate to AI' }).check();
   const inherited = form.getByRole('radio', {
     name: 'Use my defaults',
     exact: true,
@@ -447,6 +446,9 @@ test('New Work switches between personal defaults and a private one-time overrid
   await expect(
     form.getByText("You'll confirm completion", { exact: true }),
   ).toHaveCount(0);
+  await expect(
+    form.getByText('AI can mark this work complete', { exact: true }),
+  ).toBeVisible();
   await expect(goal).toHaveValue(
     'Keep these choices scoped to the current Work',
   );
@@ -539,9 +541,8 @@ test('a late project proposal preserves a goal typed during loading', async ({
   await work(page)
     .getByRole('combobox', { name: 'Room', exact: true })
     .selectOption(room.id);
-  await work(page)
-    .getByRole('button', { name: 'New work…', exact: true })
-    .click();
+  await openWorkAction(page, 'New work…');
+  await work(page).getByRole('checkbox', { name: 'Delegate to AI' }).check();
   await work(page)
     .getByLabel('What needs to happen?', { exact: true })
     .fill('Keep this authored goal');

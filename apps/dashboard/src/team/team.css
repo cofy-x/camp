@@ -78,131 +78,176 @@
 .camp-section-heading {
   justify-content: space-between;
 }
-.camp-inbox {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  position: fixed;
-  z-index: 20000;
-  right: 12px;
-  bottom: 12px;
-  max-width: calc(100vw - 24px);
-}
 .camp-inbox-panel {
-  width: min(360px, calc(100vw - 24px));
-  max-height: min(480px, calc(100dvh - 90px));
-  margin-bottom: 6px;
-}
-.camp-inbox-panel .p9-palette-content {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  border: 0;
-  box-shadow: none;
-  padding: 8px 6px 6px;
+  height: 100%;
+  min-width: 0;
+  container-type: inline-size;
+  background: white;
+  padding-inline: clamp(10px, 2.5%, 22px);
 }
 .camp-inbox-panel .p9-tabs {
   display: flex;
-  flex: 1 1 auto;
+  position: relative;
   flex-direction: column;
-  min-height: 0;
+  height: 100%;
 }
 .camp-inbox-panel .p9-tab-list {
   flex-shrink: 0;
-  padding-left: 6px;
+  min-height: 44px;
+  gap: 12px;
+  border-color: #ddd;
+}
+.camp-inbox-panel .p9-tab-list > button {
+  align-self: stretch;
+  font: 13px/1.4 var(--p9-font);
 }
 .camp-inbox-panel .p9-tab-panel {
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 0;
-  background: white;
-  box-shadow: none;
+}
+.camp-inbox-panel .p9-tab-panel:focus-visible {
+  outline-offset: -2px;
+}
+.inbox-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0 0;
+}
+.inbox-filters strong {
+  margin-inline-end: auto;
+  font: 600 12px/1.4 var(--p9-body-font);
+  color: #535361;
+}
+.inbox-filters .p9-field-label {
+  min-width: 0;
+}
+.inbox-filters .p9-select {
+  min-width: 0;
+  max-width: min(170px, 30cqi);
+}
+@container (min-width: 740px) {
+  .inbox-filters {
+    position: absolute;
+    inset: 0 0 auto auto;
+    height: 44px;
+    padding: 0;
+    gap: 10px;
+  }
+}
+@container (max-width: 480px) {
+  .inbox-filters .p9-field-label {
+    order: 1;
+    width: 100%;
+  }
+  .inbox-filters .p9-select {
+    flex: 1;
+    max-width: none;
+  }
 }
 .camp-inbox-scroll {
+  flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  padding-block: 8px 12px;
 }
 .camp-inbox-scroll > .app-error,
 .camp-inbox-scroll > [role='status'] {
   margin: 8px;
 }
-.camp-inbox-activity {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.camp-inbox-activity > li + li {
-  border-top: 1px solid #ddd;
-}
-.camp-inbox-activity > li > button {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 8px;
-  align-items: center;
-  width: 100%;
-  gap: 8px;
-  background: transparent;
-  border: 0;
-  color: var(--p9-text);
-  text-align: left;
-  padding: 8px;
-  font: 11px/1.4 var(--p9-body-font);
-  cursor: pointer;
-}
-.camp-inbox-panel .attention-list {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
-}
-.camp-inbox-panel .attention-list > li > button {
-  padding: 8px;
-  font: 11px/1.4 var(--p9-body-font);
-}
-.camp-inbox-panel .attention-title {
-  font: 600 12px/1.35 var(--p9-body-font);
-}
-.camp-inbox-panel .attention-summary {
-  -webkit-line-clamp: 2;
-}
 .camp-inbox-empty {
-  margin: 12px 8px;
-  font: 12px/1.5 var(--p9-body-font);
+  margin: 12px auto;
+  text-align: center;
 }
 .camp-inbox-actions {
+  gap: 8px;
   display: flex;
   flex-shrink: 0;
   justify-content: flex-end;
-  border-top: 1px solid var(--p9-mid);
-  padding: 6px 8px;
-  background: var(--p9-face);
+  border-top: 1px solid #ddd;
+  padding-block: 8px;
 }
-.camp-inbox-copy {
+.attention-list,
+.camp-inbox-activity {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+.inbox-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--p9-text);
+  text-align: left;
+  font: 14px/1.45 var(--p9-body-font);
+  cursor: pointer;
+}
+.inbox-copy {
   min-width: 0;
   overflow-wrap: anywhere;
   display: grid;
-  gap: 3px;
+  gap: 2px;
 }
-.camp-inbox-copy strong {
-  font: 600 12px/1.35 var(--p9-body-font);
-}
-.camp-inbox-copy strong,
-.camp-inbox-summary {
+.inbox-copy > * {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.camp-inbox-panel small {
-  font-size: 10px;
-  color: #555;
+.inbox-copy > strong {
+  font: 600 15px/21px var(--p9-body-font);
+  -webkit-line-clamp: 3;
+}
+.inbox-row small {
+  color: #535361;
+  font: 12px/17px var(--p9-body-font);
+}
+.inbox-row:is(:hover, :focus-visible) {
+  background: #ededff;
+}
+.inbox-row:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.inbox-row:active,
+.inbox-row:active :is(.attention-action, .camp-inbox-unread, small) {
+  background: var(--p9-highlight);
+  color: white;
+}
+.camp-inbox-activity .inbox-row {
+  grid-template-areas:
+    'icon copy state'
+    'icon copy meta';
+  grid-template-columns: 24px minmax(0, 1fr) fit-content(33%);
+  row-gap: 2px;
+}
+.camp-inbox-activity .p9-pixel-icon {
+  grid-area: icon;
+}
+.camp-inbox-activity .inbox-copy {
+  grid-area: copy;
+}
+.camp-inbox-activity .inbox-row:not(.is-unread) strong {
+  font-weight: 400;
 }
 .camp-inbox-meta {
+  grid-area: meta;
+  justify-self: end;
   display: flex;
   align-items: baseline;
   min-width: 0;
+  max-width: 100%;
   gap: 4px;
 }
 .camp-inbox-room {
@@ -212,22 +257,49 @@
   white-space: nowrap;
 }
 .camp-inbox-meta time {
-  flex-shrink: 0;
   white-space: nowrap;
 }
 .camp-inbox-unread {
-  width: 5px;
-  height: 5px;
+  grid-area: state;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--p9-highlight);
+  font: 12px/1.4 var(--p9-font);
+}
+.camp-inbox-unread::before {
+  content: '';
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: currentColor;
-  justify-self: center;
 }
-.camp-inbox-feedback {
-  width: min(360px, calc(100vw - 24px));
-  padding: 8px;
-  margin: 0 0 6px;
-  border: 1px solid var(--p9-shadow);
-  background: var(--p9-face);
+@container (min-width: 581px) {
+  .inbox-row:not(.is-unread) .camp-inbox-meta {
+    grid-row: 1 / 3;
+  }
+}
+@container (max-width: 580px) {
+  .inbox-row {
+    column-gap: 8px;
+  }
+  .inbox-copy > strong {
+    font-size: 14px;
+  }
+  .camp-inbox-activity .inbox-row {
+    grid-template-areas:
+      'icon copy state'
+      'icon meta meta';
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    padding-block: 8px;
+  }
+  .camp-inbox-meta {
+    justify-self: start;
+  }
+  .camp-inbox-unread {
+    align-self: start;
+  }
 }
 .camp-resource-nav {
   box-sizing: border-box;
@@ -315,29 +387,6 @@
     gap: 4px;
     padding: 8px 4px;
   }
-  .camp-inbox {
-    bottom: 7px;
-    right: 7px;
-  }
-}
-.camp-inbox > .camp-inbox-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 24px;
-  padding: 2px 7px;
-  white-space: nowrap;
-  max-width: calc(100vw - 24px);
-}
-.camp-inbox-toggle[aria-expanded='true'] {
-  background: #bbb;
-  box-shadow:
-    inset 1px 1px #666,
-    inset -1px -1px white;
-}
-.camp-inbox-arrow {
-  font-size: 9px;
 }
 .camp-draft-comparison {
   flex: 0 0 auto;
@@ -356,51 +405,4 @@
 }
 .camp-draft-comparison p {
   font-size: 12px;
-}
-
-.camp-inbox-panel .attention-list > li > button:is(:hover, :focus-visible),
-.camp-inbox-panel
-  .camp-inbox-activity
-  > li
-  > button:is(:hover, :focus-visible) {
-  background: var(--p9-highlight);
-  color: #fff;
-}
-.camp-inbox-panel .attention-list > li > button:focus-visible,
-.camp-inbox-panel .camp-inbox-activity > li > button:focus-visible {
-  outline-color: #fff;
-  outline-offset: -3px;
-}
-.camp-inbox-panel
-  .attention-list
-  > li
-  > button:is(:hover, :focus-visible)
-  small,
-.camp-inbox-panel
-  .camp-inbox-activity
-  > li
-  > button:is(:hover, :focus-visible)
-  small {
-  color: #eee;
-}
-.camp-inbox-account {
-  min-width: 0;
-  max-width: min(160px, 35vw);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.camp-inbox-caption::before {
-  content: '· ';
-}
-@media (max-width: 599px) {
-  .camp-inbox-account {
-    display: none;
-  }
-  .camp-inbox-caption::before {
-    content: none;
-  }
-}
-.camp-inbox > .p9-button > .p9-pixel-icon {
-  flex-shrink: 0;
 }

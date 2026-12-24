@@ -30,8 +30,15 @@ export function messageWindowFixture(messages: Message[], url: URL) {
   const root = thread
     ? messages.find((message) => message.id === thread)
     : undefined;
+  const replies = new Map<string, number>();
+  for (const { threadRootId } of messages)
+    if (threadRootId)
+      replies.set(threadRootId, (replies.get(threadRootId) ?? 0) + 1);
   return {
-    messages: root ? [root, ...window] : window,
+    messages: (root ? [root, ...window] : window).map((message) => ({
+      ...message,
+      replyCount: replies.get(message.id),
+    })),
     through: Math.max(0, ...messages.map((message) => message.seq)),
     hasOlder: rows.some(
       (message) => message.seq < (window[0]?.seq ?? Infinity),

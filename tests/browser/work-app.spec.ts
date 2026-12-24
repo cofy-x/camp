@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { WorkItem } from '../../apps/dashboard/src/features/workitems/api';
 import { watchPageErrors } from './page-errors';
 import {
+  campDesktop,
   createRoom,
   mutate,
   openApp,
@@ -34,9 +35,7 @@ async function createMatter(page: Page, roomId: string, goal: string) {
 async function newMatterInRoom(page: Page, roomId: string, global = false) {
   await openApp(page, 'Work');
   await roomFilter(page).selectOption(global ? '' : roomId);
-  await work(page)
-    .getByRole('button', { name: 'New work…', exact: true })
-    .click();
+  await openWorkAction(page, 'New work…');
   if (global && roomId) await roomFilter(page).selectOption(roomId);
   await expect(
     work(page).getByRole('form', { name: 'New work', exact: true }),
@@ -120,7 +119,7 @@ test('the evidence chooser revalidates its frozen page and retains selected draf
 
 test('New Work separates model setup from recording and keeps its draft on return', async ({
   page,
-}) => {
+}, info) => {
   await signIn(page);
   const room = await createRoom(
     page,
@@ -141,14 +140,23 @@ test('New Work separates model setup from recording and keeps its draft on retur
   const goal = form.getByLabel('What needs to happen?', { exact: true });
   const title = 'Confirm the editorial handoff';
   await goal.fill(title);
+  await form.getByRole('checkbox', { name: 'Delegate to AI' }).check();
   const start = form.getByRole('button', { name: 'Start work', exact: true });
   const record = form.getByRole('button', { name: 'Keep track', exact: true });
   await expect(start).toBeDisabled();
   await expect(start).toHaveAccessibleDescription(/Start work unavailable/);
   await expect(record).toBeEnabled();
   await expect(record).toHaveAccessibleDescription(
-    'Records this without running Agents.',
+    'Keep track saves the goal without starting an Agent.',
   );
+  const effects = form.locator('.work-grant-effects');
+  await expect(effects).toContainText('AI can mark this work complete');
+  expect(
+    await effects.evaluate((node) =>
+      parseFloat(getComputedStyle(node).fontSize),
+    ),
+  ).toBeGreaterThanOrEqual(13);
+  await work(page).screenshot({ path: info.outputPath('work-delegation.png') });
   await form
     .getByRole('button', { name: 'Open Getting Ready', exact: true })
     .click();
@@ -167,6 +175,20 @@ test('New Work separates model setup from recording and keeps its draft on retur
   expect(response.ok()).toBe(true);
   expect(response.request().postDataJSON().start).toBe(false);
   await expect(detail(page)).toContainText(title);
+  await expect(
+    detail(page).getByRole('button', { name: 'Add context…' }),
+  ).toBeEnabled();
+  await expect(
+    detail(page).getByRole('button', { name: 'Mark done…' }),
+  ).toBeEnabled();
+  await expect(
+    detail(page).getByRole('button', { name: 'Start work…' }),
+  ).toHaveCount(0);
+  await detail(page).getByRole('button', { name: 'Delegate to AI…' }).click();
+  await detail(page)
+    .getByRole('button', { name: 'Open Getting Ready' })
+    .click();
+  await expect(settings(page)).toHaveClass(/is-active/);
 });
 
 test('recording opens the confirmed Work while its detail refreshes', async ({
@@ -223,7 +245,7 @@ test('recording opens the confirmed Work while its detail refreshes', async ({
 test('starting opens queued progress from the confirmed receipt before reading detail', async ({
   page,
 }, info) => {
-  // Workspace reads this shared status as soon as the desktop opens.
+  // Discussion reads this shared status as soon as the desktop opens.
   await page.route('**/api/workspace/status', async (route) => {
     const response = await route.fetch();
     return route.fulfill({
@@ -289,6 +311,7 @@ test('starting opens queued progress from the confirmed receipt before reading d
     await newMatterInRoom(page, room.id);
     const win = work(page);
     await win.getByLabel('What needs to happen?', { exact: true }).fill(goal);
+    await win.getByRole('checkbox', { name: 'Delegate to AI' }).check();
     await win.getByRole('button', { name: 'Start work', exact: true }).click();
     await expect.poll(() => reads).toBeGreaterThan(0);
     await expect(detail(page)).toContainText(goal);
@@ -405,12 +428,16 @@ test('Work prioritizes attention across Rooms and Room and Inbox shortcuts reuse
   );
   const needsMe = await createMatter(page, first.id, 'Confirm the launch date');
   const question = 'Which launch date should we use?';
-  const asked = await mutate(page, `/work-items/${needsMe.id}/actions/request_judgment`, {
-    requestId: randomUUID(),
-    revision: needsMe.revision,
-    comment: 'The launch date has two viable options.',
-    question,
-  });
+  const asked = await mutate(
+    page,
+    `/work-items/${needsMe.id}/actions/request_judgment`,
+    {
+      requestId: randomUUID(),
+      revision: needsMe.revision,
+      comment: 'The launch date has two viable options.',
+      question,
+    },
+  );
   expect(asked.ok()).toBe(true);
   const active = await createMatter(
     page,
@@ -447,10 +474,10 @@ test('Work prioritizes attention across Rooms and Room and Inbox shortcuts reuse
   await expect(rows.first()).toContainText(first.name);
   await expect(rows.first()).toContainText(question);
   expect(queries.at(-1)?.get('scope')).toBe('mine');
-  expect(queries.at(-1)?.get('view')).toBe('active');
+  expect(queries.some((query) => query.get('view') === 'active')).toBe(true);
 
-  await viewFilter(page).selectOption({ label: 'Needs me' });
-  const attentionRows = work(page)
+  await openApp(page, 'Inbox');
+  const attentionRows = page
     .getByRole('list', { name: 'Needs me', exact: true })
     .locator(':scope > li');
   await expect(
@@ -463,6 +490,7 @@ test('Work prioritizes attention across Rooms and Room and Inbox shortcuts reuse
       .filter({ hasText: active.goal })
       .filter({ hasText: second.name }),
   ).toHaveCount(0);
+  await openApp(page, 'Work');
   await viewFilter(page).selectOption({ label: 'Completed' });
   await expect(rows.first()).toContainText(completed.goal);
   expect(queries.at(-1)?.get('view')).toBe('done');
@@ -477,9 +505,9 @@ test('Work prioritizes attention across Rooms and Room and Inbox shortcuts reuse
     path: info.outputPath('work-room-filter.png'),
   });
 
-  await openApp(page, 'Workspace');
+  await openApp(page, 'Discussion');
   const shortcut = workspace(page).getByRole('button', {
-    name: 'Work',
+    name: 'Back to Work',
     exact: true,
   });
   await expect(shortcut).not.toHaveAttribute('aria-pressed');
@@ -515,25 +543,32 @@ test('Work prioritizes attention across Rooms and Room and Inbox shortcuts reuse
   await expect(work(page)).toHaveCount(1);
   await expect(detail(page)).toContainText(needsMe.goal);
   await expect(detail(page)).toContainText(question);
+  await expect(detail(page).getByLabel('Your answer')).toBeInViewport();
+  await work(page).screenshot({ path: info.outputPath('work-reply.png') });
   expect(errors.errors).toEqual([]);
 });
 
-test('Work list aligns state beside short titles across desktop and narrow views', async ({
+test('Work list keeps a status column on desktop and full-width titles on narrow screens', async ({
   page,
 }, info) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
   await signIn(page);
   const room = await createRoom(page, `Work list ${randomUUID().slice(0, 8)}`);
   const first = await createMatter(
     page,
     room.id,
-    '# Prepare a supplier packet\n\nInclude all requirements and keep the supporting notes alongside the original outline.',
+    '# Prepare a supplier packet · 供应商资料\n\nInclude all requirements and keep the supporting notes alongside the original outline.',
   );
   const second = await createMatter(
     page,
     room.id,
     'Check the delivery contact',
   );
-  const question = 'Which contact should receive the confirmed delivery?';
+  const question =
+    'Which contact should receive the confirmed delivery? ' +
+    'Check with the receiving team and confirm their preferred delivery address. '
+      .repeat(3)
+      .trim();
   await page.route('**/api/work-items?*', (route) =>
     route.fulfill({
       json: {
@@ -562,20 +597,65 @@ test('Work list aligns state beside short titles across desktop and narrow views
   const list = window.locator('.work-list');
   const rows = list.getByRole('button');
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toHaveAccessibleName(
-    'Prepare a supplier packet Open',
+  await expect(
+    window.getByRole('heading', { name: 'Needs me', exact: true }),
+  ).toBeVisible();
+  await expect(
+    window.getByRole('button', { name: 'New work…', exact: true }),
+  ).toHaveCount(0);
+  await expect(rows.nth(1)).toHaveAccessibleName(
+    'Prepare a supplier packet · 供应商资料 Open',
   );
-  await expect(rows.first()).toHaveAccessibleDescription(
+  await expect(rows.nth(1)).toHaveAccessibleDescription(
     `${room.name} · Due 2026-12-03`,
   );
-  await expect(rows.first()).not.toContainText('Include all requirements');
-  await expect(rows.nth(1)).toHaveAccessibleName(
-    `Check the delivery contact Needs your judgment ${question}`,
+  await expect(rows.nth(1)).not.toContainText('Include all requirements');
+  await expect(rows.nth(0)).toHaveAccessibleName(
+    `Check the delivery contact Answer… ${question}`,
   );
+  await expect(rows.locator('.p9-pixel-icon')).toHaveCount(2);
+  await expect(rows.nth(1).locator('.work-item-row-title')).toHaveCSS(
+    'font-size',
+    '15px',
+  );
+  await expect(window.locator('.work-app')).toHaveCSS(
+    'background-color',
+    'rgb(255, 255, 255)',
+  );
+  const search = window.getByRole('searchbox', { name: 'Find a goal' });
+  const goal = window.getByLabel('What needs to happen?', { exact: true });
+  await expect(search).toHaveCSS('width', '222px');
+  await expect(search).toHaveCSS('height', '26px');
+  await expect(goal).toHaveCSS('height', '34px');
+  for (const control of [search, goal]) {
+    await expect(control).toHaveCSS('background-image', /^url\(/);
+    expect(
+      await control.evaluate((node) =>
+        parseFloat(getComputedStyle(node).paddingLeft),
+      ),
+    ).toBeGreaterThan(25);
+  }
+  const title = (await rows
+    .nth(1)
+    .locator('.work-item-row-title')
+    .boundingBox())!;
+  const context = (await rows
+    .nth(1)
+    .locator('.work-item-row-context')
+    .boundingBox())!;
+  const status = (await rows
+    .nth(1)
+    .locator('.work-list-status')
+    .boundingBox())!;
+  expect(context.y).toBeGreaterThanOrEqual(title.y + title.height);
+  expect(Math.abs(context.x - title.x)).toBeLessThanOrEqual(1);
+  expect(status.x).toBeGreaterThanOrEqual(title.x + title.width);
+  await window.screenshot({ path: info.outputPath('work-list-wide.png') });
 
   for (const [scene, width, height, frameWidth] of [
     ['757', 765, 900, 757],
     ['390', 390, 844, 382],
+    ['320', 320, 600, 312],
   ] as const) {
     await page.setViewportSize({ width, height });
     await expect
@@ -587,24 +667,111 @@ test('Work list aligns state beside short titles across desktop and narrow views
     for (const [index, status] of statuses.entries()) {
       const title = (await titles[index].boundingBox())!;
       const bounds = (await status.boundingBox())!;
+      if (width <= 390) {
+        expect(bounds.y).toBeGreaterThanOrEqual(title.y + title.height);
+        expect(title.width).toBeGreaterThan(width - 90);
+        expect(bounds.height).toBeLessThan(20);
+        continue;
+      }
       expect(bounds.x).toBeGreaterThanOrEqual(title.x + title.width);
-      expect(Math.abs(bounds.y - title.y)).toBeLessThanOrEqual(1);
+      const row = (await rows.nth(index).boundingBox())!;
+      expect(
+        Math.abs(bounds.y + bounds.height / 2 - row.y - row.height / 2),
+      ).toBeLessThanOrEqual(1);
       rightEdges.push(bounds.x + bounds.width);
     }
+    if (width > 390)
+      expect(
+        Math.max(...rightEdges) - Math.min(...rightEdges),
+      ).toBeLessThanOrEqual(1);
+    else {
+      const filters = window.getByRole('combobox');
+      const view = (await filters.first().boundingBox())!;
+      const room = (await filters.last().boundingBox())!;
+      expect(view.y).toBe(room.y);
+      const step = list.locator('.work-item-row-decision');
+      const style = await step.evaluate((node) => {
+        const { fontSize, lineHeight } = getComputedStyle(node);
+        return {
+          fontSize: parseFloat(fontSize),
+          lineHeight: parseFloat(lineHeight),
+        };
+      });
+      expect(style.fontSize).toBeGreaterThanOrEqual(13);
+      expect((await step.boundingBox())!.height).toBeLessThanOrEqual(
+        2 * style.lineHeight + 1,
+      );
+      await expect(window.getByRole('searchbox')).toBeHidden();
+      const trigger = window.getByRole('button', {
+        name: 'Show search',
+        exact: true,
+      });
+      await expect(trigger).toBeVisible();
+      expect((await trigger.boundingBox())!.y).toBeLessThan(
+        view.y + view.height,
+      );
+    }
     expect(
-      Math.max(...rightEdges) - Math.min(...rightEdges),
-    ).toBeLessThanOrEqual(1);
-    expect(
-      await list.evaluate(
-        (element) => element.scrollWidth <= element.clientWidth,
+      await list.evaluateAll((elements) =>
+        elements.every((element) => element.scrollWidth <= element.clientWidth),
       ),
     ).toBe(true);
     await window.screenshot({
       path: info.outputPath(`work-list-${scene}.png`),
     });
   }
+  await page.route('**/api/work-items?*', (route) => {
+    if (new URL(route.request().url()).searchParams.get('scope') !== 'team')
+      return route.fallback();
+    return route.fulfill({
+      json: {
+        items: [
+          {
+            ...second,
+            roomName: room.name,
+            ownerUserId: 'teammate',
+            status: 'waiting_for_person',
+            currentDecision: { kind: 'judgment', text: question },
+            needsYou: false,
+          },
+        ],
+        nextCursor: '',
+        hasMore: false,
+      },
+    });
+  });
+  await viewFilter(page).selectOption('all');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAccessibleName(
+    `Check the delivery contact Awaiting decision ${question}`,
+  );
   await rows.first().press('Enter');
   await expect(detail(page)).toBeVisible();
+});
+
+test('Work keeps the selected row visible when a resumed read reorders the cached list', async ({
+  page,
+}) => {
+  await signIn(page);
+  const room = await createRoom(
+    page,
+    `Work return ${randomUUID().slice(0, 8)}`,
+  );
+  const selected = await createMatter(page, room.id, 'Follow up with the team');
+  await openApp(page, 'Work');
+  await roomFilter(page).selectOption(room.id);
+  await page.setViewportSize({ width: 844, height: 390 });
+  const rows = work(page).locator('[data-work-row]');
+  const row = work(page).locator(`[data-work-row="${selected.id}"]`);
+  await row.click();
+  await expect(detail(page)).toBeVisible();
+  for (let index = 0; index < 8; index++)
+    await createMatter(page, room.id, `Additional request ${index}`);
+  await detail(page).getByRole('button', { name: 'Back to Work' }).click();
+  await expect(rows).toHaveCount(9);
+  await expect(rows.last()).toHaveAttribute('data-work-row', selected.id);
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport({ ratio: 0.99 });
 });
 
 test('Work keeps a paged frontier during background updates and explicitly refreshes to newest work', async ({
@@ -637,15 +804,25 @@ test('Work keeps a paged frontier during background updates and explicitly refre
   await roomFilter(page).selectOption(room.id);
   const titles = work(page).locator('.work-item-row-title');
   await expect(titles).toHaveText(goals.slice(1).reverse());
+  const pane = work(page).locator('.work-app-body');
+  const lastRow = work(page).locator('.work-list button').last();
+  await lastRow.scrollIntoViewIfNeeded();
+  const offset = await pane.evaluate((node) => node.scrollTop);
+  expect(offset).toBeGreaterThan(0);
+  await lastRow.click();
+  await detail(page).getByRole('button', { name: 'Back to Work' }).click();
+  await expect(lastRow).toBeFocused();
+  expect(await pane.evaluate((node) => node.scrollTop)).toBeCloseTo(offset, 0);
+  const pages = work(page).getByRole('navigation', { name: 'Work pages' });
+  await expect(pages).toContainText('1–20');
   const previous = work(page).getByRole('button', {
-    name: 'Previous work',
+    name: 'Previous',
     exact: true,
   });
   await expect(previous).toHaveCount(0);
-  await work(page)
-    .getByRole('button', { name: 'More work', exact: true })
-    .click();
+  await work(page).getByRole('button', { name: 'Next', exact: true }).click();
   await expect(titles).toHaveText([goals[0]]);
+  await expect(pages).toContainText('21');
   await expect(previous).toBeVisible();
   const cursor = cursors.at(-1)!;
   expect(cursor).not.toBe('');
@@ -744,9 +921,7 @@ test('a failed private creation draft blocks changing Rooms until explicitly rec
   );
   await openApp(page, 'Work');
   await roomFilter(page).selectOption(first.id);
-  await work(page)
-    .getByRole('button', { name: 'New work…', exact: true })
-    .click();
+  await openWorkAction(page, 'New work…');
   await expect(roomFilter(page)).toHaveValue(first.id);
   const draft = 'Keep this first Room goal until private storage recovers.';
   let fail = true;
@@ -866,7 +1041,7 @@ test('recording work waits for private draft deletion before leaving and reopens
     await expect(input).toBeVisible();
     await expect(input).toBeDisabled();
     await expect(
-      work(page).getByRole('button', { name: 'Keep track', exact: true }),
+      work(page).getByRole('button', { name: 'Saving…', exact: true }),
     ).toBeDisabled();
     await expect(detail(page)).toHaveCount(0);
     expect(creates).toBe(1);
@@ -1138,21 +1313,16 @@ test('confirming recorded work preserves a different private draft explicitly se
   expect(errors.errors).toEqual([]);
 });
 
-test('a saved desktop gains an accessible Work icon without moving or covering existing icons', async ({
+test('a saved desktop opens Work from the overview and keeps the app icons separate', async ({
   page,
   browserName,
 }, info) => {
   const errors = watchPageErrors(page, browserName);
-  await signIn(page);
-  const size = page.viewportSize()!;
-  const oldIds = ['workspace', 'library', 'agents', 'runners', 'settings'];
-  const icons = Object.fromEntries(
-    oldIds.map((id, index) => [
-      `system:${id}`,
-      { x: size.width - 100, y: 54 + index * 74 },
-    ]),
-  );
-  icons['system:agents'] = { x: 20, y: 130 };
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await signIn(page, 'desktop');
+  const saved = { x: 1260, y: 54 };
+  const icons = { 'system:settings': saved };
+
   await page.route('**/api/bootstrap?clientId=*', async (route) => {
     const response = await route.fetch();
     const bootstrap = await response.json();
@@ -1169,30 +1339,104 @@ test('a saved desktop gains an accessible Work icon without moving or covering e
     });
   });
   await errors.reload();
+  const start = campDesktop(page).getByRole('button', {
+    name: 'New work…',
+    exact: true,
+  });
+  await start.click();
+  await expect(roomFilter(page).locator('option:checked')).toHaveText(
+    'general',
+  );
+  await expect(work(page).getByLabel('What needs to happen?')).toBeEditable();
+  await work(page)
+    .getByRole('button', { name: 'Back to Desktop', exact: true })
+    .click();
+  await expect(campDesktop(page)).toBeVisible();
   const desktop = page.getByRole('group', {
     name: 'Desktop icons',
     exact: true,
   });
-  const workIcon = desktop.getByRole('button', { name: 'Work', exact: true });
-  await expect(workIcon).toBeVisible();
-  const workBounds = (await workIcon.boundingBox())!;
-  for (const id of oldIds) {
-    const icon = desktop.locator(`[data-icon-id="system:${id}"]`);
-    await expect(icon).toHaveCSS('left', `${icons[`system:${id}`].x}px`);
-    await expect(icon).toHaveCSS('top', `${icons[`system:${id}`].y}px`);
-    const saved = (await icon.boundingBox())!;
-    expect(
-      workBounds.x < saved.x + saved.width &&
-        workBounds.x + workBounds.width > saved.x &&
-        workBounds.y < saved.y + saved.height &&
-        workBounds.y + workBounds.height > saved.y,
-    ).toBe(false);
-  }
+  const settingsIcon = desktop.getByRole('button', {
+    name: 'Settings',
+    exact: true,
+  });
+  const discussionIcon = desktop.getByRole('button', {
+    name: 'Discussion',
+    exact: true,
+  });
+  await expect(
+    desktop.getByRole('button', { name: /^(Work|Inbox|Files)$/ }),
+  ).toHaveCount(3);
+  await expect(settingsIcon).toHaveCSS('left', `${saved.x}px`);
+  await expect(settingsIcon).toHaveCSS('top', `${saved.y}px`);
+  await expect(discussionIcon).toBeVisible();
+  const a = (await settingsIcon.boundingBox())!;
+  const b = (await discussionIcon.boundingBox())!;
+  expect(
+    a.x + a.width <= b.x ||
+      b.x + b.width <= a.x ||
+      a.y + a.height <= b.y ||
+      b.y + b.height <= a.y,
+  ).toBe(true);
   await page.screenshot({ path: info.outputPath('work-saved-desktop.png') });
-  await workIcon.dblclick();
+  await campDesktop(page)
+    .getByRole('button', { name: 'Open Work', exact: true })
+    .click();
   await expect(work(page)).toHaveClass(/is-active/);
   await expect(
     work(page).getByRole('region', { name: 'Work items', exact: true }),
   ).toBeVisible();
   expect(errors.errors).toEqual([]);
+});
+
+test('finding a goal searches previous pages and keeps the draft, filters and exact result', async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const room = await createRoom(page, 'Find ' + randomUUID().slice(0, 8));
+  const target = await createMatter(page, room.id, 'Audit 100% / 决策记录');
+  for (let i = 0; i < 21; i++)
+    await createMatter(page, room.id, 'Audit 100 lines ' + i);
+  await openApp(page, 'Work');
+  await roomFilter(page).selectOption(room.id);
+  const draft = work(page).getByLabel('What needs to happen?', { exact: true });
+  const goal = '整理本周的决策记录\nKeep the original notes.';
+  await draft.fill(goal);
+  await expect(draft).toHaveCSS('line-height', '20px');
+  await expect(draft).toHaveCSS('background-position', '9px 8px');
+  const search = work(page).getByRole('searchbox', { name: 'Find a goal' });
+  if (!(await search.isVisible())) {
+    const trigger = work(page).getByRole('button', {
+      name: 'Show search',
+      exact: true,
+    });
+    await trigger.click();
+    await expect(search).toBeFocused();
+    await search.fill('Cancel this search');
+    await search.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(draft).toHaveValue(goal);
+    await trigger.click();
+    await expect(search).toHaveValue('');
+  }
+  await search.fill('100% / 决策');
+  await work(page).screenshot({
+    path: info.outputPath('work-controls-expanded.png'),
+  });
+  await search.press('Enter');
+  const rows = work(page).locator('[data-work-row]');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(target.goal);
+  await rows.click();
+  await expect(detail(page)).toContainText(target.goal);
+  await detail(page).getByRole('button', { name: 'Back to Work' }).click();
+  await expect(search).toHaveValue('100% / 决策');
+  await viewFilter(page).selectOption('completed');
+  await expect(work(page)).toContainText('No matching goals');
+  await viewFilter(page).selectOption('mine');
+  await expect(rows).toHaveCount(1);
+  await work(page).getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(rows).toHaveCount(20);
+  await expect(roomFilter(page)).toHaveValue(room.id);
+  await expect(draft).toHaveValue(goal);
 });

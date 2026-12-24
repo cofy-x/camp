@@ -78,7 +78,7 @@ test('a saved avatar stays stable and updates an existing conversation in anothe
   const receipt = await message.json();
   const other = await context.newPage();
   await other.goto('/');
-  await expect(workspace(other)).toBeVisible();
+  await openApp(other, 'Discussion');
   const roomPicker = workspace(other).getByLabel('Room', { exact: true });
   if (await roomPicker.isVisible()) await roomPicker.selectOption(room.id);
   else
@@ -221,7 +221,7 @@ test('Agent defaults and chosen avatars remain consistent in the editor and Room
     'src',
     `/api/avatars/${target.id}`,
   );
-  await openApp(page, 'Workspace');
+  await openApp(page, 'Discussion');
   await expect(
     workspace(page).locator(
       `.workspace-members img[src="/api/avatars/${target.id}"]`,

@@ -108,6 +108,7 @@ func (q *Queries) GetResourcePublication(ctx context.Context, id string) (Resour
 
 const listLibraryResources = `-- name: ListLibraryResources :many
 SELECT r.id, r.name, r.source_path, r.current_commit, r.environment, r.created_at, r.updated_at, r.revision,
+ CAST(COALESCE(u.room_id,'') AS TEXT) AS upload_room_id,
  CAST(COALESCE(u.name,'') AS TEXT) AS upload_name,
  CAST(COALESCE(u.uploaded_by_user_id,'') AS TEXT) AS uploaded_by_user_id,
  CAST(COALESCE(u.size,0) AS INTEGER) AS upload_size,
@@ -132,6 +133,7 @@ type ListLibraryResourcesRow struct {
 	CreatedAt        string
 	UpdatedAt        string
 	Revision         int64
+	UploadRoomID     string
 	UploadName       string
 	UploadedByUserID string
 	UploadSize       int64
@@ -161,6 +163,7 @@ func (q *Queries) ListLibraryResources(ctx context.Context) ([]ListLibraryResour
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Revision,
+			&i.UploadRoomID,
 			&i.UploadName,
 			&i.UploadedByUserID,
 			&i.UploadSize,

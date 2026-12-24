@@ -17,8 +17,8 @@ export function AgentResult({
   onReference: (reference: Reference) => void;
 }) {
   const result = run && isRunnerResultStatus(run.status) ? run : undefined;
-  return (
-    <section className="workspace-agent-result" aria-label="Work result">
+  const details = (
+    <>
       {result && (
         <div className="workspace-result-facts">
           <strong>{runFilesLabel(result)}</strong>
@@ -38,10 +38,15 @@ export function AgentResult({
       )}
       {run?.error && <p className="app-error">{run.error}</p>}
       {result && <ResultFiles run={result} onReference={onReference} />}
+    </>
+  );
+  return (
+    <section className="workspace-agent-result" aria-label="Work result">
       <Report
         content={message.content}
         kind="reply"
         stateKey={`reply-expanded:${message.id}`}
+        details={details}
       />
     </section>
   );

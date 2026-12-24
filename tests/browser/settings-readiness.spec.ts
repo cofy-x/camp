@@ -10,6 +10,7 @@ import {
   openApp,
   settings,
   signIn,
+  work,
   workspace,
 } from './team-helpers';
 import { fixtureNotifications } from './fixture-notifications';
@@ -660,7 +661,7 @@ for (const lateStatus of [200, 403])
     ).toHaveCount(0);
   });
 
-test('Storage imports the chosen Server directory and opens the returned Library resource', async ({
+test('Storage imports the chosen Server directory and opens the resource in Files', async ({
   page,
 }) => {
   await signIn(page);
@@ -762,22 +763,79 @@ test('remote environment settings show Server concurrency without inventing Runn
     0,
   );
   await expect(
-    app.getByText('Configure Room checks in Library under Environment.'),
+    app.getByText('Configure Room checks in Files under Environment.'),
   ).toBeVisible();
   await app.getByRole('button', { name: 'Open Runners', exact: true }).click();
   await expect(page.locator('[data-window-id="runners:main"]')).toBeVisible();
 });
 
-test('Getting Ready offers Workspace as soon as Agent work is available', async ({
+test('narrow model setup keeps exit actions visible and returns to the same Room draft', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 556 });
+  await signIn(page);
+  const room = await createRoom(
+    page,
+    `Model setup ${randomUUID().slice(0, 8)}`,
+  );
+  const composer = workspace(page).getByRole('form', { name: 'Room composer' });
+  const message = composer.getByLabel('Message ' + room.name, { exact: true });
+  const text = 'Prepare a proposal for the release notes.';
+  await message.fill(text);
+  const setup = composer.getByRole('button', { name: 'Set up…' });
+  await setup.click();
+  const app = settings(page);
+  const configure = app.getByRole('button', { name: 'Configure Model…' });
+  const back = app.getByRole('button', { name: 'Back to Discussion' });
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await configure.click();
+  const name = app.getByLabel('Model', { exact: true });
+  await expect(name).toBeEditable();
+  const original = await name.inputValue();
+  await name.fill(original + '-draft');
+  await app.getByText('Request limits', { exact: true }).click();
+  await app.getByText('Configuration details', { exact: true }).click();
+  await app.getByText('Run timeout', { exact: true }).scrollIntoViewIfNeeded();
+  await app.getByLabel('Control panel', { exact: true }).click();
+  await page
+    .getByRole('listbox')
+    .getByRole('option', { name: 'Getting Ready', exact: true })
+    .click();
+  await expect(app.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await expect(
+    app.getByRole('button', { name: 'Save Model Settings' }),
+  ).toBeInViewport({ ratio: 1 });
+  const discard = app.getByRole('button', { name: 'Discard Edits' });
+  await expect(discard).toBeInViewport({ ratio: 1 });
+  await expect(name).toHaveValue(original + '-draft');
+  await discard.click();
+  await expect(name).toHaveValue(original);
+  await app.getByRole('button', { name: 'View setup status' }).click();
+  const heading = app.getByRole('heading', { name: 'Connect a model' });
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await app.getByText('Diagnostic details', { exact: true }).click();
+  await app.locator('.camp-readiness li').last().scrollIntoViewIfNeeded();
+  await back.click();
+  await expect(workspace(page)).toHaveClass(/is-active/);
+  await expect(message).toHaveValue(text);
+  await setup.click();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+});
+
+test('Getting Ready checks Room access after the model and Runner and never starts work automatically', async ({
   page,
 }) => {
   await signIn(page);
+  const room = await createRoom(
+    page,
+    `First setup ${randomUUID().slice(0, 8)}`,
+  );
   let stage = 'model';
   const mutations: string[] = [];
   page.on('request', (request) => {
     if (
       request.method() === 'POST' &&
-      /\/api\/(agents|runner-enrollments|rooms\/[^/]+\/messages)/.test(
+      /\/api\/(agents|runner-enrollments|rooms\/[^/]+\/(messages|agents|tasks|work-items))/.test(
         request.url(),
       )
     )
@@ -862,7 +920,7 @@ test('Getting Ready offers Workspace as soon as Agent work is available', async 
   stage = 'unavailable';
   await openApp(page, 'Settings');
   await expect(next.getByRole('heading')).toHaveText('Check your Runners');
-  await expect(statusRow(page, 'Agent work')).toContainText(
+  await expect(statusRow(page, 'Runner reports')).toContainText(
     'The connected Runner is unavailable.',
   );
   await next.getByRole('button', { name: 'Open Runners', exact: true }).click();
@@ -871,36 +929,151 @@ test('Getting Ready offers Workspace as soon as Agent work is available', async 
   ).not.toBeVisible();
   stage = 'task';
   await openApp(page, 'Settings');
-  await expect(next.getByRole('heading')).toHaveText('Start working');
+  await expect(next.getByRole('heading')).toHaveText('Choose where to work');
+  await next.getByLabel('Room', { exact: true }).selectOption(room.id);
+  await expect(next.getByRole('button', { name: 'New work…' })).toHaveCount(0);
   await expect(statusRow(page, 'Native task')).toContainText(
     'Not yet verified',
   );
-  const start = next.getByRole('button', {
-    name: 'Open Workspace',
-    exact: true,
-  });
-  await expect(start).toBeEnabled();
-  await preparation(page)
-    .getByRole('button', { name: 'Open Runners', exact: true })
-    .click();
+  await next.getByRole('button', { name: 'Open Runners', exact: true }).click();
   await expect(
     page.getByRole('region', { name: 'Connect Runner', exact: true }),
   ).not.toBeVisible();
   stage = 'done';
-  await openApp(page, 'Settings');
-  await expect(next.getByRole('heading')).toHaveText('Start working');
+  await page
+    .locator('[data-window-id="runners:main"]')
+    .getByRole('button', { name: 'Back to Settings' })
+    .click();
+  await expect(next.getByRole('heading')).toHaveText('Choose where to work');
   await expect(statusRow(page, 'Native task')).toContainText(
     'Succeeded previously',
   );
-  await expect(
-    preparation(page).getByRole('button', {
-      name: 'Open Workspace',
-      exact: true,
-    }),
-  ).toHaveCount(1);
-  await start.click();
-  await expect(workspace(page)).toHaveClass(/is-active/);
+  await expect(next.getByRole('button', { name: 'New work…' })).toHaveCount(0);
+  await preparation(page)
+    .getByRole('button', { name: 'Open Work', exact: true })
+    .click();
+  await expect(work(page)).toHaveClass(/is-active/);
   expect(mutations).toEqual([]);
+});
+
+test('a private Runner needs a usable Room Agent before setup can propose delegated work', async ({
+  page,
+}) => {
+  await signIn(page);
+  const goal = 'Keep this goal while I connect my first Runner.';
+  await work(page)
+    .getByLabel('What needs to happen?', { exact: true })
+    .fill(goal);
+  const room = await createRoom(
+    page,
+    `Personal setup ${randomUUID().slice(0, 8)}`,
+  );
+  const { user } = await (await page.request.get('/api/auth/status')).json();
+  const runnerId = randomUUID();
+  const agentId = randomUUID();
+  const writes: string[] = [];
+  const agentsURL = `/api/rooms/${room.id}/agents`;
+  const { members } = await (
+    await page.request.get(`/api/rooms/${room.id}/members`)
+  ).json();
+  const requests: Record<string, unknown>[] = [];
+  await page.route('**/api/settings/readiness', (route) =>
+    route.fulfill({ json: observation }),
+  );
+  await page.route('**/api/runners', (route) =>
+    route.fulfill({
+      json: {
+        runners: [
+          {
+            id: runnerId,
+            name: 'My Mac',
+            ownerUserId: user.id,
+            enabled: true,
+            online: true,
+            teamShared: false,
+            capabilities: { ready: true },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/execution-defaults', (route) =>
+    route.fulfill({ json: { personalRunnerId: runnerId, teamRunnerId: '' } }),
+  );
+  await page.route(`**/api/rooms/${room.id}/members`, (route) =>
+    route.fulfill({ json: { members } }),
+  );
+  await page.route(`**${agentsURL}`, (route) => {
+    const input = route.request().postDataJSON();
+    requests.push(input);
+    const agent = { ...input, id: agentId, ownerUserId: user.id, revision: 1 };
+    members.push(agent);
+    return route.fulfill({ json: { agent } });
+  });
+  let allowed = false;
+  await page.route(`**/api/rooms/${room.id}/work-execution?*`, (route) => {
+    if (new URL(route.request().url()).searchParams.get('agentId') === agentId)
+      return route.fulfill({
+        json: allowed
+          ? {}
+          : {
+              issue: {
+                code: 'runner_forbidden',
+                message: 'Runner access was withdrawn.',
+              },
+            },
+      });
+    return route.continue();
+  });
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() !== 'GET' &&
+      /^\/api\/(agents|rooms|runners|runner-enrollments|execution-defaults)(\/|$)/.test(
+        path,
+      )
+    )
+      writes.push(path);
+  });
+  await workspace(page).getByRole('button', { name: 'Set up…' }).click();
+  const setup = preparation(page);
+  const add = setup.getByRole('button', {
+    name: 'Create and Add',
+    exact: true,
+  });
+  const start = setup.getByRole('button', { name: 'New work…', exact: true });
+  await expect(setup.getByLabel('Room', { exact: true })).toHaveValue(room.id);
+  await expect(setup.getByLabel('Runner', { exact: true })).toHaveValue(
+    runnerId,
+  );
+  await expect(start).toHaveCount(0);
+  await expect(
+    setup.getByRole('checkbox', {
+      name: 'Allow this Agent to edit Room files',
+    }),
+  ).not.toBeChecked();
+  expect(writes).toEqual([]);
+  await add.click();
+  await expect(setup).toContainText('Runner access was withdrawn.');
+  await expect(start).toHaveCount(0);
+  allowed = true;
+  await setup.getByRole('button', { name: 'Refresh Status' }).click();
+  await expect(start).toBeEnabled();
+  await expect(setup.getByLabel('Agent', { exact: true })).toHaveValue(agentId);
+  expect(requests).toEqual([
+    expect.objectContaining({ access: 'read', preferredRunnerId: runnerId }),
+  ]);
+  await start.click();
+  await expect(
+    work(page).getByLabel('What needs to happen?', { exact: true }),
+  ).toHaveValue(goal);
+  await expect(
+    work(page).getByRole('checkbox', { name: 'Delegate to AI' }),
+  ).toBeChecked();
+  await expect(
+    work(page).getByRole('group', { name: 'Agent access' }),
+  ).toContainText(String(requests[0].name));
+  expect(writes).toEqual([agentsURL]);
 });
 
 test('Getting Ready separates capabilities and remains usable when another settings panel fails', async ({
@@ -928,16 +1101,16 @@ test('Getting Ready separates capabilities and remains usable when another setti
   await expect(statusRow(page, 'Model connection')).toContainText(
     'Not verified',
   );
-  await expect(statusRow(page, 'Agent work')).toContainText('Available');
+  await expect(statusRow(page, 'Runner reports')).toContainText('Available');
   await expect(statusRow(page, 'Document reading')).toHaveCount(0);
   await expect(statusRow(page, 'Native task')).toContainText(
     'Not yet verified',
   );
-  const openWorkspace = preparation(page).getByRole('button', {
-    name: 'Open Workspace',
+  const openWork = preparation(page).getByRole('button', {
+    name: 'Open Work',
     exact: true,
   });
-  await expect(openWorkspace).toBeInViewport();
+  await expect(openWork).toBeInViewport();
   const overflow = await settings(page)
     .locator('.camp-settings-content')
     .evaluate((element) => element.scrollWidth > element.clientWidth);
@@ -947,8 +1120,8 @@ test('Getting Ready separates capabilities and remains usable when another setti
   await page.screenshot({
     path: testInfo.outputPath('getting-ready-capabilities.png'),
   });
-  await openWorkspace.click();
-  await expect(workspace(page)).toHaveClass(/is-active/);
+  await openWork.click();
+  await expect(work(page)).toHaveClass(/is-active/);
 
   await openApp(page, 'Settings');
   await selectPanel(page, 'storage', 'Storage');
@@ -956,7 +1129,7 @@ test('Getting Ready separates capabilities and remains usable when another setti
     'Storage settings are temporarily unavailable.',
   );
   await selectPanel(page, 'readiness', 'Getting Ready');
-  await expect(statusRow(page, 'Agent work')).toContainText('Available');
+  await expect(statusRow(page, 'Runner reports')).toContainText('Available');
   await expect(preparation(page).getByRole('alert')).toHaveCount(0);
   expect(storageReads).toBe(1);
   expect(checks).toBe(0);
@@ -984,7 +1157,7 @@ test('status refresh uses GET, keeps work available, and retains observations af
     return route.fulfill({ json: observation });
   });
   await openApp(page, 'Settings');
-  await expect(statusRow(page, 'Agent work')).toContainText('Available');
+  await expect(statusRow(page, 'Runner reports')).toContainText('Available');
   expect(reads).toBe(1);
   await preparation(page)
     .getByRole('button', { name: 'Refresh Status', exact: true })
@@ -995,7 +1168,7 @@ test('status refresh uses GET, keeps work available, and retains observations af
   });
   try {
     await expect(checking).toBeDisabled();
-    await expect(statusRow(page, 'Agent work')).toContainText('Available');
+    await expect(statusRow(page, 'Runner reports')).toContainText('Available');
     await expect(preparation(page)).not.toContainText('New work waits');
     await checking.press('Enter');
     await expect.poll(() => reads).toBe(2);
@@ -1017,7 +1190,7 @@ test('status refresh uses GET, keeps work available, and retains observations af
       exact: true,
     }),
   ).toHaveCount(1);
-  await expect(statusRow(page, 'Agent work')).toContainText('Available');
+  await expect(statusRow(page, 'Runner reports')).toContainText('Available');
   await preparation(page)
     .getByText(/^Diagnostic details/)
     .click();
@@ -1076,7 +1249,7 @@ test('status loading can be retried without running checks and refreshes after r
   );
   await expect(
     preparation(page).getByRole('button', {
-      name: 'Open Workspace',
+      name: 'Open Work',
       exact: true,
     }),
   ).toBeEnabled();
@@ -1090,10 +1263,10 @@ test('status loading can be retried without running checks and refreshes after r
   await expect(statusRow(page, 'Model settings')).toContainText(
     'Setup required',
   );
-  await expect(statusRow(page, 'Agent work')).toContainText('Unavailable');
+  await expect(statusRow(page, 'Runner reports')).toContainText('Unavailable');
   await expect(
     preparation(page).getByRole('button', {
-      name: 'Open Workspace',
+      name: 'Open Work',
       exact: true,
     }),
   ).toBeEnabled();
@@ -1134,7 +1307,7 @@ test('status loading can be retried without running checks and refreshes after r
   await expect(statusRow(page, 'Model connection')).toContainText(
     'Response observed',
   );
-  await expect(statusRow(page, 'Agent work')).toContainText('Available');
+  await expect(statusRow(page, 'Runner reports')).toContainText('Available');
   await expect(statusRow(page, 'Native task')).toContainText(
     'Succeeded previously',
   );
@@ -1183,7 +1356,7 @@ test('panel navigation refreshes status and aborts an older pending read', async
     });
   });
   await openApp(page, 'Settings');
-  await expect(statusRow(page, 'Agent work')).toContainText('Available');
+  await expect(statusRow(page, 'Runner reports')).toContainText('Available');
   await preparation(page)
     .getByRole('button', { name: 'Refresh Status', exact: true })
     .click();
@@ -1247,6 +1420,9 @@ test('reasoning mode is explicit and can return to the provider default without 
   expect(current.maxSteps).toBe(before.maxSteps);
   expect(current.timeoutSeconds).toBe(before.timeoutSeconds);
   await effort.selectOption('');
+  await expect(
+    app.getByText('Model settings saved.', { exact: true }),
+  ).toHaveCount(0);
   await app
     .getByRole('button', { name: 'Save Model Settings', exact: true })
     .click();

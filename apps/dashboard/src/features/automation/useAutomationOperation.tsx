@@ -126,6 +126,12 @@ export function useAutomationOperation(
     run,
     blocked: busy || Boolean(recovery),
     busy,
+    recovering: Boolean(recovery),
+    clearFeedback() {
+      if (active.current || pending.current) return;
+      setError('');
+      setNotice('');
+    },
     feedback: (
       <>
         {(error || recovery) && (

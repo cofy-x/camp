@@ -68,6 +68,25 @@ function pending() {
 }
 
 describe('shared read ownership', () => {
+  it('refreshes the desktop on relevant state changes and skips streamed output', () => {
+    for (const type of [
+      'work_item.updated',
+      'task.updated',
+      'run.finished',
+      'resource.updated',
+      'room.updated',
+      'agent.updated',
+      'team.changed',
+    ])
+      expect(affectedRead('/desktop/overview', event(type)), type).toBe(true);
+    for (const type of [
+      'run.activity',
+      'message.created',
+      'personal_read.updated',
+      'runner.updated',
+    ])
+      expect(affectedRead('/desktop/overview', event(type)), type).toBe(false);
+  });
   it('accepts a confirmed write against its observed baseline and ignores late reads and receipts', async () => {
     const reads: ReturnType<typeof pending>[] = [];
     const signals: AbortSignal[] = [];

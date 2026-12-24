@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { createRoom, library, mutate, signIn, workspace } from './team-helpers';
 
-test('Library downloads its selected saved revision through pointer and keyboard menu links', async ({
+test('Files downloads its selected saved revision through pointer and keyboard menu links', async ({
   page,
 }, info) => {
   await signIn(page);
@@ -12,7 +12,7 @@ test('Library downloads its selected saved revision through pointer and keyboard
     .getByRole('button', { name: 'Files', exact: true })
     .click();
   const more = library(page).getByRole('button', {
-    name: 'More Library actions',
+    name: 'More Files actions',
     exact: true,
   });
   await expect(

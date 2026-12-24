@@ -8,10 +8,12 @@ import type {
 } from '../../apps/dashboard/src/features/workspace/api';
 import {
   openRoomMore,
+  openApp,
   createRoom,
   mutate,
   post,
   signIn,
+  settings,
   workspace,
 } from './team-helpers';
 import { watchPageErrors } from './page-errors';
@@ -85,6 +87,156 @@ test('Thread discussion labels retain the original reply destination', async ({
   });
 });
 
+test('short thread windows keep replies, attachments and Post accessible together', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const room = await createRoom(page, `Thread files ${info.project.name}`);
+  const win = workspace(page);
+  await post(page, room.name, 'Unrelated note.');
+  await post(page, room.name, 'Check the two originals.');
+  const root = win
+    .getByRole('article')
+    .filter({ hasText: 'Check the two originals.' });
+  await root.getByRole('button', { name: 'Reply in thread' }).click();
+  await post(page, 'thread', 'I have both files.');
+  const form = win.getByRole('form', { name: 'Thread composer' });
+  const input = form.getByRole('textbox');
+  const send = form.getByRole('button', { name: 'Post', exact: true });
+  await input.fill('See both attached notes.');
+  await form.getByLabel('Choose files to attach').setInputFiles(
+    ['first.md', 'second.md'].map((name) => ({
+      name,
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('# Note'),
+    })),
+  );
+  await expect(
+    form.getByRole('button', { name: /^Remove reference/ }),
+  ).toHaveCount(2);
+  await page.setViewportSize({ width: 844, height: 390 });
+  const attachments = form.getByRole('button', {
+    name: 'Attachments (2) · Ready',
+  });
+  await expect(attachments).toHaveAttribute('aria-expanded', 'false');
+  await expect(input).toHaveValue('See both attached notes.');
+  await expect(
+    win.getByText('I have both files.', { exact: true }),
+  ).toBeInViewport();
+  await expect(send).toBeInViewport({ ratio: 1 });
+  await win.screenshot({
+    path: info.outputPath('short-thread-attachments.png'),
+  });
+  await attachments.click();
+  await expect(
+    form.getByRole('button', { name: /^Remove reference/ }).first(),
+  ).toBeInViewport();
+  await expect(send).toBeInViewport({ ratio: 1 });
+  await attachments.click();
+  await send.click();
+  await expect(input).toHaveValue('');
+  const posted = win
+    .getByRole('article')
+    .filter({ hasText: 'See both attached notes.' });
+  await expect(posted).toContainText('first.md');
+  await expect(posted).toContainText('second.md');
+  await win.getByRole('button', { name: 'Back to Room' }).click();
+  await expect(
+    win.getByRole('button', { name: 'Reply in thread' }),
+  ).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const replies = root.getByRole('button', { name: '2 replies', exact: true });
+  await expect(replies).toBeInViewport();
+  await win.screenshot({ path: info.outputPath('room-reply-count.png') });
+  await replies.click();
+  await expect(posted).toBeVisible();
+});
+
+test('collapsed attachments announce upload failures and keep retries explicit', async ({
+  page,
+}, info) => {
+  const room = await createRoom(page, `Retry attachment ${info.project.name}`);
+  await page.setViewportSize({ width: 844, height: 390 });
+  const form = workspace(page).getByRole('form', { name: 'Room composer' });
+  const input = form.getByRole('textbox');
+  const send = form.getByRole('button', { name: 'Post', exact: true });
+  const url = `**/api/rooms/${room.id}/uploads`;
+  await page.route(
+    url,
+    (route) =>
+      route.fulfill({ status: 503, json: { error: 'Upload unavailable.' } }),
+    { times: 1 },
+  );
+  await input.fill('Keep this draft while I retry.');
+  await form.getByLabel('Choose files to attach').setInputFiles({
+    name: 'brief.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('# Draft'),
+  });
+  await form
+    .getByRole('button', { name: 'Attachments (1) · Needs attention' })
+    .click();
+  await expect(send).toBeDisabled();
+  await form.getByRole('button', { name: 'Retry upload brief.md' }).click();
+  await expect(
+    form.getByRole('button', { name: 'Attachments (1) · Ready' }),
+  ).toBeInViewport();
+  await expect(input).toHaveValue('Keep this draft while I retry.');
+  await expect(send).toBeEnabled();
+});
+
+test('an empty Discussion keeps work creation separate and preserves a chosen Agent and draft through setup', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const room = await createRoom(page, `Discussion setup ${info.project.name}`);
+  const win = workspace(page);
+  const chooser = win.getByRole('combobox', { name: 'Room', exact: true });
+  const member = win
+    .getByLabel('Room members')
+    .getByRole('button', { name: /^Ask / })
+    .first();
+  await expect(member).toBeInViewport();
+  const roomBox = (await chooser.boundingBox())!;
+  const memberBox = (await member.boundingBox())!;
+  expect(memberBox.y).toBeGreaterThanOrEqual(roomBox.y + roomBox.height);
+  expect(memberBox.y).toBeLessThan(roomBox.y + roomBox.height + 48);
+  await expect(
+    win.getByRole('heading', { name: 'Start a discussion' }),
+  ).toBeVisible();
+  await expect(
+    win.getByRole('button', { name: 'New work…', exact: true }),
+  ).toBeVisible();
+  const form = win.getByRole('form', { name: 'Room composer' });
+  const input = form.getByRole('textbox');
+  await expect(input).toHaveValue('');
+  const draft = 'Add an owner for reviews.';
+  await input.fill(draft);
+  const recipient = form.getByRole('button', { name: /^To:/ });
+  await expect(recipient).toContainText('Room discussion');
+  await recipient.click();
+  await form.getByRole('checkbox').first().check();
+  await recipient.click();
+  const selected = (await recipient.innerText()).trim();
+  await expect(
+    form.getByRole('button', { name: 'Send to Agent' }),
+  ).toBeDisabled();
+  await win.screenshot({ path: info.outputPath('discussion-setup.png') });
+  await form.getByRole('button', { name: 'Set up…' }).click();
+  await expect(
+    settings(page).getByLabel('Control panel', { exact: true }),
+  ).toHaveValue('readiness');
+  await settings(page)
+    .getByRole('button', { name: 'Back to Discussion' })
+    .click();
+  await expect(input).toHaveValue(draft);
+  await expect(recipient).toHaveText(selected);
+  const { messages } = await (
+    await page.request.get(`/api/rooms/${room.id}/messages`)
+  ).json();
+  expect(messages).toHaveLength(0);
+});
+
 test('recipient labels match selected and mentioned Agents, while Post only suppresses all Agent work', async ({
   page,
 }, testInfo) => {
@@ -152,7 +304,7 @@ test('recipient labels match selected and mentioned Agents, while Post only supp
     `To: ${writer.name}, ${reviewer.name} ▾`,
   );
   await composer
-    .getByRole('button', { name: 'Send to Agent', exact: true })
+    .getByRole('button', { name: 'Send to 2 Agents', exact: true })
     .click();
   await expect(composer.getByRole('alert')).toContainText('draft is preserved');
   expect(attempted).toMatchObject({
@@ -237,7 +389,7 @@ test('members manage their own Agents and cannot share another owner’s Agent',
     await member
       .getByRole('button', { name: 'Join Team', exact: true })
       .click();
-    await expect(workspace(member)).toBeVisible();
+    await openApp(member, 'Discussion');
     const agent = await createAgent(member, 'My Room Reviewer');
     const disabled = await createAgent(member, 'My Disabled Reviewer', false);
     const room = await createRoom(
@@ -261,7 +413,7 @@ test('members manage their own Agents and cannot share another owner’s Agent',
       exact: true,
     });
     const back = panel.getByRole('button', {
-      name: 'Back to Chat',
+      name: 'Back to Discussion',
       exact: true,
     });
     await expect(back).toBeEnabled();
@@ -389,7 +541,7 @@ test('Room overlays retire when their catalog access or selected Room changes', 
   await expect(dialog).toHaveCount(0);
   expect(removals).toBe(0);
 
-  await win.getByRole('button', { name: 'Back to Chat' }).click();
+  await win.getByRole('button', { name: 'Back to Discussion' }).click();
   const message = win
     .locator('[data-message-id]')
     .filter({ hasText: original });
@@ -459,7 +611,7 @@ test('removing a Room Agent confirms the work consequence and preserves existing
     agent.id,
   );
   await panel
-    .getByRole('button', { name: 'Back to Chat', exact: true })
+    .getByRole('button', { name: 'Back to Discussion', exact: true })
     .click();
   await expect(
     workspace(page).getByText(
@@ -670,8 +822,15 @@ test('work details lead with results, preserve failure evidence, and keep techni
     );
     expect(
       await inspector
-        .getByRole('button', { name: 'Back to Chat', exact: true })
-        .evaluate((button) => button.scrollWidth <= button.clientWidth),
+        .getByRole('button', { name: 'Back to Discussion', exact: true })
+        .evaluate((button) => {
+          // The touch target extends beyond the bevel and contributes to scrollWidth.
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const label = range.getBoundingClientRect();
+          const bounds = button.getBoundingClientRect();
+          return label.left >= bounds.left && label.right <= bounds.right;
+        }),
     ).toBe(true);
     await expect(
       inspector.getByRole('tab', { name: 'Overview', exact: true }),
@@ -715,7 +874,7 @@ test('work details lead with results, preserve failure evidence, and keep techni
     if (run.error)
       await expect(inspector.getByRole('alert')).toContainText(run.error);
     await expect(
-      inspector.getByRole('button', { name: 'Open in Library', exact: true }),
+      inspector.getByRole('button', { name: 'Open in Files', exact: true }),
     ).toHaveCount(0);
     if (run.files.length) {
       await inspector.screenshot({
@@ -805,7 +964,7 @@ test('work details lead with results, preserve failure evidence, and keep techni
       await expect(patch).toHaveAttribute('href', `/api/runs/${run.id}/patch`);
       await expect(patch).toHaveAttribute('download', `${run.id}.patch`);
       await expect(
-        inspector.getByRole('button', { name: 'Open in Library', exact: true }),
+        inspector.getByRole('button', { name: 'Open in Files', exact: true }),
       ).toHaveCount(0);
       await inspector.locator('.workspace-file-change > summary').click();
       await expect(
@@ -846,7 +1005,7 @@ test('work details lead with results, preserve failure evidence, and keep techni
       ).toBeVisible();
     }
     await inspector
-      .getByRole('button', { name: 'Back to Chat', exact: true })
+      .getByRole('button', { name: 'Back to Discussion', exact: true })
       .click();
   }
   // The displayed runs are deterministic browser fixtures, not model execution.
@@ -895,7 +1054,7 @@ test('a member can stop work from details, recover a failed request, and keep th
     await member
       .getByRole('button', { name: 'Join Team', exact: true })
       .click();
-    await expect(workspace(member)).toBeVisible();
+    await openApp(member, 'Discussion');
     const authentication = await (
       await member.request.get('/api/auth/status')
     ).json();

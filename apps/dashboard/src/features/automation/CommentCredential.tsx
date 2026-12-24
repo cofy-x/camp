@@ -85,6 +85,7 @@ export function CommentCredential({
             value={actorId}
             disabled={operation.blocked}
             onChange={(event) => {
+              operation.clearFeedback();
               setEditingRevision((current) => current ?? policy.revision);
               setActorText(event.target.value);
             }}
@@ -102,6 +103,7 @@ export function CommentCredential({
             value={token}
             disabled={operation.blocked}
             onChange={(event) => {
+              operation.clearFeedback();
               setEditingRevision((current) => current ?? policy.revision);
               setToken(event.target.value);
             }}
@@ -119,6 +121,7 @@ export function CommentCredential({
         {hasEdits && !operation.blocked && (
           <Button
             onClick={() => {
+              operation.clearFeedback();
               setToken('');
               setActorText(null);
               setEditingRevision(null);
@@ -140,7 +143,12 @@ export function CommentCredential({
               The policy changed while you edited this credential. Review the
               saved policy before continuing.
             </p>
-            <Button onClick={() => setEditingRevision(policy.revision)}>
+            <Button
+              onClick={() => {
+                operation.clearFeedback();
+                setEditingRevision(policy.revision);
+              }}
+            >
               Use Current Policy
             </Button>
           </div>

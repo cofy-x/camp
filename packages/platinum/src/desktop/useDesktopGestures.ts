@@ -15,6 +15,7 @@ import {
   resizeBounds,
   selectionAfterClick,
   visibleBounds,
+  frameBounds,
 } from '../model';
 import type {
   Bounds,
@@ -30,6 +31,7 @@ import type {
 import { usePointerGesture } from './usePointerGesture';
 
 interface GestureOptions {
+  occupied?: Bounds;
   props: Pick<DesktopProps, 'apps' | 'icons' | 'iconSnap' | 'onTrashIcons'>;
   layout: DesktopLayout;
   setLayout: Dispatch<SetStateAction<DesktopLayout>>;
@@ -50,6 +52,7 @@ const editable = (target: EventTarget | null) =>
 
 /** Preview pointer movement locally, then commit once a gesture completes. */
 export function useDesktopGestures({
+  occupied,
   props,
   layout,
   setLayout,
@@ -83,12 +86,12 @@ export function useDesktopGestures({
         props.icons.map((icon) => icon.id),
         layout.icons,
         viewport,
+        occupied,
       ),
-    [props.icons, layout.icons, viewport],
+    [props.icons, layout.icons, viewport, occupied],
   );
   const iconPosition = (icon: DesktopIcon, _index: number): Point => {
-    const point =
-      iconPreview[icon.id] ?? layout.icons[icon.id] ?? positions[icon.id];
+    const point = iconPreview[icon.id] ?? positions[icon.id];
     return {
       x: Math.max(0, Math.min(point.x, viewport.width - ICON_SIZE.width)),
       y: Math.max(
@@ -109,11 +112,12 @@ export function useDesktopGestures({
   };
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (overlayActive) return;
+      if (overlayActive || event.defaultPrevented) return;
       if (event.key === 'Escape') {
         setOverview(false);
         setSelection([]);
       }
+      if (overview) return;
       if (
         (event.metaKey || event.ctrlKey) &&
         event.key.toLowerCase() === 'w' &&
@@ -133,9 +137,12 @@ export function useDesktopGestures({
         ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o')
       ) {
         event.preventDefault();
-        props.icons
-          .filter((icon) => selection.includes(icon.id))
-          .forEach(openIcon);
+        const focusedId = (event.target as HTMLElement).closest<HTMLElement>(
+          '[data-icon-id]',
+        )?.dataset.iconId;
+        const ids =
+          focusedId && !selection.includes(focusedId) ? [focusedId] : selection;
+        props.icons.filter((icon) => ids.includes(icon.id)).forEach(openIcon);
       }
       if (
         (event.key === 'Delete' || event.key === 'Backspace') &&
@@ -162,7 +169,7 @@ export function useDesktopGestures({
     event.stopPropagation();
     activateWindow(win.id);
     const app = props.apps.find((candidate) => candidate.id === win.appId)!;
-    const bounds = visibleBounds(win, viewport, app.minSize);
+    const bounds = frameBounds(win, app, viewport);
     const origin = { x: event.clientX, y: event.clientY };
     let next = bounds;
     let moved = false;
@@ -198,7 +205,7 @@ export function useDesktopGestures({
                     ...candidate,
                     ...next,
                     zoomed: false,
-                    restoreBounds: undefined,
+                    automatic: false,
                   }
                 : candidate,
             ),
@@ -275,6 +282,13 @@ export function useDesktopGestures({
         else if (dragged) {
           if (props.iconSnap)
             next = moveIconGroup(starting, ids, delta, viewport, true);
+          if (
+            occupied &&
+            ids.some((id) =>
+              intersects({ ...next[id], ...ICON_SIZE }, occupied),
+            )
+          )
+            return;
           setLayout((current) => ({
             ...current,
             icons: { ...current.icons, ...next },

@@ -46,6 +46,7 @@ export function WorkItemResult({
     if (!result) return;
     void team.navigate({
       app: 'library',
+      fromWorkId: item.id,
       resourceId: result.resourceId,
       commit: result.commit,
       path,

@@ -10,6 +10,7 @@ import { workDeliveryActive } from './presentation';
 import { useWorkAction } from './useWorkAction';
 import { workActionDraftPreview } from './workActionDraft';
 import { WorkActionForm } from './WorkActionForm';
+import { isTrackingWork } from './workItemCommands';
 
 export function WorkItemActions({
   item,
@@ -25,6 +26,7 @@ export function WorkItemActions({
   managementSection,
   onManage,
   recoveryActive,
+  hasNextDecision,
   readOnly,
 }: {
   item: WorkItem;
@@ -40,6 +42,7 @@ export function WorkItemActions({
   onManage: (section: string) => void;
   onViewChange: (view: string) => void;
   recoveryActive: boolean;
+  hasNextDecision: boolean;
   readOnly: boolean;
 }) {
   const [allowanceProblem, setAllowanceProblem] = useState('');
@@ -76,6 +79,10 @@ export function WorkItemActions({
     edit,
     choose,
   } = action;
+  const tracking = isTrackingWork(item);
+  const canStop =
+    !readOnly && (active || workDeliveryActive(item)) && intent !== 'stop';
+  const watches = item.watches?.filter((watch) => watch.enabled) ?? [];
   const savedInput = workActionDraftPreview(draft.value);
   const editingAllowance =
     view === 'manage' && ['allowance', 'model-allowance'].includes(section);
@@ -85,6 +92,7 @@ export function WorkItemActions({
       hidden={
         view !== 'overview' &&
         view !== 'manage' &&
+        !canStop &&
         !draft.error &&
         !draft.comparison &&
         !allowanceProblem &&
@@ -92,6 +100,13 @@ export function WorkItemActions({
       }
     >
       <DraftRecovery draft={draft} preview={workActionDraftPreview} />
+      {canStop && !(view === 'overview' && intent === 'answer' && active) && (
+        <div className="app-actions">
+          <Button disabled={disabled} onClick={() => onManage('stop')}>
+            Stop work…
+          </Button>
+        </div>
+      )}
       {view === 'overview' && question && (
         <section
           className="work-item-question"
@@ -103,7 +118,7 @@ export function WorkItemActions({
                 : 'Question for you'
           }
         >
-          <h4 id={questionTextId}>{question.text}</h4>
+          <h3 id={questionTextId}>{question.text}</h3>
           {!readOnly && completionQuestion && (
             <div className="app-actions">
               <Button
@@ -117,7 +132,7 @@ export function WorkItemActions({
               >
                 Confirm done
               </Button>
-              {!active && availability?.available !== false && (
+              {!active && (
                 <Button disabled={disabled} onClick={() => onManage('changes')}>
                   Request changes…
                 </Button>
@@ -155,13 +170,27 @@ export function WorkItemActions({
         !hasQuestion &&
         item.status !== 'stopping' && (
           <div className="app-actions">
+            {tracking && (
+              <Button
+                primary={!hasNextDecision}
+                disabled={disabled}
+                onClick={() => onManage('complete')}
+              >
+                Mark done…
+              </Button>
+            )}
             {!active && !item.result && !workDeliveryActive(item) && (
               <Button
-                primary
+                primary={!tracking && !hasNextDecision}
                 disabled={disabled}
                 onClick={() => choose('start')}
               >
-                Start work…
+                {tracking ? 'Delegate to AI…' : 'Start work…'}
+              </Button>
+            )}
+            {tracking && (
+              <Button disabled={disabled} onClick={() => onManage('context')}>
+                Add context…
               </Button>
             )}
             {!active &&
@@ -169,7 +198,7 @@ export function WorkItemActions({
               !item.completionWait &&
               item.completionMode === 'human' && (
                 <Button
-                  primary
+                  primary={!hasNextDecision}
                   disabled={disabled}
                   onClick={() => choose('complete')}
                 >
@@ -188,6 +217,7 @@ export function WorkItemActions({
           availability={availability}
           view={view}
           onViewChange={onViewChange}
+          onManage={onManage}
           busy={operation.busy}
         />
       )}
@@ -229,37 +259,37 @@ export function WorkItemActions({
           </p>
         )}
       <div hidden={readOnly || view !== 'manage' || section !== 'following'}>
-        {!(item.watches ?? []).some((watch) => watch.enabled) && (
-          <p>No conversations followed.</p>
-        )}
-        {(item.watches ?? [])
-          .filter((watch) => watch.enabled)
-          .map((watch) => (
-            <div
-              className="work-item-watch"
-              key={`${watch.sourceId}:${watch.threadKey}`}
+        <p>
+          {watches.length
+            ? 'New messages from these conversations are added as context.'
+            : 'No conversations linked.'}
+        </p>
+        {watches.map((watch) => (
+          <div
+            className="work-item-watch"
+            key={`${watch.sourceId}:${watch.threadKey}`}
+          >
+            <span>
+              {watch.sourceId === 'room'
+                ? watch.threadKey === `${item.roomId}:room`
+                  ? 'Room discussion'
+                  : 'Replies to the original message'
+                : `${watch.sourceId} · ${watch.threadKey}`}
+            </span>
+            <Button
+              disabled={disabled}
+              onClick={() =>
+                void operation.act(item.id, 'unfollow', {
+                  revision: item.revision,
+                  sourceId: watch.sourceId,
+                  threadKey: watch.threadKey,
+                })
+              }
             >
-              <span>
-                {watch.sourceId === 'room'
-                  ? watch.threadKey === `${item.roomId}:room`
-                    ? 'Following Room discussion'
-                    : 'Following replies'
-                  : 'Following source conversation'}
-              </span>
-              <Button
-                disabled={disabled}
-                onClick={() =>
-                  void operation.act(item.id, 'unfollow', {
-                    revision: item.revision,
-                    sourceId: watch.sourceId,
-                    threadKey: watch.threadKey,
-                  })
-                }
-              >
-                Stop following
-              </Button>
-            </div>
-          ))}
+              Unlink
+            </Button>
+          </div>
+        ))}
       </div>
       <div hidden={readOnly ? !allowanceRecoveryOpen : !editingAllowance}>
         <WorkItemAllowance

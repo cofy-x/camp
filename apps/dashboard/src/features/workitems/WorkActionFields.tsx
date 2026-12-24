@@ -1,3 +1,4 @@
+import { useWorkFieldFocus } from './useWorkFieldFocus';
 import { useId } from 'react';
 import { Checkbox, Select } from '@cofy-x/camp-platinum';
 import type { AutomationPolicy } from '../automation/api';
@@ -39,6 +40,12 @@ export function WorkActionFields({
     policy,
     comment,
   } = action;
+  const answerField = useWorkFieldFocus(
+    view === 'overview' &&
+      intent === 'answer' &&
+      !action.disabled &&
+      !action.stale,
+  );
   const followUpHelpId = useId();
   const followUpRule = policies.find((policy) => policy.id === item.policyId);
   const ruleMode = followUpRule?.enabled
@@ -69,11 +76,10 @@ export function WorkActionFields({
             Your answer
           </label>
           <textarea
+            ref={answerField}
             id={contentId}
-            aria-describedby={
-              view === 'overview' && hasQuestion ? questionTextId : undefined
-            }
-            className="p9-field"
+            aria-describedby={hasQuestion ? questionTextId : undefined}
+            className="p9-field work-answer-field"
             rows={3}
             required
             maxLength={16000}
@@ -81,9 +87,7 @@ export function WorkActionFields({
             onChange={(event) => edit({ content: event.target.value })}
           />
           {question?.kind === 'task' && (
-            <p>
-              Continues the current work session within its existing allowance.
-            </p>
+            <p>Uses the current session’s remaining allowance.</p>
           )}
           {question?.kind !== 'task' &&
             intent === 'answer' &&
@@ -254,13 +258,27 @@ export function WorkActionFields({
               <p>
                 {item.completionCriteria || 'Confirm that this work is done.'}
               </p>
-              <p>Unconfirmed external actions keep this work waiting.</p>
+              {((item.githubDelivery &&
+                !['succeeded', 'stopped'].includes(
+                  item.githubDelivery.status,
+                )) ||
+                item.actions?.some(
+                  (action) =>
+                    action.kind === 'github.comment' &&
+                    action.deliveryId &&
+                    !['sent', 'withdrawn'].includes(action.status),
+                )) && <p>Work stays open until GitHub confirms delivery.</p>}
             </>
           )}
           {intent === 'stop' && (
             <p>
-              Stops the current work and future follow-ups. Saved results remain
-              available.
+              {action.active
+                ? 'Stop the current session and cancel this work?'
+                : 'Cancel this work?'}{' '}
+              {(item.policyId ||
+                item.timers?.some((timer) => timer.status === 'pending')) &&
+                'Scheduled follow-ups will stop. '}
+              Saved results remain available.
             </p>
           )}
           <label>

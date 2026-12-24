@@ -40,7 +40,7 @@ async function readReview(page: Page, id: string): Promise<Review> {
 }
 
 async function openReview(page: Page, title: string) {
-  await openApp(page, 'Workspace');
+  await openApp(page, 'Discussion');
   const back = detail(page).getByRole('button', {
     name: 'Back to Reviews',
     exact: true,
@@ -111,7 +111,7 @@ async function reviewFixture(page: Page, name: string) {
 }
 
 async function chooseRoom(page: Page, room: { id: string; name: string }) {
-  await openApp(page, 'Workspace');
+  await openApp(page, 'Discussion');
   const chooser = workspace(page).getByRole('combobox', {
     name: 'Room',
     exact: true,
@@ -235,7 +235,7 @@ test('an uncertain review decision freezes its original body and recovers after 
   expect(errors.errors).toEqual([]);
 });
 
-test('a different Library source shows its own review loading state instead of the previous source’s rows', async ({
+test('a different Files source shows its own review loading state instead of the previous source’s rows', async ({
   page,
   browserName,
 }) => {
@@ -269,7 +269,7 @@ test('a different Library source shows its own review loading state instead of t
   });
   try {
     const sources = library(page).getByRole('complementary', {
-      name: 'Library resources',
+      name: 'Files resources',
       exact: true,
     });
     if (!(await sources.isVisible()))
@@ -281,7 +281,7 @@ test('a different Library source shows its own review loading state instead of t
       .filter({ hasText: `${destination.name} files` })
       .click();
     await expect(library(page).locator('.p9-window-title')).toHaveText(
-      `${destination.name} — Library`,
+      `${destination.name} — Files`,
     );
     await openLibraryAction(page, 'Review history…');
     const list = library(page).getByRole('region', {
@@ -376,7 +376,7 @@ for (const action of ['Back to Reviews', 'Refresh Review']) {
         .click();
       release();
       await expect(library(page)).toHaveClass(/is-active/);
-      await openApp(page, 'Workspace');
+      await openApp(page, 'Discussion');
       await expect(detail(page)).toBeVisible();
       await expect(
         detail(page).getByLabel('Review comment', { exact: true }),
@@ -442,7 +442,7 @@ test('a completed review request remains available without replacing a newer app
     await openApp(page, 'Work');
     release();
     await expect(work(page)).toHaveClass(/is-active/);
-    await openApp(page, 'Library');
+    await openApp(page, 'Files');
     await expect(
       request.getByRole('button', { name: 'Open Review', exact: true }),
     ).toBeVisible();
@@ -756,13 +756,11 @@ test('two people review, revise and deliver an exact document version', async ({
     await reviewer
       .getByRole('button', { name: 'Join Team', exact: true })
       .click();
-    await expect(workspace(reviewer)).toBeVisible();
+    await openApp(reviewer, 'Work');
+    await expect(work(reviewer)).toBeVisible();
     const reviewerUser = (
       await (await reviewer.request.get('/api/auth/status')).json()
     ).user as { id: string };
-    await workspace(reviewer)
-      .getByRole('button', { name: /^Close .*Workspace$/ })
-      .click();
     await expect(workspace(reviewer)).toHaveCount(0);
 
     const room = await createRoom(page, `review-flow-${testInfo.project.name}`);
@@ -811,11 +809,8 @@ test('two people review, revise and deliver an exact document version', async ({
     expect(review.submittedCommit).toBe(submitted.commit);
     expect(review.threadRootId).not.toBe('');
 
-    await openInboxActivity(reviewer);
-    await reviewer
-      .getByRole('complementary', { name: 'Personal inbox' })
-      .getByRole('button', { name: new RegExp(title) })
-      .click();
+    const inbox = await openInboxActivity(reviewer);
+    await inbox.getByRole('button', { name: new RegExp(title) }).click();
     await expect(workspace(reviewer)).toBeVisible();
     await expect(detail(reviewer)).toContainText(title);
     await expect(
@@ -891,9 +886,9 @@ test('two people review, revise and deliver an exact document version', async ({
       .getByRole('button', { name: 'Open Document', exact: true })
       .click();
     await heldSave;
-    // The operator selects Workspace while opening the document still waits
+    // The operator selects Discussion while opening the document still waits
     // for a private write. Its response must not replace this newer choice.
-    await openApp(reviewer, 'Workspace');
+    await openApp(reviewer, 'Discussion');
     await expect(workspace(reviewer)).toHaveClass(/is-active/);
     releaseSave();
     await saved;
@@ -943,20 +938,15 @@ test('two people review, revise and deliver an exact document version', async ({
       content: `@${reviewerUsername} A quick clarification for this review.`,
     });
     expect(mention.ok()).toBeTruthy();
-    const inbox = reviewer.getByRole('complementary', {
-      name: 'Personal inbox',
-    });
     await openInboxActivity(reviewer);
     await inbox.getByRole('button', { name: /You were mentioned/ }).click();
-    await expect(
-      inbox.getByRole('button', { name: 'Close inbox' }),
-    ).toBeVisible();
+    await expect(inbox).toHaveClass(/is-active/);
     const unread = await (await reviewer.request.get('/api/me/inbox')).json();
     expect(
       unread.items.find((item: { kind: string }) => item.kind === 'mention')
         .readAt,
     ).toBe('');
-    await inbox.getByRole('button', { name: 'Close inbox' }).click();
+    await openApp(reviewer, 'Discussion');
     await reviewer.unrouteAll({ behavior: 'wait' });
     await detail(reviewer)
       .getByRole('button', { name: 'Compare Private Drafts', exact: true })
@@ -967,9 +957,7 @@ test('two people review, revise and deliver an exact document version', async ({
     await expect(detail(reviewer).getByRole('alert')).toHaveCount(0);
     await openInboxActivity(reviewer);
     await inbox.getByRole('button', { name: /You were mentioned/ }).click();
-    await expect(
-      inbox.getByRole('button', { name: 'Close inbox' }),
-    ).toHaveCount(0);
+    await expect(workspace(reviewer)).toHaveClass(/is-active/);
     await expect
       .poll(
         async () =>

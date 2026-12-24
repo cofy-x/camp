@@ -1,9 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import {
-  readBrowserManifest,
-  writeBrowserManifest,
-} from './browser-fixture';
+import { readBrowserManifest, writeBrowserManifest } from './browser-fixture';
 import type { User } from '../../apps/dashboard/src/team/api';
 import {
   expect,
@@ -42,6 +39,14 @@ export async function openWorkAction(page: Page, action: string) {
   await work(page)
     .getByRole('button', { name: /^More work(?: list)? actions$/ })
     .click();
+  if (
+    ['Allowance and access…', 'Completion…', 'Automatic follow-up…'].includes(
+      action,
+    )
+  )
+    await page
+      .getByRole('menuitem', { name: 'Work settings', exact: true })
+      .click();
   await page.getByRole('menuitem', { name: action, exact: true }).click();
 }
 
@@ -54,7 +59,7 @@ export async function openLibraryAction(
     library(page).getByRole('region', { name: 'Selected file', exact: true }),
   ).toBeVisible();
   await library(page)
-    .getByRole('button', { name: 'More Library actions', exact: true })
+    .getByRole('button', { name: 'More Files actions', exact: true })
     .click();
   if (action === 'Request Review…' || action === 'Review history…')
     await page
@@ -78,21 +83,39 @@ export async function openLibraryAction(
 export const settings = (page: Page) =>
   page.locator('[data-window-id="settings:main"]');
 
+export const inbox = (page: Page) =>
+  page.locator('[data-window-id="inbox:main"]');
+
 export const inboxToggle = (page: Page) =>
   page
-    .getByRole('complementary', { name: 'Personal inbox', exact: true })
-    .getByRole('button', { name: /^Needs me,/ });
+    .getByRole('navigation', { name: 'Camp', exact: true })
+    .getByRole('button', { name: 'Inbox', exact: true });
 
 export async function openInboxActivity(page: Page) {
-  const panel = page.getByRole('region', { name: 'Your inbox', exact: true });
-  if (!(await panel.isVisible())) await inboxToggle(page).click();
+  await openApp(page, 'Inbox');
+  const panel = inbox(page);
   await panel.getByRole('tab', { name: /^Activity(?: \(\d+\))?$/ }).click();
   return panel;
 }
 
 let ownerCookies: Awaited<ReturnType<BrowserContext['cookies']>> = [];
 
-export async function signIn(page: Page) {
+export const campDesktop = (page: Page) =>
+  page.getByRole('main', { name: 'Camp desktop' });
+
+export async function signIn(page: Page, start: 'work' | 'desktop' = 'work') {
+  async function enter() {
+    await expect(page.getByRole('menubar')).toBeVisible();
+    if (start === 'desktop') {
+      if (!(await campDesktop(page).isVisible()))
+        await openApp(page, 'Show Desktop');
+      await expect(campDesktop(page)).toBeVisible();
+    } else {
+      await openApp(page, 'Work');
+      await expect(work(page)).toBeVisible();
+    }
+  }
+
   const { url, manifest } = await readBrowserManifest();
   // Browser projects share the runner's temporary server. Reuse its already
   // authenticated owner session instead of consuming the real sign-in limiter
@@ -102,7 +125,7 @@ export async function signIn(page: Page) {
   if (ownerCookies.length) {
     await page.context().addCookies(ownerCookies);
     await page.goto('/');
-    await expect(workspace(page)).toBeVisible();
+    await enter();
     return;
   }
   await page.goto('/');
@@ -125,7 +148,7 @@ export async function signIn(page: Page) {
       exact: true,
     })
     .click();
-  await expect(workspace(page)).toBeVisible();
+  await enter();
   ownerCookies = await page.context().cookies();
   await writeBrowserManifest(url, { ...manifest, ownerCookies });
 }
@@ -156,9 +179,26 @@ export async function mockMemberRole(page: Page) {
 }
 
 export async function openApp(page: Page, name: string) {
+  if (name === 'Agents' || name === 'Runners') {
+    await openApp(page, 'Settings');
+    const panel = settings(page);
+    await expect(panel.getByRole('main')).toBeVisible();
+    const chooser = panel.getByLabel('Control panel', { exact: true });
+    if (await chooser.isVisible())
+      await chooser.selectOption(name.toLowerCase());
+    else
+      await panel
+        .getByRole('navigation', { name: 'Settings sections' })
+        .getByRole('button', { name: name + '…', exact: true })
+        .click();
+    return;
+  }
   await page
     .getByRole('menubar')
-    .getByRole('menuitem', { name: 'Desktop', exact: true })
+    .getByRole('menuitem', {
+      name: name === 'Show Desktop' ? 'Window' : 'Desktop',
+      exact: true,
+    })
     .click();
   await page
     .getByRole('menu')
@@ -215,6 +255,12 @@ export async function mutate(
 }
 
 export async function createRoom(page: Page, name: string) {
+  if (
+    !(await workspace(page).evaluateAll((nodes) =>
+      nodes.some((node) => node.classList.contains('is-active')),
+    ))
+  )
+    await openApp(page, 'Discussion');
   await workspace(page)
     .getByRole('button', { name: 'Room actions', exact: true })
     .click();

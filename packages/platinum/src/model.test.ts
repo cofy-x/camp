@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  frameBounds,
+  openWindow,
   initialIconPosition,
   intersects,
   marqueeBounds,
   mergeMenuGroups,
   moveIconGroup,
-  overviewTransform,
+  overviewGrid,
   resolvedIconPositions,
   resizeBounds,
   sanitizeLayout,
@@ -59,6 +61,45 @@ describe('application menus', () => {
 });
 
 describe('window geometry and restoration', () => {
+  it('centers a single stack across screens and retains a manual position across navigation and zoom', () => {
+    const work = {
+      ...app,
+      id: 'work',
+      stack: 'camp',
+      defaultSize: { width: 900, height: 650 },
+      windowKey: undefined,
+    };
+    const inbox = { ...work, id: 'inbox', title: 'Inbox' };
+    const apps = [work, inbox];
+    const empty = sanitizeLayout(undefined, apps);
+    const initial = openWindow(empty, apps, work, {}, viewport);
+    const large = { width: 1920, height: 1080 };
+    const win = initial.windows[0];
+    expect(frameBounds(win, work, large)).toEqual({
+      x: 510,
+      y: 215,
+      width: 900,
+      height: 650,
+    });
+    const manual = { ...win, ...bounds, automatic: false, zoomed: true };
+    const switched = openWindow(
+      { ...initial, windows: [manual] },
+      apps,
+      inbox,
+      {},
+      large,
+    );
+    expect(switched.activeWindowId).toBe('inbox:main');
+    expect(switched.windows).toHaveLength(1);
+    const selected = switched.windows[0];
+    expect(frameBounds(selected, inbox, large).width).toBe(1912);
+    expect(frameBounds({ ...selected, zoomed: false }, inbox, large)).toEqual(
+      bounds,
+    );
+    expect(
+      sanitizeLayout({ ...switched, windows: [win, selected] }, apps),
+    ).toEqual(switched);
+  });
   it('makes per-folder windows stable and distinct', () => {
     expect(windowIdentity(app)).toBe('files:documents');
     expect(windowIdentity(app, { folder: 'pictures' })).toBe('files:pictures');
@@ -131,9 +172,18 @@ describe('window geometry and restoration', () => {
   });
   it('overview derives transforms and never changes persisted geometry', () => {
     const saved = structuredClone(bounds);
-    expect(overviewTransform(bounds, 2, 5, viewport)).toMatch(
-      /^translate\(.+\) scale\(.+\)$/,
-    );
+    const { cells, columns } = overviewGrid(Array(5).fill(bounds), {
+      width: 844,
+      height: 390,
+    });
+    expect(columns).toBe(3);
+    expect(cells[3].left).toBeGreaterThan(cells[0].left);
+    expect(cells[3].left).toBeLessThan(cells[1].left);
+    for (const cell of cells) {
+      expect(cell.top).toBeGreaterThan(20);
+      expect(cell.top + cell.height).toBeLessThan(390 - 24);
+    }
+    expect(cells[2].transform).toMatch(/^translate\(.+\) scale\(.+\)$/);
     expect(bounds).toEqual(saved);
   });
   it('filters stale app references and malformed geometry from stored layouts', () => {
@@ -230,6 +280,14 @@ describe('desktop selection', () => {
     }
     expect(resolvedIconPositions(ids, saved, viewport)).toEqual(resolved);
     expect(saved).toEqual(original);
+  });
+  it('keeps icons reachable when resizing the desktop covers a saved position', () => {
+    const saved = { notes: { x: 140, y: 210 } };
+    const reserved = { x: 100, y: 150, width: 780, height: 500 };
+    expect(
+      resolvedIconPositions(['notes'], saved, viewport, reserved).notes,
+    ).toEqual(initialIconPosition(0, viewport));
+    expect(resolvedIconPositions(['notes'], saved, viewport)).toEqual(saved);
   });
   it('keeps a dragged group spaced apart at every viewport edge and when snapping', () => {
     const positions = { first: { x: 100, y: 100 }, second: { x: 190, y: 174 } };

@@ -1,9 +1,12 @@
+import { WorkFiles } from './WorkFiles';
+import type { FileVersion } from '../../shared/content/fileVersion';
 import { githubDeliveryApi } from '../github-delivery/api';
 import { GitHubDeliveryStatus } from '../github-delivery/GitHubDeliveryStatus';
 import { useEffect, useRef, useState } from 'react';
 import { Button, type DesktopAPI } from '@cofy-x/camp-platinum';
 import { GoalDisclosure } from '../../shared/content/GoalHeading';
 import { goalTitle } from '../../shared/content/goal-title';
+import { useTeam, type WorkReturn } from '../../team/TeamContext';
 import { useAccount } from '../../team/AuthContext';
 import { useRead } from '../../shared/reads/useRead';
 import type { Agent, WorkspaceStatus } from '../workspace/api';
@@ -38,6 +41,10 @@ export function WorkItemDetail({
   defaultAgentId,
   availability,
   onBack,
+  returnTo,
+  backLabel,
+  onCreateFile,
+  suggestedFile,
   onOpenTask,
   onViewProgress,
   onOpenRoom,
@@ -54,6 +61,10 @@ export function WorkItemDetail({
   defaultAgentId?: string;
   availability?: Pick<WorkspaceStatus, 'available' | 'reason'>;
   onBack: () => void;
+  returnTo?: WorkReturn;
+  backLabel: string;
+  onCreateFile?: () => void;
+  suggestedFile?: FileVersion;
   onOpenTask: (id: string) => void;
   onViewProgress?: (taskId: string, runId: string) => void;
   onOpenRoom?: () => void;
@@ -61,6 +72,7 @@ export function WorkItemDetail({
   onProjectSettings?: () => void;
 }) {
   const { user } = useAccount();
+  const team = useTeam();
   const itemRead = useRead<{ item: WorkItem }>(workItemDetailPath(id), {
     enabled: active,
   });
@@ -220,6 +232,28 @@ export function WorkItemDetail({
     desktop.contextMenu(menuItems(), { x: rect.left, y: rect.bottom });
   }
 
+  const confirmation = operation.confirmation;
+  const answer =
+    confirmation?.kind === 'action' &&
+    (confirmation.action === 'answer' ||
+      confirmation.action === 'answer_continue') &&
+    confirmation.itemId === id &&
+    !question &&
+    !closing &&
+    !recovery &&
+    selectedView === 'overview'
+      ? confirmation.body.content?.trim()
+      : undefined;
+  const nextDecision =
+    answer && !team.attentionError
+      ? team.attention?.items.find(
+          (entry) =>
+            entry.kind === 'judgment' &&
+            entry.target.app === 'work' &&
+            entry.target.workItemId &&
+            entry.target.workItemId !== id,
+        )
+      : undefined;
   const actions = item && (
     <WorkItemActions
       key={item.id}
@@ -236,6 +270,7 @@ export function WorkItemDetail({
       managementSection={managementSection}
       onManage={manage}
       recoveryActive={Boolean(recovery)}
+      hasNextDecision={Boolean(nextDecision)}
       readOnly={!editable || closing}
     />
   );
@@ -246,11 +281,12 @@ export function WorkItemDetail({
       <div className="workspace-panel-heading">
         <Button
           ref={backButton}
+          variant="text"
           onClick={
             selectedView === 'overview' ? onBack : () => setView('overview')
           }
         >
-          {selectedView === 'overview' ? 'Back to Work' : 'Back to item'}
+          {selectedView === 'overview' ? backLabel : 'Back to item'}
         </Button>
         {item && (
           <div className="app-actions">
@@ -270,6 +306,7 @@ export function WorkItemDetail({
                 </Button>
               )}
             <Button
+              variant="text"
               aria-haspopup="menu"
               aria-label="More work actions"
               onClick={(event) => more(event.currentTarget)}
@@ -289,7 +326,6 @@ export function WorkItemDetail({
         <>
           {operation.feedback}
           <div className="work-item-content" aria-label="Work details">
-            {leadWithDecision && actions}
             <header key="goal" className="work-item-heading">
               <div className="work-detail-title-line">
                 <h2>{title}</h2>
@@ -321,6 +357,32 @@ export function WorkItemDetail({
                   </div>
                 )}
             </header>
+            {leadWithDecision && actions}
+            {answer && (
+              <section
+                className="work-answer-receipt"
+                aria-label="Answer received"
+              >
+                <div role="status">
+                  <strong>Answer received</strong>
+                  <p>{answer}</p>
+                </div>
+                {nextDecision && (
+                  <Button
+                    primary
+                    onClick={() =>
+                      void team.navigate(
+                        nextDecision.target.app === 'work'
+                          ? { ...nextDecision.target, returnTo }
+                          : nextDecision.target,
+                      )
+                    }
+                  >
+                    Next decision
+                  </Button>
+                )}
+              </section>
+            )}
             <div
               key="overview"
               hidden={selectedView !== 'overview'}
@@ -437,6 +499,18 @@ export function WorkItemDetail({
               )}
             </div>
             {!leadWithDecision && actions}
+            <div
+              hidden={selectedView !== 'overview'}
+              key={`files:${item.id}`}
+              className="work-files-slot"
+            >
+              <WorkFiles
+                item={item}
+                editable={editable && !closing}
+                onCreate={onCreateFile}
+                suggestedFile={suggestedFile}
+              />
+            </div>
             <GoalDisclosure
               goal={item.goal}
               title={title}

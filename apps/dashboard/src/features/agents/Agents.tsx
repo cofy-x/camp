@@ -132,6 +132,14 @@ export function Agents({ desktop, window }: AppWindowProps) {
   return (
     <div className="camp-agents-app">
       <div className="app-toolbar">
+        <Button
+          disabled={pending}
+          onClick={() => {
+            if (canLeave()) void team.navigate({ app: 'settings' });
+          }}
+        >
+          Back to Settings
+        </Button>
         {(agents.length > 0 || creating || selected) && (
           <div className="camp-agents-chooser">
             <Select
@@ -153,9 +161,9 @@ export function Agents({ desktop, window }: AppWindowProps) {
           </div>
         )}
         <Button
-          disabled={pending || catalogDenied}
+          disabled={creating || pending || catalogDenied}
           onClick={() => {
-            if (creating || !canLeave()) return;
+            if (!canLeave()) return;
             setError('');
             setEditor('new');
           }}
@@ -189,6 +197,7 @@ export function Agents({ desktop, window }: AppWindowProps) {
           </nav>
         )}
         <main
+          key={editor ? 'editing' : selected}
           className={`camp-agent-detail${editor ? ' camp-agent-editing' : !agent ? ' camp-agent-empty' : ''}`}
         >
           {bodyError && (
@@ -234,24 +243,24 @@ export function Agents({ desktop, window }: AppWindowProps) {
                       : 'Disabled'}
                   </p>
                 </div>
+                {canEdit && (
+                  <Button
+                    disabled={pending}
+                    onClick={() => {
+                      setError('');
+                      setSelected(agent.id);
+                      setEditor(agent);
+                    }}
+                  >
+                    Edit Agent…
+                  </Button>
+                )}
               </div>
               {agent.instructions && (
                 <fieldset className="app-control-group camp-agent-role">
                   <legend>Responsibilities</legend>
                   <p>{agent.instructions}</p>
                 </fieldset>
-              )}
-              {canEdit && (
-                <Button
-                  disabled={pending}
-                  onClick={() => {
-                    setError('');
-                    setSelected(agent.id);
-                    setEditor(agent);
-                  }}
-                >
-                  Edit Agent…
-                </Button>
               )}
               <h3>Rooms</h3>
               <ul className="camp-agent-rooms">
@@ -298,7 +307,7 @@ export function Agents({ desktop, window }: AppWindowProps) {
                         })
                       }
                     >
-                      Open Settings
+                      Getting Ready
                     </Button>
                   )}
                 </p>

@@ -287,7 +287,7 @@ test('a connected desktop does not periodically reload its open or folded window
   const done = (request: Request) => pending.delete(request);
   page.on('requestfinished', done);
   page.on('requestfailed', done);
-  for (const name of ['Work', 'Library', 'Agents']) await openApp(page, name);
+  for (const name of ['Work', 'Files', 'Agents']) await openApp(page, name);
   await expect.poll(() => pending.size).toBe(0);
   const reads: string[] = [];
   page.on('request', (request) => {
@@ -304,9 +304,9 @@ test('a connected desktop does not periodically reload its open or folded window
   await expect.poll(() => pending.size).toBe(0);
   expect(reads).toEqual([]);
   for (const [name, app] of [
-    ['Workspace', 'workspace'],
+    ['Discussion', 'workspace'],
     ['Work', 'work'],
-    ['Library', 'library'],
+    ['Files', 'library'],
     ['Agents', 'agents'],
   ]) {
     await openApp(page, name);

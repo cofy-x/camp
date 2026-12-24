@@ -1,8 +1,7 @@
 import { Button, PixelIcon, Select } from '@cofy-x/camp-platinum';
-import { runStatusLabel } from '../../shared/api/runStatus';
+import type { Ref } from 'react';
 import { useTeam } from '../../team/TeamContext';
-import { IdentityAvatar } from '../identity/IdentityAvatar';
-import type { Room, RunTimeline } from './api';
+import type { Room } from './api';
 import type { useWorkspace } from './useWorkspace';
 
 type NavigationProps = {
@@ -12,18 +11,24 @@ type NavigationProps = {
 };
 
 export function RoomSidebar({
-  workspace: { rooms, roomId },
+  workspace: { rooms, roomId, members, membersReady, membersFailed },
+  contacts,
+  discussion,
+  manageAgents,
   unread,
   showRoom,
   roomNameBlocked,
   newRoom,
 }: NavigationProps & {
+  contacts: Ref<HTMLDivElement>;
+  discussion: boolean;
+  manageAgents: () => void;
   roomNameBlocked: boolean;
   newRoom: () => void;
 }) {
   const team = useTeam();
   return (
-    <aside className="workspace-sidebar" aria-label="Workspace navigation">
+    <aside className="workspace-sidebar" aria-label="Discussion navigation">
       <div className="workspace-sidebar-heading">
         <strong>Rooms</strong>
         <Button
@@ -52,6 +57,38 @@ export function RoomSidebar({
           </button>
         ))}
       </nav>
+      {discussion && (
+        <section className="workspace-contacts" aria-label="Room Agents">
+          <div className="workspace-sidebar-heading">
+            <strong>Agents</strong>
+            <Button
+              variant="text"
+              onClick={manageAgents}
+              aria-label="Manage Room Agents"
+              title="Manage Room Agents"
+            >
+              Manage…
+            </Button>
+          </div>
+          {membersReady && !members.length ? (
+            <Button variant="text" onClick={manageAgents}>
+              Add an agent…
+            </Button>
+          ) : (
+            <div className="workspace-members" aria-label="Room members">
+              {!membersReady ? (
+                <span>
+                  {membersFailed
+                    ? 'Room members unavailable'
+                    : 'Loading members…'}
+                </span>
+              ) : (
+                <div ref={contacts} className="workspace-contact-list" />
+              )}
+            </div>
+          )}
+        </section>
+      )}
       <div className="workspace-sidebar-footer">
         <PixelIcon name="conversation" size={24} />
         <span>{team.name}</span>
@@ -65,18 +102,16 @@ export function RoomToolbar({
   unread,
   showRoom,
   discussion,
-  active,
   onDiscussion,
   onWork,
   openRoomActions,
 }: NavigationProps & {
   discussion: boolean;
-  active: RunTimeline[];
   onDiscussion: () => void;
   onWork: () => void;
   openRoomActions: (button: HTMLButtonElement) => void;
 }) {
-  const { room, rooms, roomId, members } = workspace;
+  const { room, rooms, roomId } = workspace;
   const team = useTeam();
   return (
     <div className="app-toolbar workspace-toolbar">
@@ -90,23 +125,25 @@ export function RoomToolbar({
         >
           {!rooms.length && <option value="">No Rooms</option>}
           {rooms.map((item) => (
-            <option key={item.id} value={item.id}>
+            <option
+              key={item.id}
+              value={item.id}
+              aria-label={unread(item) ? item.name + ' · Unread' : undefined}
+            >
+              {unread(item) ? '● ' : ''}
               {item.name}
-              {unread(item) ? ' · Unread' : ''}
             </option>
           ))}
         </Select>
       </div>
       <div className="workspace-toolbar-actions">
-        <Button
-          disabled={!room}
-          aria-pressed={discussion}
-          onClick={onDiscussion}
-        >
-          Discussion
-        </Button>
-        <Button disabled={!room} onClick={onWork}>
-          Work
+        {!discussion && (
+          <Button disabled={!room} onClick={onDiscussion}>
+            Discussion
+          </Button>
+        )}
+        <Button className="workspace-back" variant="text" onClick={onWork}>
+          Back to Work
         </Button>
         <Button
           disabled={!room}
@@ -136,49 +173,6 @@ export function RoomToolbar({
           More
         </Button>
       </div>
-      {room &&
-        discussion &&
-        (!workspace.membersReady || members.length > 0) && (
-          <div className="workspace-members" aria-label="Room members">
-            {!workspace.membersReady ? (
-              <span>
-                {workspace.membersFailed
-                  ? 'Room members unavailable'
-                  : 'Loading members…'}
-              </span>
-            ) : (
-              members.map((agent) => {
-                const work = active.find((run) => run.agentId === agent.id);
-                const state =
-                  workspace.status?.agentStates?.[agent.id] ?? work?.status;
-                return (
-                  <button
-                    key={agent.id}
-                    onClick={() =>
-                      void team.navigate({
-                        app: 'agents',
-                        agentId: agent.id,
-                      })
-                    }
-                    title={`@${agent.handle} · ${agent.access === 'write' ? 'Can edit files' : 'Read only'}`}
-                  >
-                    <IdentityAvatar
-                      avatar={agent.avatar}
-                      kind="agent"
-                      size={20}
-                    />
-                    <strong>{agent.name}</strong>
-                    {!agent.enabled ? (
-                      <span>Disabled</span>
-                    ) : state ? (
-                      <span>{runStatusLabel(state)}</span>
-                    ) : null}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        )}
     </div>
   );
 }

@@ -1,44 +1,72 @@
 .work-app {
+  container: work / size;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  background: #fff;
+  --work-divider: #dbdbe1;
+  --work-muted: #595b70;
+}
+.work-app > .work-app-toolbar,
+.work-app-body {
+  --work-gutter: max(21px, (100% - 960px) / 2);
+  padding-inline: var(--work-gutter);
+}
+.work-app > .work-app-toolbar {
+  gap: 10px 16px;
+  padding-block: 11px 4px;
+  background: #fff;
+  border: none;
+  box-shadow: none;
+}
+.work-app-toolbar > .p9-field-label {
+  min-width: 0;
+  gap: 7px;
 }
 .work-app-toolbar .p9-select {
   margin-left: 0;
   width: auto;
   min-width: 0;
-  max-width: 260px;
+  max-width: 216px;
+}
+.work-app-toolbar .p9-select select {
+  text-overflow: ellipsis;
 }
 .work-app-toolbar > .app-actions {
-  margin: 0 0 0 auto;
+  margin: 0;
   gap: 8px;
+}
+.work-app-toolbar .p9-text-action,
+.work-group > header .p9-text-action,
+.work-files > .work-item-file-heading .p9-text-action,
+.work-item-detail > .workspace-panel-heading .p9-text-action {
+  text-decoration: none;
+}
+.work-app .p9-text-action:not(:disabled):hover {
+  text-decoration: underline;
 }
 .work-app-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 14px 18px;
-  background: #f8f8f8;
+  padding-block: 11px 18px;
   line-height: 1.5;
+}
+.work-app-body > .work-items,
+.work-app-body .work-item-detail {
+  max-width: none;
 }
 .work-create-toolbar > .p9-field-label {
   margin-left: auto;
   max-width: min(320px, 100%);
 }
+.work-create-toolbar .p9-select {
+  max-width: 260px;
+}
 .work-app .collaboration-panel {
   padding: 0;
   overflow: visible;
-}
-.work-item-row-context {
-  color: var(--p9-text-muted, #555);
-}
-.work-item-row-decision {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.work-item-list > li > button.needs-you {
-  box-shadow: inset 3px 0 var(--p9-highlight);
 }
 .work-item-detail {
   display: grid;
@@ -47,6 +75,18 @@
 .work-item-detail > .workspace-panel-heading,
 .work-item-detail p {
   margin: 0;
+}
+.work-item-detail > .workspace-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block-end: 9px;
+  border-block-end: 1px solid var(--work-divider);
+}
+.work-item-detail > .workspace-panel-heading > .app-actions {
+  gap: 14px;
 }
 .work-item-heading {
   display: grid;
@@ -62,8 +102,8 @@
   flex: 1 1 14rem;
   min-inline-size: 0;
   margin: 0;
-  font-size: 1.25rem;
-  line-height: 1.25;
+  font: 600 17px/24px var(--p9-body-font);
+  color: #17182b;
   overflow-wrap: anywhere;
 }
 .work-detail-status {
@@ -98,6 +138,18 @@
   align-items: center;
   gap: 10px;
 }
+.work-item-file-heading > .work-section-title {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+}
+.work-group > header::after,
+.work-item-file-heading > .work-section-title::after {
+  content: '';
+  flex: 1;
+  border-block-start: 1px solid var(--work-divider);
+}
 .work-item-limits {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
@@ -113,22 +165,15 @@
   gap: 6px;
   min-width: 0;
 }
-.work-item-row-title {
-  font: 600 13px/1.45 var(--p9-body-font);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.work-item-question {
+.work-answer-receipt {
   border-inline-start: 2px solid var(--p9-highlight);
   padding-inline-start: 10px;
 }
-.work-item-question h4 {
+.work-item-question h3 {
   margin: 0;
   white-space: pre-wrap;
-  font: 600 13px/1.5 var(--p9-body-font);
+  color: var(--p9-highlight);
+  font: 600 15px/22px var(--p9-body-font);
 }
 .work-item-question > .app-actions,
 .work-item-question > .p9-button {
@@ -140,13 +185,11 @@
   gap: 12px;
 }
 .work-item-result {
-  padding: 12px;
-  border: 1px solid var(--p9-mid);
-  background: var(--p9-paper, #fff);
+  padding-block: 8px;
 }
 .work-section-title {
   margin: 0;
-  font: 600 14px/1.35 var(--p9-font);
+  font: 600 13px/1.45 var(--p9-font);
 }
 .work-item-result-meta {
   display: flex;
@@ -195,14 +238,15 @@
 .work-grant-agents > fieldset {
   margin-block: 8px 0;
 }
-.work-item-form .work-grant-limits {
+.work-item-form :is(.work-grant-limits, .work-grant-effects) {
   display: flex;
   flex-wrap: wrap;
   column-gap: 6px;
   row-gap: 2px;
   margin: 0;
+  font: 13px/1.45 var(--p9-body-font);
 }
-.work-grant-limits > span + span::before {
+:is(.work-grant-limits, .work-grant-effects) > span + span::before {
   content: '·';
   margin-right: 6px;
 }
@@ -212,6 +256,7 @@
   align-items: baseline;
   gap: 4px 8px;
   margin: 2px 0 0;
+  font: 13px/1.4 var(--p9-body-font);
 }
 .work-item-context {
   border-left: 2px solid var(--p9-shadow);
@@ -272,6 +317,7 @@
 
 .work-item-actions > .work-item-form {
   margin-block: 0;
+  max-inline-size: none;
 }
 .work-item-content,
 .work-item-overview {
@@ -331,4 +377,61 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+
+.work-answer-receipt {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-block: 4px;
+}
+.work-answer-receipt p {
+  font: 14px/20px var(--p9-body-font);
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.work-answer-receipt strong {
+  color: var(--p9-highlight);
+  font: 600 13px/1.5 var(--p9-body-font);
+}
+
+@container work (max-width: 480px) {
+  .work-app > .work-app-toolbar,
+  .work-app-body {
+    --work-gutter: 12px;
+  }
+  .work-app-toolbar > .p9-field-label {
+    gap: 4px;
+  }
+  .work-app > .work-create-toolbar {
+    column-gap: 9px;
+    flex-wrap: nowrap;
+  }
+  .work-create-toolbar > .p9-button {
+    flex-shrink: 0;
+  }
+}
+
+@container work (max-height: 340px) {
+  .work-app > .work-app-toolbar {
+    padding-block: 5px 0;
+  }
+  .work-app-body {
+    padding-block: 7px;
+  }
+  .work-item-detail,
+  .work-item-content,
+  .work-item-actions,
+  .work-item-actions > .work-item-form {
+    gap: 7px;
+  }
+  .work-item-detail > .workspace-panel-heading {
+    padding-block: 4px 7px;
+  }
+  .work-item-form textarea.work-answer-field {
+    height: calc(2lh + 8px);
+  }
 }

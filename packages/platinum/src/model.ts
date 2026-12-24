@@ -204,10 +204,8 @@ export function resolvedIconPositions(
   ids: string[],
   saved: Record<string, Point>,
   viewport: DesktopViewport,
+  reserved?: Bounds,
 ): Record<string, Point> {
-  const positions = Object.fromEntries(
-    ids.filter((id) => Object.hasOwn(saved, id)).map((id) => [id, saved[id]]),
-  );
   const bounds = (point: Point): Bounds => ({
     x: Math.max(0, Math.min(point.x, viewport.width - ICON_SIZE.width)),
     y: Math.max(
@@ -222,7 +220,15 @@ export function resolvedIconPositions(
     ),
     ...ICON_SIZE,
   });
-  const occupied = Object.values(positions).map(bounds);
+  const occupied = reserved ? [reserved] : [];
+  const positions: Record<string, Point> = {};
+  for (const id of ids) {
+    if (!Object.hasOwn(saved, id)) continue;
+    const candidate = bounds(saved[id]);
+    if (occupied.some((other) => intersects(candidate, other))) continue;
+    positions[id] = saved[id];
+    occupied.push(candidate);
+  }
   let slot = 0;
   for (const id of ids) {
     if (Object.hasOwn(positions, id)) continue;
@@ -239,34 +245,49 @@ export function resolvedIconPositions(
   return positions;
 }
 
-export function overviewTransform(
-  bounds: Bounds,
-  index: number,
-  count: number,
-  viewport: DesktopViewport,
-): string {
-  const columns = Math.max(
-    1,
-    Math.ceil(Math.sqrt((count * viewport.width) / viewport.height)),
-  );
-  const rows = Math.ceil(count / columns);
-  const cellWidth = (viewport.width - 24) / columns;
-  const menuHeight = viewport.menuHeight ?? MENU_HEIGHT;
-  const stripHeight = viewport.stripHeight ?? STRIP_HEIGHT;
-  const cellHeight = (viewport.height - menuHeight - stripHeight - 36) / rows;
-  const scale = Math.min(
-    (cellWidth - 20) / bounds.width,
-    (cellHeight - 20) / bounds.height,
-    1,
-  );
-  const x =
-    12 + (index % columns) * cellWidth + (cellWidth - bounds.width * scale) / 2;
-  const y =
-    menuHeight +
-    14 +
-    Math.floor(index / columns) * cellHeight +
-    (cellHeight - bounds.height * scale) / 2;
-  return `translate(${Math.round(x - bounds.x)}px, ${Math.round(y - bounds.y)}px) scale(${Math.max(0.1, scale)})`;
+// Keep a full-size caption below each preview, even on a short display.
+// Center the last row so one extra window does not sit alone in a corner.
+export function overviewGrid(windows: Bounds[], viewport: DesktopViewport) {
+  const count = windows.length;
+  const top = (viewport.menuHeight ?? MENU_HEIGHT) + 6;
+  const bottom = (viewport.stripHeight ?? STRIP_HEIGHT) + 16;
+  const width = Math.max(1, viewport.width - 16);
+  const height = Math.max(1, viewport.height - top - bottom);
+  const aspect = Math.min(1.5, Math.max(0.5, width / height / 1.65));
+  const capacity = Math.max(1, Math.ceil(Math.sqrt(count * aspect)));
+  const rows = Math.max(1, Math.ceil(count / capacity));
+  const columns = Math.max(1, Math.ceil(count / rows));
+  const cellWidth = width / columns;
+  const cellHeight = height / rows;
+  const cells = windows.map((bounds, index) => {
+    const row = Math.floor(index / columns);
+    const items = Math.min(columns, count - row * columns);
+    const centerX =
+      viewport.width / 2 + ((index % columns) - (items - 1) / 2) * cellWidth;
+    const centerY = top + (row + 0.5) * cellHeight;
+    const scale = Math.max(
+      0,
+      Math.min(
+        (cellWidth - 28) / bounds.width,
+        (cellHeight - 50) / bounds.height,
+        1,
+      ),
+    );
+    const previewWidth = bounds.width * scale;
+    const previewHeight = bounds.height * scale;
+    const x = Math.round(centerX - previewWidth / 2 - bounds.x);
+    const y = Math.round(centerY - previewHeight / 2 - 11 - bounds.y);
+    const width = Math.min(cellWidth - 8, Math.max(240, previewWidth + 20));
+    const height = previewHeight + 42;
+    return {
+      left: centerX - width / 2,
+      top: centerY - height / 2,
+      width,
+      height,
+      transform: `translate(${x}px, ${y}px) scale(${scale})`,
+    };
+  });
+  return { columns, cells };
 }
 
 export function sanitizeLayout(
@@ -290,6 +311,10 @@ export function sanitizeLayout(
         )
       )
         continue;
+      const prior = windows.findIndex(
+        (win) => windowSlot(win, apps) === windowSlot(candidate, apps),
+      );
+      if (prior >= 0) windows.splice(prior, 1);
       windows.push({
         ...candidate,
         title: String(candidate.title || candidate.appId),
@@ -318,5 +343,76 @@ export function sanitizeLayout(
         : windows.some((win) => win.id === layout?.activeWindowId)
           ? layout!.activeWindowId
           : (windows.at(-1)?.id ?? null),
+  };
+}
+
+/** A stack has one actual window. Its selected page owns the title and commands. */
+export function windowSlot(
+  win: Pick<DesktopWindow, 'id' | 'appId'>,
+  apps: AppDefinition[],
+) {
+  const stack = apps.find((item) => item.id === win.appId)?.stack;
+  return stack ? 'stack:' + stack : win.id;
+}
+
+function centeredBounds(app: AppDefinition, viewport: DesktopViewport) {
+  const { width, height } = app.defaultSize ?? { width: 540, height: 360 };
+  return visibleBounds(
+    {
+      // Leave the desktop icon column and Control Strip a little more room.
+      x: viewport.width * (app.home ? 0.49 : 0.5) - width / 2,
+      y: viewport.height * (app.home ? 0.47 : 0.5) - height / 2,
+      width,
+      height,
+    },
+    viewport,
+    app.minSize,
+  );
+}
+
+/** Zoom and responsive centering never overwrite the user's normal bounds. */
+export function frameBounds(
+  win: DesktopWindow,
+  app: AppDefinition,
+  viewport: DesktopViewport,
+) {
+  if (viewport.width < 600 || win.zoomed)
+    return visibleBounds(
+      { x: 0, y: 0, width: viewport.width, height: viewport.height },
+      viewport,
+      app.minSize,
+    );
+  return win.automatic
+    ? centeredBounds(app, viewport)
+    : visibleBounds(win, viewport, app.minSize);
+}
+
+export function openWindow(
+  layout: DesktopLayout,
+  apps: AppDefinition[],
+  app: AppDefinition,
+  params: WindowParams,
+  viewport: DesktopViewport,
+  title?: string,
+): DesktopLayout {
+  const id = windowIdentity(app, params);
+  const slot = windowSlot({ id, appId: app.id }, apps);
+  const current = layout.windows.find((win) => windowSlot(win, apps) === slot);
+  const next: DesktopWindow = {
+    ...(current ?? {
+      ...centeredBounds(app, viewport),
+      automatic: true,
+      zoomed: false,
+    }),
+    id,
+    appId: app.id,
+    shaded: false,
+    params: current?.id === id ? current.params : params,
+    title: title ?? (current?.id === id ? current.title : app.title),
+  };
+  return {
+    ...layout,
+    activeWindowId: id,
+    windows: [...layout.windows.filter((win) => win !== current), next],
   };
 }

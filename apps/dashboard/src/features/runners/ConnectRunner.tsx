@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
-import { useRead } from '../../shared/reads/useRead';
-import { runnersApi, type Enrollment, type EnrollmentRecord } from './api';
+import { runnersApi, type Enrollment } from './api';
+import type { useRunnerEnrollments } from './useRunners';
 import { runnerSetupCommand } from './presentation';
 
 export function ConnectRunner({
-  active,
+  codesRead,
   onConnected,
 }: {
-  active: boolean;
+  codesRead: ReturnType<typeof useRunnerEnrollments>;
   onConnected: (id: string) => void;
 }) {
   const [name, setName] = useState('');
@@ -16,10 +16,6 @@ export function ConnectRunner({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const codesRead = useRead<{ enrollments: EnrollmentRecord[] }>(
-    '/runner-enrollments',
-    { enabled: active },
-  );
   const enrollments = codesRead.data?.enrollments ?? [];
   const codesError = codesRead.error;
   const refreshCodes = () => void codesRead.refresh();
@@ -223,6 +219,10 @@ export function ConnectRunner({
                 void enroll();
               }}
             >
+              <p>
+                Choose a name you’ll recognize. Setup will ask for the one-time
+                code on the Runner machine.
+              </p>
               <label>
                 Runner name
                 <input
@@ -241,18 +241,18 @@ export function ConnectRunner({
             </form>
           </>
         )}
+        {error && (
+          <p className="app-error" role="alert">
+            {error}
+          </p>
+        )}
+        {notice && <p role="status">{notice}</p>}
+        {codesError && (
+          <p className="app-error" role="alert">
+            {codesError} <Button onClick={refreshCodes}>Retry Codes</Button>
+          </p>
+        )}
       </section>
-      {error && (
-        <p className="app-error" role="alert">
-          {error}
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
-      {codesError && (
-        <p className="app-error" role="alert">
-          {codesError} <Button onClick={refreshCodes}>Retry Codes</Button>
-        </p>
-      )}
       {unused.length > 0 && (
         <details className="camp-runner-pending-codes">
           <summary>Pending connection codes ({unused.length})</summary>

@@ -3,6 +3,9 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
@@ -46,19 +49,22 @@ type WorkListOptions struct {
 	Scope  string
 	View   string
 	RoomID string
+	Query  string
 	Cursor string
 	Limit  int
 }
 
 type workListCursor struct {
-	Version  int    `json:"v"`
-	Actor    string `json:"u"`
-	Scope    string `json:"s"`
-	View     string `json:"k"`
-	RoomID   string `json:"r"`
-	Through  int64  `json:"t"`
-	Priority int64  `json:"p"`
-	Before   int64  `json:"b"`
+	Version   int    `json:"v"`
+	Actor     string `json:"u"`
+	Scope     string `json:"s"`
+	View      string `json:"k"`
+	RoomID    string `json:"r"`
+	Query     string `json:"q,omitempty"`
+	Through   int64  `json:"t"`
+	UpdatedAt string `json:"at,omitempty"`
+	Priority  int64  `json:"p"`
+	Before    int64  `json:"b"`
 }
 
 func decodeWorkListCursor(raw string, expected workListCursor) (workListCursor, error) {
@@ -67,7 +73,17 @@ func decodeWorkListCursor(raw string, expected workListCursor) (workListCursor, 
 	if !canonicalCursorJSON.decode(raw, workListCursorBytes, &out) {
 		return workListCursor{}, invalid
 	}
-	if out.Version != 1 || out.Actor != expected.Actor || out.Scope != expected.Scope || out.View != expected.View || out.RoomID != expected.RoomID || out.Before <= 0 || out.Through < out.Before || out.Priority < 0 || out.Priority > 1 {
+	if out.Version != 1 || out.Actor != expected.Actor || out.Scope != expected.Scope ||
+		out.View != expected.View || out.RoomID != expected.RoomID || out.Query != expected.Query ||
+		out.Before <= 0 || out.Through < out.Before || out.Priority < 0 || out.Priority > 1 {
+		return workListCursor{}, invalid
+	}
+	if out.View == "done" {
+		stamp, err := time.Parse(time.RFC3339Nano, out.UpdatedAt)
+		if err != nil || stamp.UTC().Format(time.RFC3339Nano) != out.UpdatedAt {
+			return workListCursor{}, invalid
+		}
+	} else if out.UpdatedAt != "" {
 		return workListCursor{}, invalid
 	}
 	return out, nil
@@ -93,7 +109,11 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 	if (options.Scope != "mine" && options.Scope != "team") || (options.View != "active" && options.View != "needs_you" && options.View != "done" && options.View != "all") || options.Limit < 1 || options.Limit > 20 || len(options.RoomID) > 128 {
 		return out, problem("invalid_page", "Choose a Work view and scope, and at most 20 items.")
 	}
-	page := workListCursor{Version: 1, Actor: actor.ID, Scope: options.Scope, View: options.View, RoomID: options.RoomID, Priority: 1}
+	query := strings.TrimSpace(options.Query)
+	if !utf8.ValidString(query) || utf8.RuneCountInString(query) > 128 {
+		return out, problem("invalid_page", "Search Work goals with up to 128 characters.")
+	}
+	page := workListCursor{Version: 1, Actor: actor.ID, Scope: options.Scope, View: options.View, RoomID: options.RoomID, Query: query, Priority: 1}
 	if options.Cursor != "" {
 		page, err = decodeWorkListCursor(options.Cursor, page)
 		if err != nil {
@@ -120,7 +140,11 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 		if page.Through > frontier {
 			return problem("invalid_page", "The Work cursor exceeds its retained frontier.")
 		}
-		rows, err := q.WorkListPage(ctx, sqlgen.WorkListPageParams{ActorID: actor.ID, Scope: options.Scope, RoomID: options.RoomID, View: options.View, ThroughSeq: page.Through, BeforePriority: page.Priority, BeforeSeq: page.Before, PageLimit: int64(options.Limit + 1)})
+		rows, err := q.WorkListPage(ctx, sqlgen.WorkListPageParams{
+			ActorID: actor.ID, Scope: page.Scope, RoomID: page.RoomID, View: page.View, SearchText: page.Query,
+			ThroughSeq: page.Through, BeforeTime: page.UpdatedAt, BeforePriority: page.Priority,
+			BeforeSeq: page.Before, PageLimit: int64(options.Limit + 1),
+		})
 		if err != nil {
 			return err
 		}
@@ -149,6 +173,9 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 				break
 			}
 			page.Before, page.Priority = item.Seq, row.NeedsYou
+			if page.View == "done" {
+				page.UpdatedAt = row.UpdatedAt
+			}
 		}
 		if out.HasMore {
 			out.NextCursor = encodePageCursor(page)

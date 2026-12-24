@@ -1,22 +1,22 @@
 import { useId, useState } from 'react';
 import { PixelIcon } from '../controls';
-import type { AppDefinition, DesktopProps } from '../types';
+import type { DesktopProps, IconName } from '../types';
 
 interface ControlStripProps extends Pick<
   DesktopProps,
   'controlStrip' | 'onControlStripChange'
 > {
-  shortcuts: AppDefinition[];
-  activeAppId?: string;
-  openApp: (id: string) => void;
+  shortcuts: { id: string; title: string; icon: IconName }[];
+  showDesktop?: () => void;
+  focusWindow: (id: string) => void;
 }
 
 export function ControlStrip({
   controlStrip,
   onControlStripChange,
   shortcuts,
-  activeAppId,
-  openApp,
+  showDesktop,
+  focusWindow,
 }: ControlStripProps) {
   const shortcutsId = useId();
   const [localExpanded, setLocalExpanded] = useState(true);
@@ -25,18 +25,30 @@ export function ControlStrip({
   return (
     <div className="p9-control-strip" role="group" aria-label="Control Strip">
       <div className="p9-strip-body" id={shortcutsId} hidden={!expanded}>
+        {showDesktop && (
+          <button
+            type="button"
+            className="p9-strip-module"
+            aria-label="Desktop"
+            onClick={showDesktop}
+          >
+            <span className="p9-strip-face">
+              <PixelIcon name="computer" size={16} /> Desktop
+            </span>
+          </button>
+        )}
         {shortcuts.map(({ id, title, icon }) => (
           <button
             key={id}
             type="button"
             className="p9-strip-module"
-            aria-label={`Open ${title}`}
-            aria-current={activeAppId === id ? 'true' : undefined}
+            aria-label={`Switch to ${title}`}
             title={title}
-            onClick={() => openApp(id)}
+            onClick={() => focusWindow(id)}
           >
             <span className="p9-strip-face">
               <PixelIcon name={icon} size={16} />
+              <span>{title}</span>
             </span>
           </button>
         ))}

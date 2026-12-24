@@ -9,7 +9,7 @@ import {
   workspace,
 } from './team-helpers';
 
-test('Library Sources preserves focus and keeps navigation accessible in a short window', async ({
+test('Files Sources preserves focus and keeps navigation accessible in a short window', async ({
   page,
   isMobile,
 }, testInfo) => {
@@ -27,22 +27,42 @@ test('Library Sources preserves focus and keeps navigation accessible in a short
   await workspace(page)
     .getByRole('button', { name: 'Files', exact: true })
     .click();
-  await page.setViewportSize({ width: 390, height: 430 });
   const win = library(page);
   const sources = win.getByRole('button', { name: 'Sources', exact: true });
+  const folder = win.getByRole('combobox', { name: 'Working folder' });
   const panel = win.getByRole('complementary', {
-    name: 'Library resources',
+    name: 'Files resources',
   });
   const selected = panel.locator('button[aria-current="true"]');
   const activate = (target: Locator) =>
     isMobile ? target.tap() : target.click();
 
+  if (!isMobile) {
+    await expect(sources).toBeVisible();
+    expect(
+      await sources.evaluate(
+        (button) => button.scrollHeight <= button.clientHeight,
+      ),
+    ).toBe(true);
+    await expect(panel).toBeHidden();
+    await expect(folder).toHaveValue(room.resourceId);
+    await sources.click();
+    await expect(selected).toBeFocused();
+    await win.screenshot({ path: testInfo.outputPath('sources-desktop.png') });
+    await selected.press('Escape');
+    await expect(sources).toBeFocused();
+    await folder.selectOption({ label: `${destination} files` });
+    await expect(win.locator('.p9-window-title')).toHaveText(
+      `${destination} — Files`,
+    );
+    await expect(panel).toBeHidden();
+    await folder.selectOption(room.resourceId);
+  }
+  await page.setViewportSize({ width: 390, height: 430 });
   await expect(win.locator('.p9-window-title')).toHaveText(
-    `${room.name} — Library`,
+    `${room.name} — Files`,
   );
-  await expect(win.locator('.camp-library-toolbar')).not.toContainText(
-    room.name,
-  );
+  await expect(folder).toBeHidden();
   await expect(sources).toHaveAttribute('aria-pressed', 'false');
   await activate(sources);
   await expect(sources).toHaveAttribute('aria-expanded', 'true');
@@ -63,7 +83,7 @@ test('Library Sources preserves focus and keeps navigation accessible in a short
 
   await activate(sources);
   const backdrop = win.getByRole('button', {
-    name: 'Close Library sources',
+    name: 'Close Files sources',
     exact: true,
   });
   const bounds = (await backdrop.boundingBox())!;
@@ -108,11 +128,9 @@ test('Library Sources preserves focus and keeps navigation accessible in a short
   await expect(panel).toBeHidden();
   await expect(sources).toBeFocused();
   await expect(win.locator('.p9-window-title')).toHaveText(
-    `${destination} — Library`,
+    `${destination} — Files`,
   );
-  await expect(win.locator('.camp-library-toolbar')).not.toContainText(
-    destination,
-  );
+  await expect(folder).toBeHidden();
   await activate(sources);
   await expect(selected).toContainText(`${destination} files`);
   await expect(selected).toBeFocused();
@@ -149,11 +167,11 @@ test('a delayed source change does not steal focus after leaving the drawer', as
     await newDocument(page, 'focus.md', 'Keep this private draft.');
     const win = library(page);
     await win.getByRole('button', { name: 'Sources', exact: true }).click();
-    const panel = win.getByRole('complementary', { name: 'Library resources' });
+    const panel = win.getByRole('complementary', { name: 'Files resources' });
     await panel.locator('button[aria-current="true"]').click();
     await expect.poll(() => saving).toBe(true);
     const destination = win.getByRole('button', {
-      name: 'More Library actions',
+      name: 'More Files actions',
       exact: true,
     });
     await destination.focus();
@@ -169,7 +187,7 @@ test('a delayed source change does not steal focus after leaving the drawer', as
   }
 });
 
-test('Library actions preserve a private document while refreshing and wait for its save before changing panels', async ({
+test('Files actions preserve a private document while refreshing and wait for its save before changing panels', async ({
   page,
   isMobile,
 }, testInfo) => {
@@ -180,7 +198,7 @@ test('Library actions preserve a private document while refreshing and wait for 
     .click();
   const win = library(page);
   const actions = win.getByRole('button', {
-    name: 'More Library actions',
+    name: 'More Files actions',
     exact: true,
   });
   const editor = win.getByLabel('Document content', { exact: true });
@@ -244,7 +262,7 @@ test('Library actions preserve a private document while refreshing and wait for 
 });
 
 for (const initiallyFails of [false, true]) {
-  test(`Sources keeps the first interaction after a delayed Library ${initiallyFails ? 'retry' : 'load'}`, async ({
+  test(`Sources keeps the first interaction after a delayed Files ${initiallyFails ? 'retry' : 'load'}`, async ({
     page,
     isMobile,
   }, testInfo) => {
@@ -268,7 +286,7 @@ for (const initiallyFails of [false, true]) {
           body: JSON.stringify({
             error: {
               code: 'unavailable',
-              message: 'Synthetic Library read failure.',
+              message: 'Synthetic Files read failure.',
             },
           }),
         });
@@ -286,7 +304,7 @@ for (const initiallyFails of [false, true]) {
       await expect(win).toBeVisible();
       if (initiallyFails) {
         const retry = win.getByRole('button', {
-          name: 'Retry Library',
+          name: 'Retry Sources',
           exact: true,
         });
         await expect(retry).toBeVisible();
@@ -298,7 +316,7 @@ for (const initiallyFails of [false, true]) {
       if (isMobile) await sources.tap();
       else await sources.click();
       const panel = win.getByRole('complementary', {
-        name: 'Library resources',
+        name: 'Files resources',
       });
       const done = panel.getByRole('button', { name: 'Done', exact: true });
       await expect(sources).toHaveAttribute('aria-expanded', 'true');
@@ -308,11 +326,11 @@ for (const initiallyFails of [false, true]) {
         win.getByText('No files yet', { exact: true }),
       ).toBeVisible();
       await expect(win.locator('.p9-window-title')).toHaveText(
-        `${room.name} — Library`,
+        `${room.name} — Files`,
       );
-      await expect(win.locator('.camp-library-toolbar')).not.toContainText(
-        room.name,
-      );
+      await expect(
+        win.getByRole('combobox', { name: 'Working folder' }),
+      ).toBeHidden();
       await page.screenshot({
         path: testInfo.outputPath(
           `library-delayed-${initiallyFails ? 'retry' : 'load'}.png`,

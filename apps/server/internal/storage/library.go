@@ -27,8 +27,9 @@ type Publication struct {
 
 type LibraryResource struct {
 	Resource
-	Immutable bool       `json:"immutable"`
-	Source    *Reference `json:"source"`
+	UploadRoomID string     `json:"uploadRoomId,omitempty"`
+	Immutable    bool       `json:"immutable"`
+	Source       *Reference `json:"source"`
 }
 
 func publicationRow(r sqlgen.ResourcePublication) Publication {
@@ -49,6 +50,7 @@ func (s *Store) LibraryResources(ctx context.Context) ([]LibraryResource, error)
 		if r.UploadName != "" {
 			ref := uploadReference(sqlgen.RoomUpload{ResourceID: r.ID, Name: r.UploadName, Size: r.UploadSize, UploadedByUserID: r.UploadedByUserID, CreatedAt: r.UploadedAt}, r.CurrentCommit)
 			item.Source = &ref
+			item.UploadRoomID = r.UploadRoomID
 			item.Immutable = true
 			item.Name = r.UploadName
 		} else if r.ImportID != "" {

@@ -1,0 +1,41 @@
+.work-files-slot:empty {
+  display: none;
+}
+.work-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+.work-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.work-files .work-result-file .p9-button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  min-width: 0;
+  max-width: 100%;
+}
+.work-files small,
+.work-file-picker p {
+  color: var(--p9-text-muted, #555);
+  font: 12px/1.5 var(--p9-body-font);
+  overflow-wrap: anywhere;
+}
+.work-file-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.work-file-picker .p9-select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.work-file-picker .work-file-actions {
+  justify-content: flex-end;
+}

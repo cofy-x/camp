@@ -14,7 +14,10 @@ test('Return to Latest keeps the open file while changing its exact version', as
   page,
 }, info) => {
   await signIn(page);
-  const room = await createRoom(page, `version-file-${info.project.name}`);
+  const room = await createRoom(page, `杭州特辑 · ${info.project.name}`);
+  const path = '北山街步行路线.md';
+  const firstRoute = '从断桥出发，沿北山街步行至西泠桥。';
+  const revisedRoute = '从西泠桥出发，沿北山街步行至断桥。';
   const filesURL = `/resources/${room.resourceId}/files`;
   let commit: string = (
     await (await page.request.get(`/api${filesURL}`)).json()
@@ -36,10 +39,13 @@ test('Return to Latest keeps the open file while changing its exact version', as
     commit = (await saved.json()).publication.commit;
   }
 
-  await publish('handoff.md', 'The original handoff.');
+  await publish(
+    path,
+    `# 北山街步行路线\n\n${firstRoute}\n\n## 出发前\n\n- [x] 核对沿线地标\n- [ ] 确认集合时间`,
+  );
   const historical = commit;
   await publish('about.md', 'Separate general information.');
-  await publish('handoff.md', 'The latest handoff.');
+  await publish(path, `# 北山街步行路线\n\n${revisedRoute}`);
   await workspace(page)
     .getByRole('button', { name: 'Files', exact: true })
     .click();
@@ -50,23 +56,28 @@ test('Return to Latest keeps the open file while changing its exact version', as
     .last()
     .getByRole('button', { name: 'View Version', exact: true })
     .click();
-  await expect(
-    win.getByText('The original handoff.', { exact: true }),
-  ).toBeVisible();
+  await expect(win.getByText(firstRoute, { exact: true })).toBeVisible();
   const download = win.getByRole('link', {
-    name: 'Download handoff.md',
+    name: `Download ${path}`,
     exact: true,
   });
   await expect(download).toHaveAttribute(
     'href',
     new RegExp(`commit=${historical}`),
   );
-  await win
+  const version = win
+    .getByRole('status')
+    .filter({ hasText: 'Historical version · read only' });
+  await expect(version).toBeInViewport();
+  await expect(
+    win.getByRole('button', { name: 'Edit Text', exact: true }),
+  ).toBeDisabled();
+  await win.screenshot({ path: info.outputPath('selected-version.png') });
+  await version
     .getByRole('button', { name: 'Return to Latest', exact: true })
     .click();
-  await expect(
-    win.getByText('The latest handoff.', { exact: true }),
-  ).toBeVisible();
+  await expect(version).toHaveCount(0);
+  await expect(win.getByText(revisedRoute, { exact: true })).toBeVisible();
   await expect(download).toHaveAttribute(
     'href',
     new RegExp(`commit=${commit}`),
@@ -74,7 +85,7 @@ test('Return to Latest keeps the open file while changing its exact version', as
   await win.screenshot({ path: info.outputPath('kept-file-in-latest.png') });
 });
 
-test('Library navigation cannot show another source’s history while the new read is pending', async ({
+test('Files navigation cannot show another source’s history while the new read is pending', async ({
   page,
   browserName,
 }, info) => {
@@ -106,7 +117,7 @@ test('Library navigation cannot show another source’s history while the new re
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('source-only.md');
 
-  await openApp(page, 'Workspace');
+  await openApp(page, 'Discussion');
   const destination = await createRoom(
     page,
     `history-destination-${info.project.name}`,
@@ -129,7 +140,7 @@ test('Library navigation cannot show another source’s history while the new re
       .getByRole('button', { name: 'Files', exact: true })
       .click();
     await expect(library(page).locator('.p9-window-title')).toHaveText(
-      `${destination.name} — Library`,
+      `${destination.name} — Files`,
     );
     await library(page)
       .getByRole('button', { name: 'History', exact: true })
@@ -147,7 +158,7 @@ test('Library navigation cannot show another source’s history while the new re
     ).toBeVisible();
     await expect(rows).toHaveCount(0);
     await expect(library(page).locator('.p9-window-title')).toHaveText(
-      `${destination.name} — Library`,
+      `${destination.name} — Files`,
     );
   } finally {
     release();
