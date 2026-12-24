@@ -184,6 +184,13 @@ for (const scenario of [
         assert.equal(route, '/api/rooms/room/automation-policies/source');
         assert.equal(body.enabled, false);
         assert.equal(body.revision, 3);
+        if (!method)
+          return {
+            item: {
+              activeTaskId: route.replace('/api/work-items/work-', 'test-'),
+              revision: 8,
+            },
+          };
         const saved = JSON.parse(await readFile(ledger.filename, 'utf8'));
         assert.equal(saved.requests.at(-1).state, 'reserved-outcome-unknown');
         assert.equal(saved.requests.at(-1).requestId, body.requestId);
@@ -309,11 +316,17 @@ test('failure cleanup journals each cancellation, retains unknown replies and le
     const tasks = [
       {
         id: 'test-first',
+        workItemId: 'work-first',
         automationPolicyId: 'test-policy',
         revision: 3,
         status: 'running',
       },
-      { id: 'test-second', revision: 1, status: 'queued' },
+      {
+        id: 'test-second',
+        workItemId: 'work-second',
+        revision: 1,
+        status: 'queued',
+      },
       {
         id: 'unrelated',
         automationPolicyId: 'another-policy',
@@ -333,6 +346,13 @@ test('failure cleanup journals each cancellation, retains unknown replies and le
       policyId: 'test-policy',
       taskIds: ['test-second'],
       api: async (route, method, body) => {
+        if (!method)
+          return {
+            item: {
+              activeTaskId: route.replace('/api/work-items/work-', 'test-'),
+              revision: 8,
+            },
+          };
         const saved = JSON.parse(await readFile(ledger.filename, 'utf8'));
         assert.equal(saved.requests.at(-1).state, 'reserved-outcome-unknown');
         assert.equal(saved.requests.at(-1).requestId, body.requestId);
@@ -343,8 +363,8 @@ test('failure cleanup journals each cancellation, retains unknown replies and le
       },
     });
     assert.deepEqual(requests, [
-      '/api/tasks/test-first/cancel?view=summary',
-      '/api/tasks/test-second/cancel?view=summary',
+      '/api/work-items/work-first/actions/stop',
+      '/api/work-items/work-second/actions/stop',
     ]);
     assert.deepEqual(
       receipts.map((receipt) => receipt.state),
@@ -361,7 +381,9 @@ test('failure cleanup journals each cancellation, retains unknown replies and le
       ledger,
       tasks: [tasks[0]],
       policyId: 'test-policy',
-      api: async () => {
+      api: async (_, method) => {
+        if (!method)
+          return { item: { activeTaskId: 'test-first', revision: 9 } };
         unjournaled++;
       },
     });

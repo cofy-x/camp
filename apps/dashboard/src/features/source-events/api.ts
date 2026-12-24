@@ -37,6 +37,13 @@ export interface SourceEvent {
   assessmentReason?: string;
 }
 
+export type WorkSource = Pick<
+  SourceEvent,
+  'id' | 'roomId' | 'preview' | 'content' | 'sourceId' | 'threadKey'
+> & {
+  githubEventId?: string;
+};
+
 export type AssessmentOutcome =
   | 'execute'
   | 'wait'

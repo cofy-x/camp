@@ -43,7 +43,7 @@ Changing settings does not rewrite queued Runs or an existing task grant. An exp
 | Execution timeout in seconds    | 600     | 900     |
 | Concurrent Server Runs          | 2       | 64      |
 
-`CAMP_MAX_CONCURRENT_RUNS` or `serve --max-concurrent-runs` sets Server concurrency. Runner `setup --slots` independently selects its capacity (default one). Each Agent executes serially. These controls bound execution, not exact monetary cost. Collaboration request/round allowances are specified once in the [task API](api.md#collaborations); each upstream request is reserved before sending, including unknown outcomes.
+`CAMP_MAX_CONCURRENT_RUNS` or `serve --max-concurrent-runs` sets Server concurrency. Runner `setup --slots` independently selects its capacity (default one). Each Agent executes serially. These controls bound execution, not exact monetary cost. Collaboration request/round allowances are specified once in the [task API](api.md#work-execution-sessions); each upstream request is reserved before sending, including unknown outcomes.
 
 The defaults allow a complete coding round without the previous short output and eight-step ceilings. Explicitly managed values and environment overrides retain their values; frozen model revisions and existing task grants are never rewritten. Work proposes up to twelve rounds and 96 model requests inside its own cumulative allowance, or the selected policy's smaller finite execution limit. A final completed, cancelled or interrupted task releases only its unused reservation for later, separately authorized work. Charged and unknown requests remain spent.
 
@@ -84,7 +84,7 @@ Task rounds with a frozen input frontier also register `camp_read_task_inputs(af
 
 For an explicitly automatic parent Work, `camp_finish` also supplies `workItemCompletion:{criteriaMet,reason}` against its frozen criteria. The native coordinator rejects this field without that scope, on another intent, or without bounded evidence; an authorized finish requires it. This judgment grants no extra execution and cannot bypass checks, cleanup, publication or confirmed external effects.
 
-Handoff/question rounds retain an unpublished checkpoint and defer final checks. A writer finish runs configured checks before export/cleanup. Server validates the complete result before committing a checkpoint and any successor. Intent alone cannot restart execution after a crash. Adapter modules participate in the runtime fingerprint, so changes invalidate incompatible native sessions. Final shared publication and human review follow [architecture](architecture.md#collaboration-tasks).
+Handoff/question rounds retain an unpublished checkpoint and defer final checks. A writer finish runs configured checks before export/cleanup. Server validates the complete result before committing a checkpoint and any successor. Intent alone cannot restart execution after a crash. Adapter modules participate in the runtime fingerprint, so changes invalidate incompatible native sessions. Final shared publication and human review follow [architecture](architecture.md#work-execution-sessions).
 
 ## Real-provider verification
 

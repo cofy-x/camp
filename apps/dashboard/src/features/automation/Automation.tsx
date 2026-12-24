@@ -3,12 +3,12 @@ import { Button, Select, Tabs } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
 import { useRead } from '../../shared/reads/useRead';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
-import type { Agent, Room, WorkspaceStatus } from '../workspace/api';
+import type { Agent, Room } from '../workspace/api';
 import type { GitHubSource } from '../github/api';
 import { GitHubEvents } from '../github/GitHubEvents';
 import { GitHubSources } from '../github/GitHubSources';
 import { GitHubVerification } from '../github/GitHubSourceVerification';
-import type { SourceEvent } from '../source-events/api';
+import type { WorkSource } from '../source-events/api';
 import {
   roomPoliciesPath,
   type RoomPolicies,
@@ -24,7 +24,6 @@ export function Automation({
   members,
   onClose,
   onOpenTask,
-  availability,
   initialView = 'settings',
   initialRequest,
   initialRuleSource,
@@ -35,11 +34,10 @@ export function Automation({
   members: Agent[];
   onClose: () => void;
   onOpenTask: (id: string) => void;
-  availability?: Pick<WorkspaceStatus, 'available' | 'reason'>;
   initialView?: 'settings' | 'activity';
   initialRequest?: number;
   initialRuleSource?: string;
-  onTrackEvent: (event: SourceEvent) => void;
+  onTrackEvent: (event: WorkSource) => void;
   onOpenWorkItem: (id: string) => void;
 }) {
   const { user } = useAccount();
@@ -204,9 +202,8 @@ export function Automation({
             <GitHubEvents
               key={githubSelection}
               room={room}
-              members={members}
+              onTrackEvent={onTrackEvent}
               initialEventId={githubSelection}
-              availability={availability}
               onOpenTask={onOpenTask}
               onClose={() => navigate(() => setGitHubSelection(null))}
             />

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DesktopAPI } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
 import { APIError } from '../../shared/api/http';
 import {
@@ -15,12 +14,11 @@ import { tasksApi, taskSummaryPath, type TaskSummary, type Task } from './api';
 
 interface PendingAction {
   key: string;
-  kind: 'input' | 'answer' | 'continue' | 'cancel';
+  kind: 'input' | 'continue';
   requestId: string;
   revision: number;
   content: string;
   agentId: string;
-  questionId: string;
   addTurns: number;
   addModelRequests: number;
   fromLatest: boolean;
@@ -33,8 +31,8 @@ function isPendingAction(value: unknown): value is PendingAction {
   if (!value || typeof value !== 'object') return false;
   const record = value as Partial<PendingAction>;
   return (
-    ['input', 'answer', 'continue', 'cancel'].includes(record.kind ?? '') &&
-    ['key', 'requestId', 'content', 'agentId', 'questionId'].every(
+    ['input', 'continue'].includes(record.kind ?? '') &&
+    ['key', 'requestId', 'content', 'agentId'].every(
       (key) => typeof record[key as keyof PendingAction] === 'string',
     ) &&
     Number.isInteger(record.revision) &&
@@ -51,7 +49,11 @@ function isPendingAction(value: unknown): value is PendingAction {
 }
 
 // Owns reads, mutations and recovery for this mounted view.
-export function useTaskController(id: string, desktop: DesktopAPI) {
+export function useTaskController(
+  id: string,
+  ownerId: string,
+  ownerRoom: string,
+) {
   const team = useTeam();
   const { user } = useAccount();
   const key = receiptKey(user.id, 'task-action', id);
@@ -63,11 +65,19 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
     savedRequest ? 'A previous action is awaiting confirmation.' : '',
   );
   const taskRead = useRead<TaskSummary>(taskSummaryPath(id));
-  const task = taskRead.data ? acceptedTask : null;
+  const snapshot = taskRead.data?.task;
+  const mismatch =
+    snapshot &&
+    (snapshot.id !== id ||
+      snapshot.roomId !== ownerRoom ||
+      snapshot.workItemId !== ownerId);
+  const task = snapshot && !mismatch ? acceptedTask : null;
   const recoveryLoaded = Boolean(
     task && taskRead.data?.task.revision === task.revision,
   );
-  const loadError = taskRead.error;
+  const loadError = mismatch
+    ? 'This session does not belong to the selected work.'
+    : taskRead.error;
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);
   const [content, setContent] = useState(savedRequest?.content ?? '');
@@ -136,8 +146,8 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
 
   useEffect(() => {
     const result = taskRead.data;
-    if (!result) {
-      if (taskRead.accessDenied) setTask(null);
+    if (!result || mismatch) {
+      if (taskRead.accessDenied || mismatch) setTask(null);
       return;
     }
     setTask((current) =>
@@ -145,12 +155,9 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
         ? result.task
         : current,
     );
-  }, [taskRead.data, taskRead.accessDenied]);
+  }, [taskRead.data, taskRead.accessDenied, mismatch]);
 
-  async function submit(
-    kind: 'input' | 'answer' | 'continue' | 'cancel',
-    retry = false,
-  ) {
+  async function submit(kind: 'input' | 'continue', retry = false) {
     if (
       !task ||
       pending ||
@@ -160,8 +167,7 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
       return;
     const actionKey = JSON.stringify({
       kind,
-      questionId: kind === 'answer' ? task.question?.id : undefined,
-      content: kind === 'cancel' ? undefined : content,
+      content,
       agentId: kind === 'continue' ? agentId || task.currentAgentId : undefined,
       fromLatest: kind === 'continue' ? fromLatest : undefined,
       fromRunId: kind === 'continue' && fromRunId ? fromRunId : undefined,
@@ -184,7 +190,6 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
         revision: task.revision,
         content,
         agentId: agentId || task.currentAgentId,
-        questionId: task.question?.id || '',
         addTurns,
         addModelRequests,
         fromLatest,
@@ -206,33 +211,22 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
     try {
       writeSessionReceipt(key, saved);
       const result =
-        kind === 'answer'
-          ? await tasksApi.answer(id, {
+        kind === 'continue'
+          ? await tasksApi.continue(id, {
               ...common,
-              questionId: saved.questionId,
+              agentId: saved.agentId,
               content: saved.content,
+              addTurns: saved.addTurns,
+              addModelRequests: saved.addModelRequests,
+              fromLatest: saved.fromLatest,
+              fromRunId: saved.fromRunId,
+              refreshModelSettings: saved.refreshModelSettings,
+              participantAgentIds: saved.participantAgentIds,
             })
-          : kind === 'continue'
-            ? await tasksApi.continue(id, {
-                ...common,
-                agentId: saved.agentId,
-                content: saved.content,
-                addTurns: saved.addTurns,
-                addModelRequests: saved.addModelRequests,
-                fromLatest: saved.fromLatest,
-                fromRunId: saved.fromRunId,
-                refreshModelSettings: saved.refreshModelSettings,
-                participantAgentIds: saved.participantAgentIds,
-              })
-            : kind === 'cancel'
-              ? await tasksApi.cancel(id, {
-                  requestId: saved.requestId,
-                  revision: saved.revision,
-                })
-              : await tasksApi.input(id, {
-                  requestId: common.requestId,
-                  content: saved.content,
-                });
+          : await tasksApi.input(id, {
+              requestId: common.requestId,
+              content: saved.content,
+            });
       setTask((current) =>
         current && result.task.revision >= current.revision
           ? result.task
@@ -254,11 +248,7 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
       setNotice(
         kind === 'input'
           ? 'Input saved for the next turn.'
-          : kind === 'answer'
-            ? 'Answer saved.'
-            : kind === 'cancel'
-              ? 'Stop requested.'
-              : 'Continuation requested.',
+          : 'Continuation requested.',
       );
     } catch (error) {
       const uncertain =
@@ -285,19 +275,6 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
     } finally {
       setPending(false);
     }
-  }
-
-  async function cancel() {
-    const answer = await desktop.dialog({
-      title: 'Stop collaboration',
-      message:
-        'Stop queued work and ask the active Runner to clean up. Saved task drafts remain available.',
-      buttons: [
-        { label: 'Keep Working', value: 'keep', cancel: true },
-        { label: 'Stop', value: 'stop', default: true },
-      ],
-    });
-    if (answer?.button === 'stop') await submit('cancel');
   }
 
   async function retry() {
@@ -343,6 +320,5 @@ export function useTaskController(id: string, desktop: DesktopAPI) {
     participantOptions,
     submit,
     retry,
-    cancel,
   };
 }

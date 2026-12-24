@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Button, PixelIcon, Select } from '@cofy-x/camp-platinum';
 import { useRead } from '../../shared/reads/useRead';
-import type { Agent, Room, WorkspaceStatus } from '../workspace/api';
-import { StartCollaboration } from '../collaboration/StartCollaboration';
+import type { Room } from '../workspace/api';
+import type { WorkSource } from '../source-events/api';
 import {
   githubApi,
   githubEventsPath,
@@ -15,7 +15,7 @@ import './github.css';
 
 const labels = {
   pending: 'Awaiting confirmation',
-  accepted: 'Collaboration started',
+  accepted: 'Work started',
   dismissed: 'Dismissed',
   ignored: 'Ignored',
 };
@@ -100,7 +100,7 @@ function EventDetail({
                 }
                 onClick={() => onPrepare(event)}
               >
-                {sourcesReady ? 'Start collaboration…' : 'Loading source…'}
+                {sourcesReady ? 'New work…' : 'Loading source…'}
               </Button>
               {sourcesReady && !source?.enabled && (
                 <p className="app-error">
@@ -142,7 +142,7 @@ function EventDetail({
           )}
           {event.taskId && (
             <Button primary onClick={() => onOpenTask(event.taskId!)}>
-              Open Collaboration
+              Open work
             </Button>
           )}
           {event.ignoreReason && (
@@ -176,22 +176,22 @@ function EventDetail({
 
 export function GitHubEvents({
   room,
-  members,
+  onTrackEvent,
   onOpenTask,
   onClose,
-  availability,
+
   initialEventId = '',
 }: {
   room: Room;
-  members: Agent[];
+  onTrackEvent: (event: WorkSource) => void;
   onOpenTask: (id: string) => void;
   onClose: () => void;
-  availability?: Pick<WorkspaceStatus, 'available' | 'reason'>;
+
   initialEventId?: string;
 }) {
   const [state, setState] = useState('pending');
   const [selected, setSelected] = useState(initialEventId);
-  const [preparing, setPreparing] = useState<GitHubEvent | null>(null);
+
   const [expanded, setExpanded] = useState<{
     first: GitHubEventPage;
     page: GitHubEventPage;
@@ -199,11 +199,10 @@ export function GitHubEvents({
   } | null>(null);
   const sourceRead = useRead<{ sources: GitHubSource[] }>(
     `/rooms/${encodeURIComponent(room.id)}/github-sources`,
-    { enabled: !preparing },
   );
   const eventsRead = useRead<GitHubEventPage>(
     githubEventsPath(room.id, state),
-    { enabled: !selected && !preparing },
+    { enabled: !selected },
   );
   const sources = sourceRead.data?.sources ?? [];
   const sourcesReady = sourceRead.data !== undefined;
@@ -216,7 +215,7 @@ export function GitHubEvents({
     pending && pending.nextAfter !== null
       ? githubEventsPath(room.id, state, pending.nextAfter, pending.through)
       : null,
-    { enabled: !selected && !preparing },
+    { enabled: !selected },
   );
   const page = more.accessDenied ? undefined : (current?.page ?? first);
   const error = eventsRead.error || more.error;
@@ -224,7 +223,6 @@ export function GitHubEvents({
   useEffect(() => {
     if (
       selected ||
-      preparing ||
       !first ||
       !pending ||
       !more.data ||
@@ -238,38 +236,13 @@ export function GitHubEvents({
       page: { ...received, items: [...pending.items, ...received.items] },
       requestedMore: false,
     });
-  }, [
-    selected,
-    preparing,
-    first,
-    pending,
-    more.data,
-    more.refreshing,
-    more.error,
-  ]);
+  }, [selected, first, pending, more.data, more.refreshing, more.error]);
 
   function refreshEvents() {
     void sourceRead.refresh();
     void eventsRead.refresh();
   }
 
-  if (preparing)
-    return (
-      <StartCollaboration
-        key={preparing.id}
-        room={room}
-        members={members}
-        threadId=""
-        availability={availability}
-        sourceEvent={{
-          id: preparing.id,
-          title: `Address ${preparing.repository}#${preparing.number}: ${preparing.title}`,
-          url: preparing.url,
-        }}
-        onStarted={(task) => onOpenTask(task.id)}
-        onClose={() => setPreparing(null)}
-      />
-    );
   return (
     <section
       className="workspace-panel github-panel"
@@ -297,7 +270,17 @@ export function GitHubEvents({
           sourcesError={sourcesError}
           sourcesReady={sourcesReady}
           onRefreshSources={() => void sourceRead.refresh()}
-          onPrepare={setPreparing}
+          onPrepare={(event) =>
+            onTrackEvent({
+              id: 'github:' + event.id,
+              roomId: room.id,
+              sourceId: event.sourceId,
+              githubEventId: event.id,
+              threadKey: event.repositoryId + ':' + event.number,
+              preview: `Address ${event.repository}#${event.number}: ${event.title ?? ''}`,
+              content: [event.url, event.body].filter(Boolean).join('\n'),
+            })
+          }
           onOpenTask={onOpenTask}
           onClose={() => setSelected('')}
         />

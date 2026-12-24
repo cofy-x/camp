@@ -50,13 +50,13 @@ func TestRemoteCollaborationHandoffQuestionRestartAndOnePublication(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := storage.CreateTaskInput{RequestID: "one-collaboration", Goal: "[fixture:handoff-ask] Prepare the guide, ask about its audience, and finish.", ParticipantAgentIDs: []string{writer.ID, reviewer.ID}, FirstAgentID: writer.ID}
+	request := orchestration.WorkItemInput{RequestID: "one-collaboration", Goal: "[fixture:handoff-ask] Prepare the guide, ask about its audience, and finish.", ParticipantAgentIDs: []string{writer.ID, reviewer.ID}, FirstAgentID: writer.ID}
 	h.lostResponse.Store(true)
-	task, err := h.manager.Load().CreateTask(h.actor, room.ID, request)
+	task, err := startRemoteSession(h.manager.Load(), h.actor, room.ID, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	duplicate, err := h.manager.Load().CreateTask(h.actor, room.ID, request)
+	duplicate, err := startRemoteSession(h.manager.Load(), h.actor, room.ID, request)
 	if err != nil || duplicate.ID != task.ID {
 		t.Fatal("Create receipt did not replay", duplicate, err)
 	}
@@ -113,18 +113,22 @@ func TestRemoteCollaborationHandoffQuestionRestartAndOnePublication(t *testing.T
 	if receipt.Disposition != "committed" {
 		t.Fatal(receipt)
 	}
-	answer := orchestration.TaskOperation{RequestID: "answer-once", Revision: restored.Revision, QuestionID: restored.Question.ID, Content: "Internal team"}
-	accepted, err := h.manager.Load().OperateTask(h.actor, task.ID, "answers", answer)
+	owner, err := h.store.GetWorkItem(h.actor, task.WorkItemID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := h.manager.Load().OperateTask(h.actor, task.ID, "answers", answer)
-	if err != nil || replay.ActiveRunID != accepted.ActiveRunID {
+	answer := orchestration.WorkItemOperation{Kind: "answer", RequestID: "answer-once", Revision: owner.Revision, TaskID: task.ID, TaskRevision: restored.Revision, QuestionID: restored.Question.ID, Content: "Internal team"}
+	accepted, err := h.manager.Load().OperateWorkItem(h.actor, owner.ID, answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := h.manager.Load().OperateWorkItem(h.actor, owner.ID, answer)
+	if err != nil || replay.Revision != accepted.Revision {
 		t.Fatal("Answer receipt started a second round", replay, err)
 	}
 	finished := h.taskState(t, task.ID, "completed")
 	admissions, err := h.store.OrchestrationPage(h.ctx, room.ID, 0, nil, 20)
-	if err != nil || len(admissions.Items) != 2 || admissions.Items[1].Trigger.Kind != orchestration.TaskAnswer || admissions.Items[1].Trigger.Request == nil || admissions.Items[1].Trigger.Request.ID != answer.RequestID || admissions.Items[1].Trigger.InputRevision != 1 || len(admissions.Items[1].Mandates) != 0 || admissions.Items[1].Decision.Work[0].Revision != accepted.Revision {
+	if err != nil || len(admissions.Items) != 2 || admissions.Items[1].Trigger.Kind != orchestration.TaskAnswer || admissions.Items[1].Trigger.Request == nil || admissions.Items[1].Trigger.Request.ID != answer.RequestID || admissions.Items[1].Trigger.InputRevision != 1 || len(admissions.Items[1].Mandates) != 0 || admissions.Items[1].Decision.Work[0].Revision <= restored.Revision {
 		t.Fatal("answer or automatic rounds created another grant", admissions, err)
 	}
 	rounds, err = h.store.ListTaskRuns(h.ctx, task.ID)
@@ -151,6 +155,9 @@ func TestRemoteCollaborationHandoffQuestionRestartAndOnePublication(t *testing.T
 	}
 	questions, completions := 0, 0
 	for _, item := range inbox {
+		if item.WorkItemID == task.WorkItemID && item.Kind == "work_item_attention" {
+			completions++
+		}
 		if item.TaskID != task.ID {
 			continue
 		}
@@ -158,7 +165,7 @@ func TestRemoteCollaborationHandoffQuestionRestartAndOnePublication(t *testing.T
 			questions++
 		}
 		if item.Kind == "task_finished" {
-			completions++
+			t.Fatal("duplicate session completion notice")
 		}
 	}
 	if questions != 1 || completions != 1 {
@@ -190,7 +197,7 @@ func TestRemoteCollaborationCancellationStopsOnlyItsActiveRound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := h.manager.Load().CreateTask(h.actor, room.ID, storage.CreateTaskInput{RequestID: "cancellable-task", Goal: "[fixture:handoff-wait] Send the draft to the reviewer.", ParticipantAgentIDs: []string{writer.ID, reviewer.ID}, FirstAgentID: writer.ID})
+	task, err := startRemoteSession(h.manager.Load(), h.actor, room.ID, orchestration.WorkItemInput{RequestID: "cancellable-task", Goal: "[fixture:handoff-wait] Send the draft to the reviewer.", ParticipantAgentIDs: []string{writer.ID, reviewer.ID}, FirstAgentID: writer.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,12 +217,16 @@ func TestRemoteCollaborationCancellationStopsOnlyItsActiveRound(t *testing.T) {
 		t.Fatal(other)
 	}
 	task, _ = h.store.GetTask(h.ctx, task.ID)
-	cancellation := orchestration.TaskOperation{RequestID: "cancel-once", Revision: task.Revision}
-	if _, err = h.manager.Load().OperateTask(h.actor, task.ID, "cancel", cancellation); err != nil {
+	owner, err := h.store.GetWorkItem(h.actor, task.WorkItemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancellation := orchestration.WorkItemOperation{Kind: "stop", RequestID: "cancel-once", Revision: owner.Revision}
+	if _, err = h.manager.Load().OperateWorkItem(h.actor, owner.ID, cancellation); err != nil {
 		t.Fatal(err)
 	}
 	cancelled := h.taskState(t, task.ID, "cancelled")
-	if _, err = h.manager.Load().OperateTask(h.actor, task.ID, "cancel", cancellation); err != nil {
+	if _, err = h.manager.Load().OperateWorkItem(h.actor, owner.ID, cancellation); err != nil {
 		t.Fatal("Cancel receipt did not replay", err)
 	}
 	rounds, err := h.store.ListTaskRuns(h.ctx, task.ID)
@@ -241,4 +252,22 @@ func TestRemoteCollaborationCancellationStopsOnlyItsActiveRound(t *testing.T) {
 	if publications, err := h.store.ListPublications(h.ctx, room.ResourceID, 0); err != nil || len(publications) != 0 {
 		t.Fatal(publications, err)
 	}
+}
+
+func startStoredSession(s *storage.Store, ctx context.Context, room string, in orchestration.WorkItemInput, b orchestration.ExecutionBudget) (storage.CollaborationTask, error) {
+	in.Start = true
+	w, err := s.CreateWorkItem(ctx, room, in, b)
+	if err != nil {
+		return storage.CollaborationTask{}, err
+	}
+	return s.GetTask(ctx, w.ActiveTaskID)
+}
+
+func startRemoteSession(m *Manager, ctx context.Context, room string, in orchestration.WorkItemInput) (storage.CollaborationTask, error) {
+	in.Start = true
+	w, err := m.CreateWorkItem(ctx, room, in)
+	if err != nil {
+		return storage.CollaborationTask{}, err
+	}
+	return m.store.GetTask(ctx, w.ActiveTaskID)
 }

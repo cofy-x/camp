@@ -62,7 +62,7 @@ func TestAutomationFanOutCopiesCannotLeakPendingInputThroughSharedThreadHistory(
 	source := testGitHubSource(t, s, actor, room)
 	receiveTestGitHub(t, s, source, testGitHubPayload("Original", "Initial source context."))
 	first := startTask(t, s, actor, room, writer)
-	second, err := s.CreateTask(actor, room.ID, CreateTaskInput{RequestID: newID(), Goal: "Another goal in the same shared Thread.", ThreadRootID: first.ThreadRootID, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
+	second, err := startStoredSession(s, actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Another goal in the same shared Thread.", ThreadRootID: first.ThreadRootID, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestAutomationTaskRoutingFactsFreezeOnlyCurrentBatchReceipts(t *testing.T) 
 	s, actor, _, room, writer, _ := taskFixture(t)
 	source := testGitHubSource(t, s, actor, room)
 	original := receiveTestGitHub(t, s, source, testGitHubPayload("Initial issue", "Original manually accepted goal."))
-	task, err := s.CreateTask(actor, room.ID, CreateTaskInput{RequestID: newID(), SourceEventID: original.ID, Goal: "Handle the initial issue.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
+	task, err := startStoredSession(s, actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), GitHubEventID: original.ID, Goal: "Handle the initial issue.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestAutomationOversizedTaskContextRetainsHonestOmissionMetadata(t *testing.
 	s, actor, member, room, writer, _ := taskFixture(t)
 	testRoomAutomationPolicy(t, s, actor, room, writer, "observe")
 	for index := range 5 {
-		task, err := s.CreateTask(actor, room.ID, CreateTaskInput{RequestID: newID(), Goal: fmt.Sprintf("%d %s", index, strings.Repeat("<", 8000)), ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
+		task, err := startStoredSession(s, actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: fmt.Sprintf("%d %s", index, strings.Repeat("<", 8000)), ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
 		if err != nil {
 			t.Fatal(err)
 		}

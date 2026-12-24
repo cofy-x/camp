@@ -16,15 +16,7 @@ const (
 	MaxReferencesTextSize = 64 << 10
 )
 
-// ReferenceInput identifies immutable evidence. Descriptions and excerpts are
-// resolved by the server when the message is admitted.
-type ReferenceInput struct {
-	Kind       string `json:"kind"`
-	MessageID  string `json:"messageId,omitempty"`
-	ResourceID string `json:"resourceId,omitempty"`
-	Commit     string `json:"commit,omitempty"`
-	Path       string `json:"path,omitempty"`
-}
+type ReferenceInput = orchestration.ReferenceInput
 
 type Reference struct {
 	SourceRunnerID   string `json:"sourceRunnerId,omitempty"`
@@ -120,7 +112,7 @@ type Run struct {
 	Intent              *orchestration.CoordinationIntent `json:"intent,omitempty"`
 	RunnerID            string                            `json:"runnerId"`
 	RunnerName          string                            `json:"runnerName"`
-	AttemptID           string                            `json:"attemptId"`
+	AttemptID           string                            `json:"-"` // Internal binding to the Runner lease.
 	WaitingReason       string                            `json:"waitingReason,omitempty"`
 	WriterFence         int64                             `json:"writerFence,omitempty"`
 	RequestedByUserID   string                            `json:"requestedByUserId"`

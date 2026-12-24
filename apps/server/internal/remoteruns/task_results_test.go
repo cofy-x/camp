@@ -25,7 +25,7 @@ func TestInvalidTaskIntentHasImmediateDurableRejection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			task, err := store.CreateTask(actor, prior.RoomID, storage.CreateTaskInput{RequestID: "collaboration", Goal: "Read and finish.", ParticipantAgentIDs: []string{agent.ID}, FirstAgentID: agent.ID}, orchestration.ExecutionBudget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180, Model: prior.Model, RuntimeKey: prior.RuntimeKey})
+			task, err := startStoredSession(store, actor, prior.RoomID, orchestration.WorkItemInput{RequestID: "collaboration", Goal: "Read and finish.", ParticipantAgentIDs: []string{agent.ID}, FirstAgentID: agent.ID}, orchestration.ExecutionBudget{MaxTokens: 4096, MaxSteps: 8, TimeoutSeconds: 180, Model: prior.Model, RuntimeKey: prior.RuntimeKey})
 			if err != nil {
 				t.Fatal(err)
 			}

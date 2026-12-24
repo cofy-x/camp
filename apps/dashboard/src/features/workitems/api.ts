@@ -152,6 +152,7 @@ export interface WorkItemInput {
   dueAt?: string;
   budget?: WorkBudget;
   start?: boolean;
+  githubEventId?: string;
   follow?: boolean;
   sourceEventId?: string;
   messageId?: string;
@@ -319,7 +320,7 @@ export const workStatus: Record<string, string> = {
 
 export const decisionLabel: Record<string, string> = {
   create: 'Work item created',
-  execute: 'Start collaboration',
+  execute: 'Delegate to AI',
   wait: 'Wait for evidence',
   request_judgment: 'Request judgment',
   ignore: 'Ignore evidence',

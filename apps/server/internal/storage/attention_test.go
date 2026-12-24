@@ -206,11 +206,11 @@ func TestAttentionUnavailableReviewerRequiresRequesterRecoveryAndCancelResolves(
 
 func TestAttentionTaskQuestionsDeduplicateOntoWorkAndLeaveOnAnswer(t *testing.T) {
 	s, owner, teammate, room, writer, _ := taskFixture(t)
-	legacy := startTask(t, s, owner, room, writer)
+	first := startTask(t, s, owner, room, writer)
 	if page := attentionFor(t, s, owner); page.Total != 0 {
 		t.Fatal("queued work was treated as a human interruption", page)
 	}
-	finishTaskTestRound(t, s, legacy, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "legacy-question", Kind: "ask_person", Question: "Choose the document title."})
+	finishTaskTestRound(t, s, first, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "first-question", Kind: "ask_person", Question: "Choose the document title."})
 	w := createIntentWork(t, s, owner, room, writer, true)
 	linked, err := s.GetTask(owner, w.ActiveTaskID)
 	if err != nil {
@@ -226,7 +226,7 @@ func TestAttentionTaskQuestionsDeduplicateOntoWorkAndLeaveOnAnswer(t *testing.T)
 	for _, item := range page.Items {
 		seen[item.ID] = item
 	}
-	if seen["task:"+legacy.ID].Target.TaskID != legacy.ID || seen["task:"+legacy.ID].Target.App != "workspace" || seen["work:"+w.ID].Summary != linked.Question.Text || seen["work:"+w.ID].Target.WorkItemID != w.ID {
+	if seen["work:"+first.WorkItemID].Target.WorkItemID != first.WorkItemID || seen["work:"+first.WorkItemID].Target.App != "work" || seen["work:"+w.ID].Summary != linked.Question.Text || seen["work:"+w.ID].Target.WorkItemID != w.ID {
 		t.Fatal(seen)
 	}
 	if _, duplicate := seen["task:"+linked.ID]; duplicate {
@@ -237,13 +237,14 @@ func TestAttentionTaskQuestionsDeduplicateOntoWorkAndLeaveOnAnswer(t *testing.T)
 	}
 	w, _ = s.GetWorkItem(owner, w.ID)
 	decideTestWork(t, s, owner, w, orchestration.WorkItemOperation{Kind: "answer", TaskID: linked.ID, TaskRevision: linked.Revision, QuestionID: linked.Question.ID, Content: "Use the customer audience."})
-	if page = attentionFor(t, s, owner); page.Total != 1 || page.Items[0].ID != "task:"+legacy.ID {
+	if page = attentionFor(t, s, owner); page.Total != 1 || page.Items[0].ID != "work:"+first.WorkItemID {
 		t.Fatal("answered linked question remained pending", page)
 	}
-	legacy, _ = s.GetTask(owner, legacy.ID)
-	if _, err = s.OperateTask(owner, legacy.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: legacy.Revision}); err != nil {
+	parent, err := s.GetWorkItem(owner, first.WorkItemID)
+	if err != nil {
 		t.Fatal(err)
 	}
+	decideTestWork(t, s, owner, parent, orchestration.WorkItemOperation{Kind: "stop"})
 	if page = attentionFor(t, s, owner); page.Total != 0 {
 		t.Fatal(page)
 	}
@@ -335,7 +336,7 @@ func TestAttentionTaskRecoveryLeavesHistoricalRunFailureInActivity(t *testing.T)
 		t.Fatal(err)
 	}
 	page := attentionFor(t, s, owner)
-	if page.Total != 3 || page.Counts != (AttentionCounts{Exception: 1, Judgment: 1, Review: 1}) || page.Items[0].ID != "task:"+task.ID || page.Items[0].Summary == "An earlier question" || page.Items[1].Kind != "judgment" || page.Items[2].Kind != "review" {
+	if page.Total != 3 || page.Counts != (AttentionCounts{Exception: 1, Judgment: 1, Review: 1}) || page.Items[0].ID != "work:"+task.WorkItemID || page.Items[0].Summary == "An earlier question" || page.Items[1].Kind != "judgment" || page.Items[2].Kind != "review" {
 		t.Fatal(page)
 	}
 	task, _ = s.GetTask(owner, task.ID)
@@ -408,7 +409,13 @@ func TestAttentionAnsweredOrCancelledQuestionRetiresKnownUnsentComments(t *testi
 			if unknownID == "" {
 				t.Fatal("missing queued question delivery fixture")
 			}
-			if _, err = s.OperateTask(requester, task.ID, action, orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "Use the reviewed title."}); err != nil {
+			if action == "cancel" {
+				w, err := s.GetWorkItem(requester, task.WorkItemID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				decideTestWork(t, s, requester, w, orchestration.WorkItemOperation{Kind: "stop"})
+			} else if _, err = s.OperateTask(requester, task.ID, action, orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision, QuestionID: task.Question.ID, Content: "Use the reviewed title."}); err != nil {
 				t.Fatal(err)
 			}
 			page := attentionFor(t, s, requester)

@@ -1307,7 +1307,7 @@ test('starting work freezes the actual finite grant and recovers the same reques
       });
     },
   );
-  const key = 'work-item-create::manual';
+  const key = `work-item-create:${value.room.id}:manual`;
   const { draft } = await (
     await page.request.get(
       '/api/me/drafts/conversation?key=' + encodeURIComponent(key),
@@ -1322,14 +1322,10 @@ test('starting work freezes the actual finite grant and recovers the same reques
           key,
           value: {
             goal: '',
-            rooms: {
-              [value.room.id]: {
-                delegate: true,
-                completionMode: 'human',
-                participantAgentIds: [value.agent.id, 'former-agent'],
-                firstAgentId: 'former-agent',
-              },
-            },
+            delegate: true,
+            completionMode: 'human',
+            participantAgentIds: [value.agent.id, 'former-agent'],
+            firstAgentId: 'former-agent',
           },
           revision: draft.revision,
         },
@@ -2924,7 +2920,7 @@ test('open Work offers live allowance recovery @work-loop', async ({
   await expect(detail(page)).toHaveCount(0);
   await expect(
     work(page).getByRole('region', {
-      name: 'Collaboration details',
+      name: 'Session details',
       exact: true,
     }),
   ).toHaveCount(0);
@@ -2936,7 +2932,7 @@ test('open Work offers live allowance recovery @work-loop', async ({
     .getByRole('button', { name: 'Review and continue…', exact: true })
     .click();
   const collaboration = work(page).getByRole('region', {
-    name: 'Collaboration details',
+    name: 'Session details',
     exact: true,
   });
   await expect(collaboration).toBeVisible();
@@ -2954,7 +2950,7 @@ test('open Work offers live allowance recovery @work-loop', async ({
     .getByRole('textbox', { name: 'What should happen next?', exact: true })
     .fill('Finish the saved draft.');
   await collaboration
-    .getByRole('button', { name: 'Continue collaboration', exact: true })
+    .getByRole('button', { name: 'Continue work', exact: true })
     .click();
   await expect(
     collaboration.getByText('Waiting for Runner', { exact: true }),
@@ -3077,7 +3073,7 @@ test('linked task and run inspection stay inside Work and return to the same mat
     .getByRole('button', { name: 'Open execution', exact: true })
     .click();
   const execution = work(page).getByRole('region', {
-    name: 'Collaboration details',
+    name: 'Session details',
     exact: true,
   });
   await expect(execution).toContainText(value.item.goal);
@@ -3090,7 +3086,7 @@ test('linked task and run inspection stay inside Work and return to the same mat
   });
   await expect(inspector).toContainText('Fixture Runner');
   await inspector
-    .getByRole('button', { name: 'Open collaboration', exact: true })
+    .getByRole('button', { name: 'Open session', exact: true })
     .click();
   await expect(work(page)).toHaveClass(/is-active/);
   await expect(inspector).toHaveCount(0);
@@ -3099,7 +3095,7 @@ test('linked task and run inspection stay inside Work and return to the same mat
     .getByRole('button', { name: 'View current work', exact: true })
     .click();
   await inspector
-    .getByRole('button', { name: 'Back to Collaboration', exact: true })
+    .getByRole('button', { name: 'Back to session', exact: true })
     .click();
   await execution
     .getByRole('button', { name: 'Back to Work Item', exact: true })
@@ -3107,7 +3103,7 @@ test('linked task and run inspection stay inside Work and return to the same mat
   await expect(detail(page)).toContainText(value.item.goal);
   await expect(
     workspace(page).getByRole('region', {
-      name: 'Collaboration details',
+      name: 'Session details',
       exact: true,
     }),
   ).toHaveCount(0);

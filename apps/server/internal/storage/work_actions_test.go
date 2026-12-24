@@ -19,34 +19,20 @@ func workActionFixture(t *testing.T, criteria ...string) (*Store, context.Contex
 
 func workActionFixtureWithMode(t *testing.T, mode string, criteria ...string) (*Store, context.Context, orchestration.WorkItem, CollaborationTask, []orchestration.Delivery) {
 	t.Helper()
-	s, task, policy := automationDeliveryFixture(t)
-	actor := WithUser(ctx, User{ID: policy.OwnerUserID})
-	room, err := s.GetRoom(ctx, task.RoomID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	message := sendAutomationDiscussion(t, s, actor, room, "Follow the document through confirmed external delivery.").Message
 	completionCriteria := "Both configured destinations have confirmed receipts."
 	if len(criteria) > 0 {
 		completionCriteria = criteria[0]
 	}
-	w, err := s.CreateWorkItem(actor, room.ID, orchestration.WorkItemInput{CompletionMode: mode, RequestID: newID(), Goal: "Deliver the document", CompletionCriteria: completionCriteria, PolicyID: policy.ID, PolicyRevision: policy.Revision, EvidenceIDs: []string{"room:" + message.ID}}, orchestration.ExecutionBudget{})
+	s, task, policy := deliverySession(t, &orchestration.WorkItemInput{CompletionMode: mode, RequestID: newID(), Goal: "Deliver the document", CompletionCriteria: completionCriteria})
+	actor := WithUser(ctx, User{ID: policy.OwnerUserID})
+	w, err := s.GetWorkItem(actor, task.WorkItemID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if err := attachWorkTask(ctx, q, &w, &task); err != nil {
-			return err
-		}
-		if err := saveTask(ctx, q, &task); err != nil {
-			return err
-		}
-		if err := saveWorkItem(ctx, q, &w); err != nil {
-			return err
-		}
 		// Exercise the durable terminal-task owner without a native/model call.
-		task.ActiveRunID, task.ActiveAttemptID, task.Summary = "", "", "The document is ready."
+		task.ActiveRunID, task.Summary = "", "The document is ready."
 		if mode == "automatic" {
 			task.WorkItemCompletion = &orchestration.WorkItemCompletion{CriteriaMet: true, Reason: "The saved document meets the criteria; its configured delivery receipts must settle."}
 		}

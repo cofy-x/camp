@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -281,7 +282,7 @@ func TestGitHubIngressAuthenticationBodyBoundsAndNoExecution(t *testing.T) {
 	requireHTTP(t, teamRequest(t, f, f.memberCookie, "PATCH", "/api/github-sources/"+source.ID, map[string]any{"enabled": false}), 403)
 }
 
-func TestGitHubConfirmationThroughTaskAPIAndReceiptRecovery(t *testing.T) {
+func TestGitHubConfirmationThroughWorkAPIAndReceiptRecovery(t *testing.T) {
 	f, runner := remoteTeamFixture(t)
 	source := enableTestGitHub(t, f)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/runners/"+runner.ID, map[string]any{"teamShared": true}), 200)
@@ -296,15 +297,13 @@ func TestGitHubConfirmationThroughTaskAPIAndReceiptRecovery(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &intake); err != nil {
 		t.Fatal(err)
 	}
-	in := storage.CreateTaskInput{RequestID: "confirm-source-event", SourceEventID: intake.EventID, Goal: "Write the chosen document.", ParticipantAgentIDs: []string{f.room.DefaultAgentID}, FirstAgentID: f.room.DefaultAgentID}
-	route := "/api/rooms/" + f.room.ID + "/tasks?view=summary"
+	in := orchestration.WorkItemInput{Start: true, RequestID: "confirm-source-event", GitHubEventID: intake.EventID, Goal: "Write the chosen document.", ParticipantAgentIDs: []string{f.room.DefaultAgentID}, FirstAgentID: f.room.DefaultAgentID}
+	route := "/api/rooms/" + f.room.ID + "/work-items"
 	created := teamRequest(t, f, f.memberCookie, "POST", route, in)
 	requireHTTP(t, created, 200)
-	var task struct {
-		Task storage.CollaborationTask `json:"task"`
-	}
-	if err := json.Unmarshal(created.Body.Bytes(), &task); err != nil || task.Task.SourceEventID != intake.EventID || task.Task.InputRevision != 1 {
-		t.Fatal(task, err)
+	task := admittedSession(t, f, created)
+	if task.SourceEventID != intake.EventID || task.InputRevision != 1 {
+		t.Fatal(task)
 	}
 	disable := storage.UpdateGitHubSourceInput{RequestID: "disable-source", Revision: source.Revision, Enabled: new(false)}
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/github-sources/"+source.ID, disable), 200)

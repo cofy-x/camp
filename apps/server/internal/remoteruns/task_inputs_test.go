@@ -27,7 +27,7 @@ func TestTaskInputHTTPSCapabilityPreservesFrozenScopeAcrossRestart(t *testing.T)
 		t.Fatal(err)
 	}
 	room, writer := h.room(t, "Input history", config.RunnerID)
-	task, err := h.manager.Load().CreateTask(h.actor, room.ID, storage.CreateTaskInput{RequestID: newID(), Goal: "Keep original constraints.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
+	task, err := startRemoteSession(h.manager.Load(), h.actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Keep original constraints.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestTaskInputHTTPSPreservesExternalProvenance(t *testing.T) {
 	if _, _, err := h.store.ReceiveGitHubDelivery(h.ctx, source.ID, credential, "00000000-0000-4000-8000-000000000001", "issues", automationPayload("issues", "opened", "Original issue", 123, 70)); err != nil {
 		t.Fatal(err)
 	}
-	task, err := h.manager.Load().CreateTask(h.actor, room.ID, storage.CreateTaskInput{RequestID: newID(), Goal: "Preserve external input identities.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
+	task, err := startRemoteSession(h.manager.Load(), h.actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Preserve external input identities.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

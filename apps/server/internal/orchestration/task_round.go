@@ -23,7 +23,7 @@ func (t TaskState) Settle(r TaskRoundResult, participants []string, questionID s
 	if t.ActiveRunID != r.RunID || r.RunID == "" {
 		return TaskTransition{}, rejection.New("stale_attempt", "This collaboration has a different active round.")
 	}
-	t.ActiveRunID, t.ActiveAttemptID = "", ""
+	t.ActiveRunID = ""
 	t.ProcessedInputRevision = max(t.ProcessedInputRevision, r.InputThrough)
 	if t.Status == "cancelling" {
 		if r.Status == "interrupted" {

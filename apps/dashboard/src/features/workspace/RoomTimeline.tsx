@@ -118,7 +118,7 @@ function WorkCard({
               })
             }
           >
-            {workItemId ? 'Open work' : 'Open collaboration'}
+            Open work
           </Button>
         )}
         {isActiveRun(run) && !run.taskId && (
@@ -537,7 +537,6 @@ export function RoomTimeline({
                       linkedItemId || lookup.tasks.get(id)?.workItemId,
                   })
                 }
-                taskLabel={linkedItemId ? 'Open work' : 'Open collaboration'}
                 workOrigin={workOrigin}
                 onInspect={onInspect}
                 onAsk={() => onAsk(message)}
@@ -613,7 +612,7 @@ export function RoomTimeline({
                         })
                       }
                     >
-                      {linkedItemId ? 'Open work' : 'Open collaboration'}
+                      Open work
                     </Button>
                   ) : message.reviewId ? (
                     <Button onClick={() => onReview(message.reviewId!)}>

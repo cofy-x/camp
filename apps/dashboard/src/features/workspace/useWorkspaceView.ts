@@ -1,8 +1,7 @@
 import { useCallback, useState } from 'react';
 
 type Screen =
-  | { kind: 'chat' | 'agents' | 'start-task' | 'automation' | 'memory' }
-  | { kind: 'tasks'; id: string }
+  | { kind: 'chat' | 'agents' | 'automation' | 'memory' }
   | {
       kind: 'reviews';
       id: string;
@@ -24,22 +23,11 @@ export function useWorkspaceView() {
         screen:
           current.screen.kind === kind
             ? current.screen
-            : kind === 'tasks' || kind === 'reviews'
+            : kind === 'reviews'
               ? { kind, id: '' }
               : { kind },
         inspect: '',
       })),
-    [],
-  );
-  const setTaskId = useCallback(
-    (id: string) =>
-      setView((current) =>
-        id
-          ? { screen: { kind: 'tasks', id }, inspect: '' }
-          : current.screen.kind === 'tasks'
-            ? { ...current, screen: { kind: 'tasks', id: '' } }
-            : current,
-      ),
     [],
   );
   const setReviewId = useCallback(
@@ -62,7 +50,6 @@ export function useWorkspaceView() {
   );
   return {
     panel: view.screen.kind,
-    taskId: view.screen.kind === 'tasks' ? view.screen.id : '',
     reviewId: view.screen.kind === 'reviews' ? view.screen.id : '',
     reviewEntry: view.screen.kind === 'reviews' ? view.screen.entry : undefined,
     reviewRevision:
@@ -71,7 +58,6 @@ export function useWorkspaceView() {
       view.screen.kind === 'reviews' ? view.screen.commit : undefined,
     inspect: view.inspect,
     setPanel,
-    setTaskId,
     setReviewId,
     setInspect,
   };

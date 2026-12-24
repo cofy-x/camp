@@ -12,12 +12,12 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
-func reserveTaskAttempt(ctx context.Context, q *sqlgen.Queries, r Run, id string) (int64, error) {
+func beginSessionRun(ctx context.Context, q *sqlgen.Queries, r Run) (int64, error) {
 	t, e := getTask(ctx, q, r.TaskID)
 	if e != nil {
 		return 0, e
 	}
-	next, err := t.ReserveAttempt(r.ID, id)
+	next, err := t.BeginRun(r.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -50,7 +50,7 @@ func validateTaskAttempt(ctx context.Context, q *sqlgen.Queries, r Run, a Attemp
 	var e error
 	if allowCancelled {
 		var raw string
-		raw, e = q.GetTaskAttemptState(ctx, r.TaskID)
+		raw, e = q.GetSessionRunState(ctx, r.TaskID)
 		if e == nil {
 			e = json.Unmarshal([]byte(raw), &t)
 		}
@@ -60,8 +60,8 @@ func validateTaskAttempt(ctx context.Context, q *sqlgen.Queries, r Run, a Attemp
 	if e != nil {
 		return missing(e, "The collaboration")
 	}
-	attempt := orchestration.TaskAttempt{RunID: r.ID, AttemptID: a.ID, WriterFence: a.WriterFence, InputCommit: r.InputCommit, BaselineCommit: r.BaselineCommit}
-	if err := t.ValidateAttempt(attempt, allowCancelled); err != nil {
+	attempt := orchestration.SessionRun{RunID: r.ID, WriterFence: a.WriterFence, InputCommit: r.InputCommit, BaselineCommit: r.BaselineCommit}
+	if err := t.ValidateRun(attempt, allowCancelled); err != nil {
 		return err
 	}
 	if !allowCancelled {

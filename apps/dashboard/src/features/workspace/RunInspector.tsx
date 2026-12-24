@@ -187,7 +187,7 @@ export function RunInspector({
                         });
                     }}
                   >
-                    Open collaboration
+                    {onOpenTask ? 'Open session' : 'Open work'}
                   </Button>
                 ) : isActiveRun(run) ? (
                   <Button

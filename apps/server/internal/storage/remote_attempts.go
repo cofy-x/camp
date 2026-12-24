@@ -136,7 +136,7 @@ func (s *Store) ClaimRemoteRun(ctx context.Context, runID, runnerID string, leas
 		fence := int64(0)
 		if r.TaskID != "" {
 			var e error
-			fence, e = reserveTaskAttempt(ctx, q, r, id)
+			fence, e = beginSessionRun(ctx, q, r)
 			if e != nil {
 				return e
 			}
@@ -302,7 +302,7 @@ func validateAttempt(ctx context.Context, q *sqlgen.Queries, a Attempt, runnerID
 		var raw string
 		raw, err = q.GetRunAttemptState(ctx, a.RunID)
 		if err == nil {
-			err = json.Unmarshal([]byte(raw), &r)
+			r, err = runFromSnapshot(raw)
 		}
 	} else {
 		r, err = getRun(ctx, q, a.RunID)

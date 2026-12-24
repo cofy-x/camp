@@ -71,7 +71,7 @@ func TestTaskOriginNameDoesNotGuessAnotherActorOrReplaceSnapshot(t *testing.T) {
 			var task CollaborationTask
 			err := s.transaction(admin, func(tx *sql.Tx) error {
 				var err error
-				task, err = createTaskTx(admin, sqlgen.New(tx), room.ID, CreateTaskInput{Goal: "Prepare a document.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget, taskCreation{RequesterUserID: requester.ID, OriginAuthorKind: sample.kind, OriginAuthorUserID: sample.authorID, OriginAuthorName: sample.authorName, MaxTurns: 6, MaxModelRequests: 24})
+				task, err = createTaskTx(admin, sqlgen.New(tx), orchestration.WorkItem{ID: newID(), RoomID: room.ID}, orchestration.SessionInput{Goal: "Prepare a document.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget, taskCreation{RequesterUserID: requester.ID, OriginAuthorKind: sample.kind, OriginAuthorUserID: sample.authorID, OriginAuthorName: sample.authorName, MaxTurns: 6, MaxModelRequests: 24})
 				return err
 			})
 			if err != nil {

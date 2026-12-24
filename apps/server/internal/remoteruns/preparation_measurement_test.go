@@ -161,7 +161,7 @@ func TestRemoteInputPreparationMeasurements(t *testing.T) {
 			}
 			var run storage.Run
 			if workload.inputs != 0 {
-				task, err := h.store.CreateTask(h.actor, room.ID, storage.CreateTaskInput{RequestID: newID(), Goal: "Review the complete explicit task context.", ParticipantAgentIDs: []string{agent.ID}, FirstAgentID: agent.ID}, budget)
+				task, err := startStoredSession(h.store, h.actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Review the complete explicit task context.", ParticipantAgentIDs: []string{agent.ID}, FirstAgentID: agent.ID}, budget)
 				if err != nil {
 					t.Fatal(err)
 				}

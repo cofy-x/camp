@@ -81,6 +81,12 @@ func (w *WorkItemState) setCompletion(mode, criteria string) error {
 }
 
 func NewWorkItem(id, room, owner string, in WorkItemInput, now time.Time) (WorkItem, error) {
+	if in.MaxTurns < 0 || (in.GitHubEventID != "" && (in.MessageID != "" || (in.SourceEventID != "" && in.SourceEventID != "github:"+in.GitHubEventID))) {
+		return WorkItem{}, rejection.New("invalid_work_item", "Invalid execution limit or conflicting GitHub source.")
+	}
+	if !in.Start && (in.MaxTurns != 0 || in.GitHubEventID != "" || in.ThreadRootID != "" || len(in.References) > 0) {
+		return WorkItem{}, rejection.New("invalid_work_item", "Execution inputs require an explicit start.")
+	}
 	goal := strings.TrimSpace(in.Goal)
 	if !validText(goal, 8192, false) {
 		return WorkItem{}, rejection.New("invalid_work_item", "Provide a goal of at most 8192 UTF-8 bytes.")

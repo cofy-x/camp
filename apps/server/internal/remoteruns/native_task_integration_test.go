@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -124,7 +125,7 @@ func TestRemoteNativeCollaborationAcrossRunners(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.lostResponse.Store(true)
-	task, err := h.manager.Load().CreateTask(h.actor, room.ID, storage.CreateTaskInput{RequestID: "native-collaboration", Goal: "Draft a guide, have the approved reviewer inspect it on the second Runner, apply the review, and finish.", ParticipantAgentIDs: []string{writer.ID, reviewer.ID}, FirstAgentID: writer.ID})
+	task, err := startRemoteSession(h.manager.Load(), h.actor, room.ID, orchestration.WorkItemInput{RequestID: "native-collaboration", Goal: "Draft a guide, have the approved reviewer inspect it on the second Runner, apply the review, and finish.", ParticipantAgentIDs: []string{writer.ID, reviewer.ID}, FirstAgentID: writer.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

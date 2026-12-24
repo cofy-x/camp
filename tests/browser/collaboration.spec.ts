@@ -1,3 +1,4 @@
+import { sessionOwner } from './session-owner';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type {
@@ -10,7 +11,6 @@ import type {
 } from '../../apps/dashboard/src/features/workspace/api';
 import { fixtureNotifications } from './fixture-notifications';
 import {
-  openRoomMore,
   createRoom,
   library,
   mockMemberRole,
@@ -18,12 +18,11 @@ import {
   openApp,
   signIn,
   work,
-  workspace,
 } from './team-helpers';
 
 const detail = (page: Page) =>
-  workspace(page).getByRole('region', {
-    name: 'Collaboration details',
+  work(page).getByRole('region', {
+    name: 'Session details',
     exact: true,
   });
 
@@ -47,7 +46,7 @@ async function fixture(page: Page, name: string) {
     createdAt: now,
     updatedAt: now,
   }));
-  let task: Task = {
+  let task = await sessionOwner(page, {
     id: `collaboration-${randomUUID()}`,
     roomId: room.id,
     resourceId: room.resourceId,
@@ -79,8 +78,9 @@ async function fixture(page: Page, name: string) {
     coveredInputRevision: 0,
     createdAt: now,
     updatedAt: now,
-  };
-  let exists = false;
+  });
+  const ownerGoal = task.goal;
+
   let runs: Run[] = [];
   let recoveryRun: TaskRecoveryRun | undefined;
   await page.route('**/api/agents', (route) =>
@@ -113,9 +113,6 @@ async function fixture(page: Page, name: string) {
         maxConcurrent: 2,
       },
     }),
-  );
-  await page.route(`**/api/rooms/${room.id}/tasks?*`, (route) =>
-    route.fulfill({ json: { tasks: exists ? [task] : [] } }),
   );
   await page.route(`**/api/tasks/${task.id}?*`, (route) =>
     route.fulfill({
@@ -159,8 +156,6 @@ async function fixture(page: Page, name: string) {
   );
   const notify = await fixtureNotifications(page);
   await page.reload();
-  await openApp(page, 'Discussion');
-  await expect(workspace(page)).toBeVisible();
   return {
     room,
     agents,
@@ -178,7 +173,6 @@ async function fixture(page: Page, name: string) {
           0,
         );
       }
-      exists = true;
     },
     setRuns(value: Run[]) {
       runs = value;
@@ -191,97 +185,32 @@ async function fixture(page: Page, name: string) {
     },
     async open() {
       await notify('task.updated', room.id, task.id);
-      await openRoomMore(page, 'Execution history…');
-      await workspace(page).getByRole('button', { name: task.goal }).click();
+      await openApp(page, 'Work');
+      const review = work(page).getByRole('button', {
+        name: 'Review and continue…',
+        exact: true,
+      });
+      if (!(await review.isVisible())) {
+        await work(page)
+          .getByRole('combobox', { name: 'Room', exact: true })
+          .selectOption(room.id);
+        await work(page)
+          .locator('.work-item-list')
+          .getByRole('button')
+          .filter({ hasText: ownerGoal })
+          .click();
+      }
+      await review.click();
       await expect(detail(page)).toBeVisible();
     },
   };
 }
 
-test('collaboration is explicit, previews finite grants and keeps inputs separate from ordinary messages', async ({
+test('session inputs stay separate from ordinary messages', async ({
   page,
 }, info) => {
-  const value = await fixture(page, `collaboration-start-${info.project.name}`);
-  const created: Record<string, unknown>[] = [];
-  await page.route(`**/api/rooms/${value.room.id}/tasks?*`, async (route) => {
-    if (route.request().method() === 'GET')
-      return route.fulfill({
-        json: { tasks: created.length ? [value.task] : [] },
-      });
-    created.push(route.request().postDataJSON());
-    if (created.length === 1) return route.abort();
-    return route.fulfill({ json: { task: value.task } });
-  });
-  await page.route(`**/api/rooms/${value.room.id}/messages`, async (route) => {
-    if (route.request().method() !== 'POST') return route.continue();
-    return route.fulfill({
-      status: 503,
-      json: { error: 'Ordinary request remained a one-shot request.' },
-    });
-  });
-  const composer = workspace(page).getByRole('form', { name: 'Room composer' });
-  await composer.getByRole('textbox').fill('@writer Review this once.');
-  await composer
-    .getByRole('button', { name: 'Send to Agent', exact: true })
-    .click();
-  await expect(composer).toContainText('Ordinary request remained');
-  expect(created).toEqual([]);
-  await composer.getByRole('textbox').fill('');
-  await openRoomMore(page, 'Execution history…');
-  await workspace(page)
-    .getByRole('button', { name: 'Start collaboration…', exact: true })
-    .click();
-  const form = workspace(page).getByRole('region', {
-    name: 'Start collaboration',
-    exact: true,
-  });
-  await form
-    .getByRole('textbox', { name: 'Shared goal', exact: true })
-    .fill(value.task.goal);
-  for (const agent of value.agents) {
-    const choice = form.getByRole('checkbox', {
-      name: agent.name,
-      exact: true,
-    });
-    await choice.check();
-    expect((await choice.boundingBox())!.width).toBeLessThan(24);
-  }
-  await expect(form).toContainText('Up to 6 Agent turns and 24 model requests');
-  await expect(form).toContainText('Offline, work will queue');
-  if (['chromium', 'touch'].includes(info.project.name))
-    await page.screenshot({ path: info.outputPath('collaboration-start.png') });
-  await form
-    .getByLabel('First Agent', { exact: true })
-    .selectOption(value.agents[0].id);
-  await form
-    .getByRole('button', { name: 'Start collaboration', exact: true })
-    .click();
-  await expect(
-    form.getByRole('textbox', { name: 'Shared goal', exact: true }),
-  ).toBeDisabled();
-  await expect(form).toContainText('without starting another');
-  await page.reload();
-  await openApp(page, 'Discussion');
-  await openRoomMore(page, 'Execution history…');
-  await workspace(page)
-    .getByRole('button', { name: 'Start collaboration…', exact: true })
-    .click();
-  await expect(
-    form.getByRole('textbox', { name: 'Shared goal', exact: true }),
-  ).toHaveValue(value.task.goal);
-  await expect(
-    form.getByRole('textbox', { name: 'Shared goal', exact: true }),
-  ).toBeDisabled();
-  await form.getByRole('button', { name: 'Retry Start', exact: true }).click();
-  await expect(detail(page)).toContainText('Waiting for Runner');
-  await expect(detail(page).locator('details.goal-disclosure')).toHaveCount(0);
-  expect(created).toHaveLength(2);
-  expect(created[1]).toEqual(created[0]);
-  expect(created[0]).toMatchObject({
-    goal: value.task.goal,
-    participantAgentIds: value.agents.map((agent) => agent.id),
-    firstAgentId: value.agents[0].id,
-  });
+  const value = await fixture(page, 'session-input-' + info.project.name);
+  await value.open();
   const inputs: Record<string, unknown>[] = [];
   await page.route(`**/api/tasks/${value.task.id}/inputs?*`, (route) => {
     if (route.request().method() === 'GET') return route.fallback();
@@ -295,7 +224,7 @@ test('collaboration is explicit, previews finite grants and keeps inputs separat
     .getByRole('tab', { name: 'Activity', exact: true })
     .click();
   await detail(page)
-    .getByRole('tab', { name: 'Task setup', exact: true })
+    .getByRole('tab', { name: 'Session setup', exact: true })
     .click();
   await detail(page)
     .getByRole('tab', { name: 'Overview', exact: true })
@@ -308,7 +237,7 @@ test('collaboration is explicit, previews finite grants and keeps inputs separat
     .click();
   await expect(detail(page)).toContainText('Input saved for the next turn.');
   expect(inputs).toHaveLength(1);
-  expect(created).toHaveLength(2);
+
   await expect(
     detail(page).getByRole('button', {
       name: 'Open Published Files',
@@ -320,121 +249,6 @@ test('collaboration is explicit, previews finite grants and keeps inputs separat
       (node) => node.scrollWidth <= node.clientWidth + 1,
     ),
   ).toBe(true);
-});
-
-test('a question retry retains its exact request after live updates advance the collaboration', async ({
-  page,
-}, info) => {
-  const value = await fixture(
-    page,
-    `collaboration-answer-${info.project.name}`,
-  );
-  value.setTask({
-    status: 'waiting_for_person',
-    checkpointCommit: 'checkpoint',
-    turnsUsed: 1,
-    modelRequestsUsed: 2,
-    question: {
-      id: 'question-one',
-      text: 'Who should use the guide?',
-      options: ['New teammates', 'Team leads'],
-      answer: '',
-      answeredByUserId: '',
-    },
-  });
-  await value.refresh();
-  await value.open();
-  await expect(detail(page)).toContainText('Room files have not been changed');
-  await expect(
-    detail(page).getByRole('button', { name: 'Open Task Draft', exact: true }),
-  ).toBeVisible();
-  if (['chromium', 'touch'].includes(info.project.name))
-    await page.screenshot({
-      path: info.outputPath('collaboration-question.png'),
-    });
-  await detail(page)
-    .getByRole('tab', { name: 'Activity', exact: true })
-    .click();
-  await expect(
-    detail(page).getByLabel('Your answer', { exact: true }),
-  ).toBeVisible();
-  await detail(page)
-    .getByRole('tab', { name: 'Overview', exact: true })
-    .click();
-  const answers: Record<string, unknown>[] = [];
-  let receipt: Task | undefined;
-  await page.route(`**/api/tasks/${value.task.id}/answers?*`, async (route) => {
-    answers.push(route.request().postDataJSON());
-    if (answers.length === 1) {
-      value.setTask({
-        status: 'queued',
-        revision: 2,
-        question: { ...value.task.question!, answer: 'New teammates' },
-      });
-      receipt = value.task;
-      return route.abort();
-    }
-    return route.fulfill({ json: { task: receipt } });
-  });
-  await detail(page)
-    .getByRole('button', { name: 'New teammates', exact: true })
-    .click();
-  await detail(page)
-    .getByRole('button', { name: 'Answer and Continue', exact: true })
-    .click();
-  await expect(
-    detail(page).getByRole('button', { name: 'Retry Save', exact: true }),
-  ).toBeVisible();
-  await value.refresh();
-  await expect(detail(page)).toContainText('Waiting for Runner');
-  await expect(
-    detail(page).getByRole('textbox', {
-      name: 'Add input for the next turn',
-      exact: true,
-    }),
-  ).toBeDisabled();
-  await expect(
-    detail(page).getByRole('button', { name: 'Add Input', exact: true }),
-  ).toBeDisabled();
-  await expect(
-    detail(page).getByRole('button', { name: 'Stop…', exact: true }),
-  ).toBeDisabled();
-  expect(answers).toHaveLength(1);
-  value.setTask({
-    status: 'completed',
-    revision: 3,
-    publishedCommit: 'published',
-    summary: 'The guide is ready for review.',
-  });
-  await value.refresh();
-  await expect(detail(page)).toContainText('Work completed');
-  await page.reload();
-  await openApp(page, 'Discussion');
-  await value.open();
-  await expect(detail(page)).toContainText(
-    'A previous action is awaiting confirmation.',
-  );
-  await detail(page)
-    .getByRole('button', { name: 'Retry Save', exact: true })
-    .click();
-  await expect(detail(page)).toContainText('Answer saved.');
-  expect(answers).toHaveLength(2);
-  expect(answers[1]).toEqual(answers[0]);
-  expect(answers[1]).toMatchObject({
-    revision: 1,
-    questionId: 'question-one',
-    content: 'New teammates',
-  });
-  await expect(detail(page)).toContainText('Work completed');
-  await expect(
-    detail(page).getByRole('button', {
-      name: 'Open Published Files',
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(
-    detail(page).getByRole('button', { name: 'Stop…', exact: true }),
-  ).toHaveCount(0);
 });
 
 test('continuation authorizes additional work and changed Runners explicitly while preserving task drafts', async ({
@@ -520,7 +334,7 @@ test('continuation authorizes additional work and changed Runners explicitly whi
     .getByLabel('What should happen next?', { exact: true })
     .fill('Apply the requested update using the latest files.');
   await detail(page)
-    .getByRole('button', { name: 'Continue collaboration', exact: true })
+    .getByRole('button', { name: 'Continue work', exact: true })
     .click();
   await expect(detail(page)).toContainText('Continuation requested.');
   await expect(detail(page)).not.toContainText('allowance exhausted');
@@ -533,25 +347,9 @@ test('continuation authorizes additional work and changed Runners explicitly whi
     participantAgentIds: [value.agents[1].id, replacement.id],
     agentId: replacement.id,
   });
-  await page.route(`**/api/tasks/${value.task.id}/cancel?*`, (route) => {
-    value.setTask({ status: 'cancelled', revision: 3 });
-    return route.fulfill({ json: { task: value.task } });
-  });
-  await detail(page)
-    .getByRole('button', { name: 'Stop…', exact: true })
-    .click();
-  const confirmation = page.getByRole('dialog', {
-    name: 'Stop collaboration',
-    exact: true,
-  });
-  await expect(confirmation).toContainText(
-    'Saved task drafts remain available',
+  await expect(detail(page).getByRole('button', { name: 'Stop…' })).toHaveCount(
+    0,
   );
-  await confirmation.getByRole('button', { name: 'Stop', exact: true }).click();
-  await expect(detail(page)).toContainText('Cancelled');
-  await expect(
-    detail(page).getByRole('button', { name: 'Open Task Draft', exact: true }),
-  ).toBeVisible();
 });
 
 test('team members can answer while only the requester or admin can continue or stop', async ({
@@ -577,19 +375,10 @@ test('team members can answer while only the requester or admin can continue or 
   await openApp(page, 'Discussion');
   await value.open();
   await expect(
-    detail(page).getByLabel('Your answer', { exact: true }),
+    detail(page).getByRole('button', { name: 'Answer in Work' }),
   ).toBeVisible();
   await expect(
-    detail(page).getByRole('button', {
-      name: 'Answer and Continue',
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(
-    detail(page).getByRole('button', { name: 'Continue…', exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    detail(page).getByRole('button', { name: 'Stop…', exact: true }),
+    detail(page).getByRole('button', { name: 'Continue…' }),
   ).toHaveCount(0);
 });
 
@@ -736,7 +525,7 @@ test('completed collaboration puts its fixed result before a long summary and ke
     await panel.evaluate((node) => node.scrollWidth > node.clientWidth),
   ).toBe(false);
   if (['chromium', 'touch'].includes(info.project.name))
-    await workspace(page).screenshot({
+    await work(page).screenshot({
       path: info.outputPath('collaboration-result.png'),
     });
   const goal = panel.getByRole('heading', {
@@ -751,7 +540,7 @@ test('completed collaboration puts its fixed result before a long summary and ke
   await goalToggle.click();
   await expect(original).toHaveAttribute('open', '');
   await expect(originalText).toBeVisible();
-  await panel.getByRole('tab', { name: 'Task setup', exact: true }).click();
+  await panel.getByRole('tab', { name: 'Session setup', exact: true }).click();
   await expect(goal).toBeVisible();
   await expect(original).toHaveAttribute('open', '');
   await goalToggle.press('Space');
@@ -783,7 +572,7 @@ test('completed collaboration puts its fixed result before a long summary and ke
     panel.getByRole('region', { name: 'Team input', exact: true }),
   ).toContainText('independent of later Room changes');
   if (['chromium', 'touch'].includes(info.project.name))
-    await workspace(page).screenshot({
+    await work(page).screenshot({
       path: info.outputPath('collaboration-activity.png'),
     });
   await result.click();
@@ -883,7 +672,7 @@ test('history pages keep their frozen position and drafts through refresh and fa
   await expect(history).toContainText('Original constraint 45.');
   await expect(history).not.toContainText('New constraint 46.');
   if (['chromium', 'touch'].includes(info.project.name))
-    await workspace(page).screenshot({
+    await work(page).screenshot({
       path: info.outputPath('collaboration-pages.png'),
     });
   expect(
@@ -891,7 +680,7 @@ test('history pages keep their frozen position and drafts through refresh and fa
   ).toBe(true);
 
   await panel
-    .getByRole('button', { name: 'Back to Collaborations', exact: true })
+    .getByRole('button', { name: 'Back to Work Item', exact: true })
     .click();
   value.setTask({
     revision: 3,
@@ -947,113 +736,6 @@ test('history pages keep their frozen position and drafts through refresh and fa
   }
 });
 
-test('pending task actions retry their original body and identity after reload', async ({
-  page,
-}, info) => {
-  const value = await fixture(
-    page,
-    `collaboration-retained-action-${info.project.name}`,
-  );
-  value.setTask({
-    status: 'waiting_for_person',
-    question: {
-      id: 'retained-question',
-      text: 'Who is this for?',
-      options: [],
-      answer: '',
-      answeredByUserId: '',
-    },
-  });
-  const { user } = await (await page.request.get('/api/auth/status')).json();
-  const saved = {
-    key: 'retained-key',
-    kind: 'answer',
-    requestId: 'retained-answer',
-    revision: 1,
-    content: 'Original saved answer',
-    agentId: value.agents[0].id,
-    questionId: 'retained-question',
-    addTurns: 0,
-    addModelRequests: 0,
-    fromLatest: false,
-  };
-  await page.evaluate(
-    ({ key, value }) =>
-      sessionStorage.setItem(key, JSON.stringify({ version: 1, value })),
-    {
-      key: `camp:receipt:${user.id}:task-action:${value.task.id}`,
-      value: saved,
-    },
-  );
-  const requests: unknown[] = [];
-  await page.route(`**/api/tasks/${value.task.id}/answers?*`, async (route) => {
-    requests.push(route.request().postDataJSON());
-    return route.fulfill({ json: { task: value.task } });
-  });
-  await value.open();
-  await expect(detail(page)).toContainText(
-    'A previous action is awaiting confirmation.',
-  );
-  await detail(page)
-    .getByRole('button', { name: 'Retry Save', exact: true })
-    .click();
-  await expect(detail(page)).toContainText('Answer saved.');
-  expect(requests).toEqual([
-    {
-      requestId: saved.requestId,
-      revision: saved.revision,
-      questionId: saved.questionId,
-      content: saved.content,
-    },
-  ]);
-});
-
-test('pending collaboration starts retain their original body and identity', async ({
-  page,
-}, info) => {
-  const value = await fixture(
-    page,
-    `collaboration-retained-start-${info.project.name}`,
-  );
-  const { user } = await (await page.request.get('/api/auth/status')).json();
-  const saved = {
-    requestId: 'retained-start',
-    goal: 'Original pending goal',
-    participantAgentIds: value.agents.map((agent) => agent.id),
-    firstAgentId: value.agents[0].id,
-    threadRootId: '',
-  };
-  await page.evaluate(
-    ({ key, value }) =>
-      sessionStorage.setItem(key, JSON.stringify({ version: 1, value })),
-    {
-      key: `camp:receipt:${user.id}:collaboration-start:${value.room.id}`,
-      value: saved,
-    },
-  );
-  const requests: unknown[] = [];
-  await page.route(`**/api/rooms/${value.room.id}/tasks?*`, async (route) =>
-    route.request().method() === 'GET'
-      ? route.fulfill({ json: { tasks: [] } })
-      : (requests.push(route.request().postDataJSON()),
-        route.fulfill({ json: { task: value.task } })),
-  );
-  await openRoomMore(page, 'Execution history…');
-  await workspace(page)
-    .getByRole('button', { name: 'Start collaboration…', exact: true })
-    .click();
-  const form = workspace(page).getByRole('region', {
-    name: 'Start collaboration',
-    exact: true,
-  });
-  await expect(
-    form.getByRole('textbox', { name: 'Shared goal', exact: true }),
-  ).toHaveValue(saved.goal);
-  await form.getByRole('button', { name: 'Retry Start', exact: true }).click();
-  await expect(detail(page)).toBeVisible();
-  expect(requests).toEqual([saved]);
-});
-
 test('model refresh is explicit and an uncertain continuation preserves its exact authorization', async ({
   page,
 }, info) => {
@@ -1098,7 +780,7 @@ test('model refresh is explicit and an uncertain continuation preserves its exac
     },
   );
   await detail(page)
-    .getByRole('button', { name: 'Continue collaboration', exact: true })
+    .getByRole('button', { name: 'Continue work', exact: true })
     .click();
   await expect(
     detail(page).getByRole('button', { name: 'Retry Save', exact: true }),
@@ -1194,7 +876,7 @@ test('captured partial files are an explicit starting choice preserved across un
     },
   );
   await detail(page)
-    .getByRole('button', { name: 'Continue collaboration', exact: true })
+    .getByRole('button', { name: 'Continue work', exact: true })
     .click();
   await expect(
     detail(page).getByRole('button', { name: 'Retry Save', exact: true }),
@@ -1251,14 +933,14 @@ test('a stale saved-file choice remains visible and requires a new starting choi
   await expect(detail(page)).toContainText('Choose starting files again.');
   await expect(
     detail(page).getByRole('button', {
-      name: 'Continue collaboration',
+      name: 'Continue work',
       exact: true,
     }),
   ).toBeDisabled();
   await starting.selectOption('draft');
   await expect(
     detail(page).getByRole('button', {
-      name: 'Continue collaboration',
+      name: 'Continue work',
       exact: true,
     }),
   ).toBeEnabled();
@@ -1267,157 +949,141 @@ test('a stale saved-file choice remains visible and requires a new starting choi
   ).toHaveValue('Keep my continuation instruction.');
 });
 
-for (const host of ['Discussion', 'Work'] as const) {
-  test(`reviewing exact saved files preserves unfinished continuation in ${host}`, async ({
+test(`reviewing exact saved files preserves unfinished continuation in Work`, async ({
+  page,
+}, info) => {
+  const value = await fixture(page, `review-partial-Work-${info.project.name}`);
+  const initial = await (
+    await page.request.get(`/api/resources/${value.room.resourceId}/files`)
+  ).json();
+  const saved = await mutate(
     page,
-  }, info) => {
-    const value = await fixture(
-      page,
-      `review-partial-${host}-${info.project.name}`,
-    );
-    const initial = await (
-      await page.request.get(`/api/resources/${value.room.resourceId}/files`)
-    ).json();
-    const saved = await mutate(
-      page,
-      `/resources/${value.room.resourceId}/files`,
-      {
-        requestId: randomUUID(),
-        expectedCommit: initial.commit,
-        path: 'captured.md',
-        content:
-          '# Captured implementation\n\nPartial files from the failed attempt.',
-      },
-      'PUT',
-    );
-    expect(saved.ok()).toBe(true);
-    const captured = (await saved.json()).publication.commit as string;
-    const newer = await mutate(
-      page,
-      `/resources/${value.room.resourceId}/files`,
-      {
-        requestId: randomUUID(),
-        expectedCommit: captured,
-        path: 'captured.md',
-        content:
-          '# Newer shared files\n\nThis is not the selected captured version.',
-      },
-      'PUT',
-    );
-    expect(newer.ok()).toBe(true);
-    if (host === 'Work') {
-      const created = await mutate(page, `/rooms/${value.room.id}/work-items`, {
-        requestId: randomUUID(),
-        goal: value.task.goal,
-      });
-      expect(created.ok()).toBe(true);
-      value.setTask({ workItemId: (await created.json()).item.id });
-    }
-    const runId = `review-captured-${randomUUID()}`;
-    value.setTask({
-      status: 'needs_attention',
-      turnsUsed: 2,
-      modelRequestsUsed: 18,
-      checkpointCommit: initial.commit,
-    });
-    value.setRecoveryRun({
-      runId,
-      commit: captured,
-      agentName: 'Writer',
-      fileCount: 1,
-    });
-    await value.refresh();
-    await openRoomMore(page, 'Execution history…');
-    await workspace(page)
-      .getByRole('button', { name: value.task.goal })
-      .click();
-    const win = host === 'Work' ? work(page) : workspace(page);
-    const panel = win.getByRole('region', {
-      name: 'Collaboration details',
+    `/resources/${value.room.resourceId}/files`,
+    {
+      requestId: randomUUID(),
+      expectedCommit: initial.commit,
+      path: 'captured.md',
+      content:
+        '# Captured implementation\n\nPartial files from the failed attempt.',
+    },
+    'PUT',
+  );
+  expect(saved.ok()).toBe(true);
+  const captured = (await saved.json()).publication.commit as string;
+  const newer = await mutate(
+    page,
+    `/resources/${value.room.resourceId}/files`,
+    {
+      requestId: randomUUID(),
+      expectedCommit: captured,
+      path: 'captured.md',
+      content:
+        '# Newer shared files\n\nThis is not the selected captured version.',
+    },
+    'PUT',
+  );
+  expect(newer.ok()).toBe(true);
+  const runId = `review-captured-${randomUUID()}`;
+  value.setTask({
+    status: 'needs_attention',
+    turnsUsed: 2,
+    modelRequestsUsed: 18,
+    checkpointCommit: initial.commit,
+  });
+  value.setRecoveryRun({
+    runId,
+    commit: captured,
+    agentName: 'Writer',
+    fileCount: 1,
+  });
+  await value.refresh();
+  await value.open();
+  const win = work(page);
+  const panel = win.getByRole('region', {
+    name: 'Session details',
+    exact: true,
+  });
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'Continue…', exact: true }).click();
+  await panel
+    .getByLabel('Starting files', { exact: true })
+    .selectOption(`run:${runId}`);
+  const instruction = `Keep this unfinished Work continuation while reviewing the captured files.`;
+  await panel
+    .getByLabel('What should happen next?', { exact: true })
+    .fill(instruction);
+  await panel
+    .getByLabel('Additional model requests', { exact: true })
+    .fill('16');
+  await panel
+    .getByRole('checkbox', {
+      name: 'Use current model settings',
       exact: true,
-    });
-    await expect(panel).toBeVisible();
-    await panel.getByRole('button', { name: 'Continue…', exact: true }).click();
-    await panel
-      .getByLabel('Starting files', { exact: true })
-      .selectOption(`run:${runId}`);
-    const instruction = `Keep this unfinished ${host} continuation while reviewing the captured files.`;
-    await panel
-      .getByLabel('What should happen next?', { exact: true })
-      .fill(instruction);
-    await panel
-      .getByLabel('Additional model requests', { exact: true })
-      .fill('16');
-    await panel
-      .getByRole('checkbox', {
-        name: 'Use current model settings',
-        exact: true,
-      })
-      .check();
-    const writes: string[] = [];
-    const fileReads: string[] = [];
-    page.on('request', (request) => {
-      const url = new URL(request.url());
-      if (
-        request.method() === 'GET' &&
-        url.pathname === `/api/resources/${value.room.resourceId}/files`
-      )
-        fileReads.push(url.searchParams.get('commit') || '');
-      if (
-        !['GET', 'HEAD'].includes(request.method()) &&
-        (/^\/api\/(?:tasks\/|runs\/|daemon\/model\/|work-items\/[^/]+\/actions\/)/.test(
+    })
+    .check();
+  const writes: string[] = [];
+  const fileReads: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (
+      request.method() === 'GET' &&
+      url.pathname === `/api/resources/${value.room.resourceId}/files`
+    )
+      fileReads.push(url.searchParams.get('commit') || '');
+    if (
+      !['GET', 'HEAD'].includes(request.method()) &&
+      (/^\/api\/(?:tasks\/|runs\/|daemon\/model\/|work-items\/[^/]+\/actions\/)/.test(
+        url.pathname,
+      ) ||
+        /^\/api\/rooms\/[^/]+\/(?:messages|tasks|work-items)$/.test(
           url.pathname,
         ) ||
-          /^\/api\/rooms\/[^/]+\/(?:messages|tasks|work-items)$/.test(
-            url.pathname,
-          ) ||
-          /^\/api\/resources\/[^/]+\/(?:files|restore)$/.test(url.pathname))
-      )
-        writes.push(`${request.method()} ${url.pathname}`);
-    });
-    await panel
-      .getByRole('button', { name: 'Review Saved Files', exact: true })
-      .click();
-    await expect(library(page)).toBeVisible();
-    await expect(library(page)).toContainText('Historical version · read only');
-    await expect(
-      library(page).getByRole('heading', {
-        name: 'Captured implementation',
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      library(page).getByRole('heading', {
-        name: 'Newer shared files',
-        exact: true,
-      }),
-    ).toHaveCount(0);
-    expect(fileReads).toContain(captured);
-    await library(page)
-      .getByRole('button', { name: /^Close .+ — Files$/ })
-      .click();
-    await openApp(page, host);
-    await expect(panel).toBeVisible();
-    await expect(
-      panel.getByLabel('What should happen next?', { exact: true }),
-    ).toHaveValue(instruction);
-    await expect(
-      panel.getByLabel('Starting files', { exact: true }),
-    ).toHaveValue(`run:${runId}`);
-    await expect(
-      panel.getByLabel('Additional model requests', { exact: true }),
-    ).toHaveValue('16');
-    await expect(
-      panel.getByRole('checkbox', {
-        name: 'Use current model settings',
-        exact: true,
-      }),
-    ).toBeChecked();
-    expect(writes).toEqual([]);
+        /^\/api\/resources\/[^/]+\/(?:files|restore)$/.test(url.pathname))
+    )
+      writes.push(`${request.method()} ${url.pathname}`);
   });
-}
+  await panel
+    .getByRole('button', { name: 'Review Saved Files', exact: true })
+    .click();
+  await expect(library(page)).toBeVisible();
+  await expect(library(page)).toContainText('Historical version · read only');
+  await expect(
+    library(page).getByRole('heading', {
+      name: 'Captured implementation',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    library(page).getByRole('heading', {
+      name: 'Newer shared files',
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  expect(fileReads).toContain(captured);
+  await library(page)
+    .getByRole('navigation', { name: 'Camp' })
+    .getByRole('button', { name: 'Work', exact: true })
+    .click();
+  await expect(panel).toBeVisible();
+  await expect(
+    panel.getByLabel('What should happen next?', { exact: true }),
+  ).toHaveValue(instruction);
+  await expect(panel.getByLabel('Starting files', { exact: true })).toHaveValue(
+    `run:${runId}`,
+  );
+  await expect(
+    panel.getByLabel('Additional model requests', { exact: true }),
+  ).toHaveValue('16');
+  await expect(
+    panel.getByRole('checkbox', {
+      name: 'Use current model settings',
+      exact: true,
+    }),
+  ).toBeChecked();
+  expect(writes).toEqual([]);
+});
 
-for (const scope of ['list', 'task', 'members'] as const) {
+for (const scope of ['task', 'members'] as const) {
   test(`a revoked collaboration ${scope} hides its accepted data and recovers on retry`, async ({
     page,
   }, info) => {
@@ -1437,41 +1103,15 @@ for (const scope of ['list', 'task', 'members'] as const) {
       route.fulfill({ status: 403, json: { error: denied } });
     const draft = 'An unsubmitted answer.';
     let path = `**/api/tasks/${value.task.id}?*`;
-    let panel = detail(page);
+    const panel = detail(page);
     let target = panel.getByRole('heading', { name: value.task.goal });
     let retry = 'Refresh';
-    if (scope === 'list') {
-      path = `**/api/rooms/${value.room.id}/tasks?*`;
-      await page.route(path, (route) => {
-        const older =
-          new URL(route.request().url()).searchParams.get('cursor') === 'older';
-        return route.fulfill({
-          json: {
-            tasks: [
-              {
-                ...value.task,
-                goal: older ? 'An older collaboration' : value.task.goal,
-              },
-            ],
-            nextCursor: older ? '' : 'older',
-          },
-        });
-      });
-      await value.refresh();
-      await openRoomMore(page, 'Execution history…');
-      panel = workspace(page).getByRole('region', {
-        name: 'Collaborations',
-        exact: true,
-      });
-      await panel.getByRole('button', { name: 'Older', exact: true }).click();
-      await expect(
-        panel.getByRole('button', { name: 'Latest', exact: true }),
-      ).toBeVisible();
-      target = panel.getByRole('button', { name: 'An older collaboration' });
-      retry = 'Retry';
-    } else if (scope === 'task') {
+    if (scope === 'task') {
+      value.setTask({ status: 'running', question: undefined });
       await value.open();
-      await panel.getByLabel('Your answer', { exact: true }).fill(draft);
+      await panel
+        .getByLabel('Add input for the next turn', { exact: true })
+        .fill(draft);
     } else {
       path = `**/api/rooms/${value.room.id}/members`;
       value.setTask({ status: 'needs_attention', question: undefined });
@@ -1501,16 +1141,12 @@ for (const scope of ['list', 'task', 'members'] as const) {
     await expect(alert).toBeVisible();
     await panel.screenshot({ path: info.outputPath(`denied-${scope}.png`) });
     await expect(target).toHaveCount(0);
-    if (scope === 'list')
-      await expect(
-        panel.getByRole('navigation', { name: 'Collaboration pages' }),
-      ).toHaveCount(0);
     await page.unroute(path, deny);
     await alert.getByRole('button', { name: retry, exact: true }).click();
     await expect(target).toBeVisible();
     if (scope === 'task')
       await expect(
-        panel.getByLabel('Your answer', { exact: true }),
+        panel.getByLabel('Add input for the next turn', { exact: true }),
       ).toHaveValue(draft);
   });
 }

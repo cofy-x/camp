@@ -28,7 +28,9 @@ func startTask(t *testing.T, s *Store, actor context.Context, room Room, agents 
 	for _, a := range agents {
 		ids = append(ids, a.ID)
 	}
-	task, e := s.CreateTask(actor, room.ID, CreateTaskInput{RequestID: newID(), Goal: "Prepare and review a useful document.", ParticipantAgentIDs: ids, FirstAgentID: agents[0].ID}, roomBudget)
+	budget := orchestration.WorkBudget{}.WithDefaults()
+	budget.MaxModelRequests += 12 // Leave capacity for explicit continuation.
+	task, e := startStoredSession(s, actor, room.ID, orchestration.WorkItemInput{Budget: budget, RequestID: newID(), Goal: "Prepare and review a useful document.", ParticipantAgentIDs: ids, FirstAgentID: agents[0].ID}, roomBudget)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -98,7 +100,7 @@ func TestTaskHandoffDraftAndIndependentPublication(t *testing.T) {
 		t.Fatal(task, resource)
 	}
 	inbox, _ := s.ListInbox(admin)
-	if len(inbox) != 1 || inbox[0].Kind != "task_finished" || inbox[0].TaskID != task.ID {
+	if len(inbox) != 1 || inbox[0].Kind != "work_item_attention" || inbox[0].WorkItemID != task.WorkItemID {
 		t.Fatal("intermediate notifications leaked", inbox)
 	}
 	publications, _ := s.ListPublications(ctx, room.ResourceID, 0)
@@ -111,7 +113,7 @@ func TestTaskWaitingQuestionFirstAnswerAndFiniteBudget(t *testing.T) {
 	task := startTask(t, s, admin, room, writer, reviewer)
 	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: "ask", Kind: "ask_person", Question: "Which title?", Options: []string{"A", "B"}})
 	task, _ = s.GetTask(ctx, task.ID)
-	if task.Status != "waiting_for_person" || task.ActiveRunID != "" || task.ActiveAttemptID != "" {
+	if task.Status != "waiting_for_person" || task.ActiveRunID != "" {
 		t.Fatal(task)
 	}
 	if _, e := s.AcquirePublicationLease(ctx, room.ResourceID); e != nil {
@@ -451,4 +453,13 @@ func TestTaskPublicationRevocationIsStickyAndReaderCompletionDoesNotWrite(t *tes
 			t.Fatal("reader created a write publication", publications)
 		}
 	})
+}
+
+func startStoredSession(s *Store, ctx context.Context, room string, in orchestration.WorkItemInput, b orchestration.ExecutionBudget) (CollaborationTask, error) {
+	in.Start = true
+	w, err := s.CreateWorkItem(ctx, room, in, b)
+	if err != nil {
+		return CollaborationTask{}, err
+	}
+	return s.GetTask(ctx, w.ActiveTaskID)
 }

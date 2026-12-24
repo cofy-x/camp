@@ -15,7 +15,7 @@ import {
 } from '../workspace/api';
 import { findRunReply } from '../workspace/runMessages';
 import { taskSummaryPath, type TaskSummary } from '../collaboration/api';
-import type { SourceEvent } from '../source-events/api';
+import type { WorkSource } from '../source-events/api';
 import { roomPoliciesPath, type RoomPolicies } from '../automation/api';
 import {
   workItemDetailPath,
@@ -36,7 +36,7 @@ type Selection =
       agentId?: string;
       request?: number;
       sourceMessage?: Message;
-      sourceEvent?: SourceEvent;
+      sourceEvent?: WorkSource;
     }
   | {
       kind: 'item';
@@ -102,21 +102,20 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
     ? { available: false, reason: statusRead.error, retry: statusRead.refresh }
     : statusRead.data;
   const taskRead = useRead<TaskSummary>(
-    inspection.taskId ? taskSummaryPath(inspection.taskId) : null,
+    inspection.runId && inspection.taskId
+      ? taskSummaryPath(inspection.taskId)
+      : null,
   );
   const task = taskRead.data?.task;
   const activeRoomId =
-    selection.kind === 'list'
-      ? home
-        ? defaultRoomId
-        : (task?.roomId ?? '')
-      : selection.roomId;
+    selection.kind === 'list' ? (home ? defaultRoomId : '') : selection.roomId;
   const taskMismatch =
     task &&
     selection.kind === 'item' &&
     Boolean(
+      task.id !== inspection.taskId ||
       (selection.roomId && task.roomId !== selection.roomId) ||
-      (task.workItemId && task.workItemId !== selection.id),
+      task.workItemId !== selection.id,
     );
   const inspectionReady = Boolean(task && activeRoomId && !taskMismatch);
   const membersRead = useRead<{ members: Agent[] }>(
@@ -205,7 +204,6 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
     if (
       !intent.newWork &&
       !intent.workItemId &&
-      !intent.taskId &&
       !intent.sourceMessage &&
       !intent.sourceEvent
     ) {
@@ -215,7 +213,7 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
       setCursor('');
       setPrevious([]);
     }
-    setInspection({ taskId: intent.taskId ?? '', runId: '' });
+    setInspection({ taskId: '', runId: '' });
     if (intent.newWork || intent.sourceMessage || intent.sourceEvent) {
       setSelection((current) => ({
         kind: 'create',

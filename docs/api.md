@@ -125,7 +125,7 @@ The webhook endpoint is a separate route tree, with the same HTTPS/localhost tra
 
 Recovery preparation uses the current enabled, identity-pinned source revision. Its stable key is the source and canonical delivery GUID. `prepared:true` means the intent was newly committed. An existing intent or receipt returns `prepared:false`. Camp stores the preparing actor and intent timestamp. The signed webhook remains the only way to record the original. A recorded intent makes its newly accepted original observation-only, including when a source credential has rotated. The operator owns any external redelivery. See [source recovery](github.md#reconcile-missed-deliveries).
 
-Task POST `/api/rooms/:id/tasks?view=summary` additionally accepts optional `sourceEventId`. The ID must select a pending event in this Room from a currently enabled source. Normal task permission, participant, route and model checks still apply. The human-authored `goal` stays separate from the complete source context copied into the input log. The response task and admission trigger retain `sourceEventId`. Confirmation, inputs, work admission and receipts commit atomically; failure leaves the event pending. This adds no authority to external sender identities and leaves old task request hashes unchanged.
+Use `POST /api/rooms/:id/work-items` with `start:true` and `githubEventId` to accept a pending observation from an enabled source in this Room. The matching evidence key is `github:<eventId>`. The human goal stays separate from the untrusted original, which enters the session input log once. Confirmation, Work, inputs, first Run and receipt commit together. A failed start leaves the event pending.
 
 ## Feishu observation
 
@@ -226,7 +226,7 @@ The existing defaults read includes optional personal `project` settings. Work c
 
 Runner preflight takes one `completion` value (`automatic` or `human`) and one `agentId` per selected participant. It observes Room membership, effective Agent routes, current Runner grants and automatic completion support. Temporarily offline or busy authorized Runners can still receive queued work. The read creates no grant and performs no network or model call. The execution transaction rechecks the actual participants and current authority.
 
-Creation accepts up to 20 distinct same-Room `evidenceIds`, an optional enabled Auto rule owned by the creator in this Room with both `policyId` and the current `policyRevision`, `sourceEventId` or `messageId`, explicit `follow`, and explicit `start` with participants/first Agent. Recording alone starts no work. Source association, explicit conversation following, initial finite execution and the creation receipt commit together; a failure leaves no partial matter or task. Source identity and Room membership are rechecked inside the transaction. Exact replay returns the original receipt before later state checks.
+Creation accepts up to 20 distinct same-Room `evidenceIds`, an optional enabled Auto rule owned by the creator in this Room with both `policyId` and the current `policyRevision`, `sourceEventId` or `messageId`, explicit `follow`, and explicit `start` with participants/first Agent. Recording alone starts no work. Only a start may include a lower turn cap (`maxTurns`), `threadRootId`, frozen `references` or a pending `githubEventId`. The session ID is returned as `item.activeTaskId`. Source association, explicit conversation following, initial finite execution and the creation receipt commit together; a failure leaves no partial matter or task. Source identity and Room membership are rechecked inside the transaction. Exact replay returns the original receipt before later state checks.
 
 Default cumulative ceilings are 12 assessments, 4 tasks, 96 model requests, 16 external dispatch attempts and 8 timer follow-ups. Maxima are 1000, 100, 9600, 1000 and 100 respectively; follow-ups alone may be zero. New source policies expose the same `itemBudget`; existing matters retain their own saved ceilings. Policy edits and daily resets do not refill matters. Work proposes 12 executing rounds and up to 96 requests for an explicit task, bounded by remaining matter allowance; a selected policy supplies its own smaller task limits. `usage.reservedModelRequests` includes spent requests and outstanding reservations. A final completed, cancelled or interrupted task releases only its unspent reservation once; its original grant and charged requests remain unchanged. The UI reports outstanding reservations separately from used requests. Ended tasks cannot resume or spend released capacity.
 
@@ -234,7 +234,7 @@ The route selects the action. Send `requestId`, the expected Work `revision` and
 
 | Action | Purpose |
 | --- | --- |
-| `start`, `answer`, `answer_continue` | Start a finite Task, answer the visible question or record an answer and continue |
+| `start`, `answer`, `answer_continue` | Start a bounded session, answer the visible question or record an answer and continue |
 | `wait`, `request_judgment`, `ignore` | Schedule a follow-up, ask a person a `question` or record that no action was taken |
 | `attach`, `follow`, `unfollow`, `delegate` | Link evidence, manage a conversation subscription or change the delegated rule |
 | `attach_file` | Attach a specific shared file version to this Work item |
@@ -494,31 +494,26 @@ SourceImport has its own durable identity and revocation, not a Run or model cal
 
 The enrollment code is the only secret needed to connect a new local build. Follow [Runner setup](native-runner.md) on the machine that will run the work.
 
-## Collaborations
+## Work execution sessions
 
-Any enabled member can start a task, add inputs and answer an open question. Only requester/admin can cancel, continue, add allowance or refresh inactive participants. All task drafts/results remain team-visible.
+The `tasks` resources expose Work-owned session metadata, history, context input and explicit recovery. Start through Work creation or the Work `start` action. Send answers to `/api/work-items/:id/actions/answer` with `requestId`, Work `revision`, `taskId`, `taskRevision`, `questionId` and `content`. Stop through the Work `stop` action with its expected revision. Session and Run IDs support inspection. The private Runner lease never appears in public Run responses.
 
 | Method | Path | Contract |
 | --- | --- | --- |
-| POST | `/api/rooms/:id/tasks` | `{requestId,goal,participantAgentIds,firstAgentId,threadRootId?,references?}` → `{task}` |
 | GET | `/api/rooms/:id/tasks` | `{tasks}` |
 | GET | `/api/tasks/:id` | `{task,recoveryRun}` with bounded metadata and the current recovery candidate, if any |
 | GET | `/api/tasks/:id/inputs` | `{items,through,nextAfter,hasMore}`; `after?,through?,limit?` |
 | GET | `/api/tasks/:id/runs` | `{items,nextCursor}`; `cursor?,limit?` |
 | POST | `/api/tasks/:id/inputs` | `{requestId,content}` |
-| POST | `/api/tasks/:id/answers` | `{requestId,revision,questionId,content}` |
 | POST | `/api/tasks/:id/continue` | `{requestId,revision,agentId?,content?,addTurns?,addModelRequests?,fromLatest?,fromRunId?,participantAgentIds?,refreshModelSettings?}` |
-| POST | `/api/tasks/:id/cancel` | `{requestId,revision}` |
-
-Room history uses `GET /api/rooms/:id/tasks?view=page&cursor=...`, returning `{tasks,nextCursor}`. Pages seek newest first by `(createdAt,id)`, contain at most 20 whole display summaries and 320 KiB of encoded JSON including its newline, and omit frozen grants, instructions, input originals and execution output. `attention=1` filters unresolved Task states before paging, so old unresolved Tasks remain discoverable. Cursors bind the Room and attention filter; a refresh starts at the newest records. The Dashboard requests history only when it is opened, and reads attention independently. Visible-message Task links come from the conversation activity batch rather than this history list. Invalid or duplicate page parameters return `invalid_page` (400).
 
 Task lists and mutations also accept `view=summary`, omitting `task.inputs` and full Run snapshots. Metadata includes `inputRevision` (highest committed input), `inputBytes` (original content bytes) and `coveredInputRevision` (prefix included in accepted successful rounds). Input pages contain whole originals with task-local `seq` and the original Message ID, author, content and timestamp. Omit `through` to capture the current input frontier; carry it on subsequent pages. `after` is exclusive and `through` inclusive. Pages are capped at 20 entries and 64 KiB of encoded JSON, including escaping; they never truncate an input. Run pages contain bounded display metadata, ordered by creation time and ID, with an opaque task-scoped keyset cursor. Both endpoints require the same enabled-member visibility as task detail. Invalid bounds/cursors return `invalid_page` (400).
 
 Task reads and mutations always return metadata. The Dashboard reads originals and round summaries through separate pages. A single input is limited to 8192 bytes. Each round freezes an interval beginning after the last contiguous successful coverage. Additional inputs remain pending for the next authorized round. Pending mutations retain the same body and request ID after reload.
 
-Operations return `{task}` and persist user/scope/request receipts. Identical replay precedes later revision/status checks; changed content conflicts. Presentation does not change the request hash. New receipts reference their original input frontier; legacy receipt bytes remain unchanged. Replay never appends inputs admitted after that receipt. Answers are first-valid-submission wins. Initial allowance is **6 executing rounds and 24 model requests**; one explicit continuation can add at most 24 rounds and 96 requests. Waiting consumes neither. Effective per-Run limits remain in [model configuration](dsh.md#configuration-and-budgets).
+Operations return `{task}` and persist user/scope/request receipts. Identical replay precedes later revision/status checks; changed content conflicts. Presentation does not change the request hash. New receipts reference their original input frontier; legacy receipt bytes remain unchanged. Replay never appends inputs admitted after that receipt. Answers are first-valid-submission wins. The default manual session allows up to 12 turns and 96 model requests, subject to the remaining Work and policy limits. One explicit continuation can add at most 24 rounds and 96 requests. Waiting consumes neither. Effective per-Run limits remain in [model configuration](dsh.md#configuration-and-budgets).
 
-States are `queued`, `running`, `waiting_for_person`, `needs_attention`, `publishing`, `completed`, `cancelling`, `cancelled`, `interrupted`. A supplied participant set on continuation explicitly refreshes Agent configurations/routes; ordinary continuation keeps the old grant. Each round freezes inputs/checkpoint. Intermediate Runs use `checksDeferred` and do not publish Room files. Final publication requires checks, cleanup, current authority and original shared-baseline CAS. Conflict retains the draft; `fromLatest` explicitly rebases work with the old draft as read-only evidence, without automatic merging. See [task lifecycle](architecture.md#collaboration-tasks).
+States are `queued`, `running`, `waiting_for_person`, `needs_attention`, `publishing`, `completed`, `cancelling`, `cancelled`, `interrupted`. A supplied participant set on continuation explicitly refreshes Agent configurations/routes; ordinary continuation keeps the old grant. Each round freezes inputs/checkpoint. Intermediate Runs use `checksDeferred` and do not publish Room files. Final publication requires checks, cleanup, current authority and original shared-baseline CAS. Conflict retains the draft; `fromLatest` explicitly rebases work with the old draft as read-only evidence, without automatic merging. See [task lifecycle](architecture.md#work-execution-sessions).
 
 `refreshModelSettings:true` explicitly selects the current trusted model configuration and per-Run limits for future rounds. Omission/false retains the original task configuration. The choice requires the normal requester/admin continuation authority, is part of its canonical receipt, and appends the existing finite continuation Mandate. It never rewrites earlier Runs, resets usage or increases cumulative ceilings; those require the existing explicit additional-allowance fields. Receipt replay precedes current-setting checks, including when today's connection is unavailable.
 

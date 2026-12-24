@@ -22,6 +22,16 @@ func (m *Manager) OperateWorkItem(ctx context.Context, id string, in orchestrati
 	}
 	w, err := m.store.OperateWorkItem(ctx, id, in, budget)
 	if err == nil {
+		// Interrupt local work only after the durable stop has committed.
+		// The scheduler also observes the cancellation after a restart.
+		if in.Kind == "stop" && w.ActiveTaskID != "" {
+			m.stopTaskPreparation(w.ActiveTaskID)
+			if session, e := m.store.GetTask(ctx, w.ActiveTaskID); e == nil && session.WorkItemID == w.ID && session.ActiveRunID != "" {
+				if lease, e := m.store.GetRunAttempt(ctx, session.ActiveRunID); e == nil {
+					m.stopProxy(lease.ID)
+				}
+			}
+		}
 		m.Wake()
 	}
 	return w, err
@@ -33,6 +43,9 @@ func (m *Manager) CreateWorkItem(ctx context.Context, room string, in orchestrat
 	}
 	if !in.Start {
 		return m.store.CreateWorkItem(ctx, room, in, orchestration.ExecutionBudget{})
+	}
+	if err := m.validateReferenceFiles(ctx, room, in.References); err != nil {
+		return orchestration.WorkItem{}, err
 	}
 	budget, err := m.executionBudget()
 	if err != nil {

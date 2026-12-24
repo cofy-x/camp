@@ -19,45 +19,11 @@ func validTaskView(w http.ResponseWriter, r *http.Request) bool {
 func (a *API) taskRoutes(mux *http.ServeMux) {
 	register := func(route string, h http.HandlerFunc) { mux.HandleFunc(route, a.authorizeRoute(route, h)) }
 	register("GET /api/rooms/{id}/tasks", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("view") == "page" {
-			query := r.URL.Query()
-			for key, values := range query {
-				if len(values) != 1 || (key != "view" && key != "cursor" && key != "attention") {
-					writeError(w, 400, "invalid_page", "Choose one collaboration page.")
-					return
-				}
-			}
-			if len(query.Get("cursor")) > 684 || (query.Has("attention") && query.Get("attention") != "1") {
-				writeError(w, 400, "invalid_page", "Choose a valid collaboration page.")
-				return
-			}
-			page, err := a.store.RoomTasksPage(r.Context(), r.PathValue("id"), query.Get("cursor"), query.Has("attention"))
-			a.respond(w, r, page, err)
-			return
-		}
-
 		if !validTaskView(w, r) {
 			return
 		}
 		tasks, err := a.store.ListRoomTasks(r.Context(), r.PathValue("id"))
 		a.respond(w, r, map[string]any{"tasks": tasks}, err)
-	})
-	register("POST /api/rooms/{id}/tasks", func(w http.ResponseWriter, r *http.Request) {
-		if !validTaskView(w, r) {
-			return
-		}
-		var in storage.CreateTaskInput
-		if !decode(w, r, &in, 64<<10) {
-			return
-		}
-
-		service := a.remote
-		if service == nil {
-			writeError(w, 503, "execution_unavailable", "Remote collaboration is not configured.")
-			return
-		}
-		task, err := service.CreateTask(r.Context(), r.PathValue("id"), in)
-		a.respond(w, r, map[string]any{"task": task}, err)
 	})
 	register("GET /api/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if !validTaskView(w, r) {
@@ -106,7 +72,7 @@ func (a *API) taskRoutes(mux *http.ServeMux) {
 		page, err := a.store.TaskRunsPage(r.Context(), r.PathValue("id"), r.URL.Query().Get("cursor"), int(limit))
 		a.respond(w, r, page, err)
 	})
-	for _, action := range []string{"inputs", "answers", "continue", "cancel"} {
+	for _, action := range []string{"inputs", "continue"} {
 		register("POST /api/tasks/{id}/"+action, func(w http.ResponseWriter, r *http.Request) {
 			if !validTaskView(w, r) {
 				return

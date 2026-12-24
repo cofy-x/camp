@@ -19,7 +19,7 @@ func createAutomationTask(ctx context.Context, q *sqlgen.Queries, c orchestratio
 	if w == nil || w.PolicyID != p.ID || w.OwnerUserID != p.OwnerUserID || w.RoomID != p.RoomID || a.Outcome != "execute" || !p.Enabled || p.Mode != "auto" {
 		return CollaborationTask{}, problem("invalid_task", "An automatic task requires an accepted automatic policy decision.")
 	}
-	in := CreateTaskInput{Goal: strings.TrimSpace(a.Goal), ParticipantAgentIDs: p.ParticipantAgentIDs, FirstAgentID: p.FirstAgentID}
+	in := orchestration.SessionInput{Goal: strings.TrimSpace(a.Goal), ParticipantAgentIDs: p.ParticipantAgentIDs, FirstAgentID: p.FirstAgentID}
 	if len(c.Events) == 0 {
 		return CollaborationTask{}, problem("invalid_task", "An automatic task requires immutable source evidence.")
 	}

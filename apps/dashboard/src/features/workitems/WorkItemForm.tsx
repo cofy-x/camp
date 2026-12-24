@@ -7,7 +7,7 @@ import { useGlobalWorkDraft } from './GlobalWorkDraft';
 import { useAccount } from '../../team/AuthContext';
 import { DraftRecovery } from '../../team/DraftRecovery';
 import type { Agent, Message } from '../workspace/api';
-import type { SourceEvent } from '../source-events/api';
+import type { WorkSource } from '../source-events/api';
 import type { AutomationPolicy } from '../automation/api';
 import { useWorkItemOperation } from './useWorkItemOperation';
 import { WorkCreationOptions } from './WorkCreationOptions';
@@ -41,7 +41,7 @@ interface FormProps {
   members: Agent[];
   policies: AutomationPolicy[];
   defaultAgentId?: string;
-  sourceEvent?: SourceEvent;
+  sourceEvent?: WorkSource;
   sourceMessage?: Message;
   availability?: WorkAvailability;
   onCreated: (item: WorkItem, fromRoom: string) => void;
@@ -102,7 +102,7 @@ function WorkFields({
   const [edited, setEdited] = useState(false);
   const assignedAgent = edited ? undefined : assignedAgentId;
   const initial = {
-    delegate: false,
+    delegate: Boolean(sourceEvent?.githubEventId),
     completionMode: 'automatic' as const,
     completionCriteria: '',
     evidenceIds: sourceEvent ? [sourceEvent.id] : [],
@@ -296,6 +296,7 @@ function WorkFields({
     if (delegating) {
       Object.assign(input, {
         start,
+        githubEventId: start ? sourceEvent?.githubEventId : undefined,
         completionMode: values.completionMode,
         githubDelivery: values.githubDelivery,
         projectRevision: usesProject ? values.projectRevision : undefined,
@@ -374,6 +375,13 @@ function WorkFields({
                   sourceEvent?.preview}
               </p>
             </details>
+            {sourceEvent?.githubEventId && (
+              <p>
+                {delegating
+                  ? 'Starting this work accepts the GitHub event. Saving for later leaves it pending.'
+                  : 'Tracking alone leaves this GitHub event pending.'}
+              </p>
+            )}
             <Checkbox
               label={followLabel}
               checked={values.follow ?? false}

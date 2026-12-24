@@ -77,7 +77,7 @@ func TestWorkReservationMigrationPreservesChargedUsageTasksAndReceipts(t *testin
 		if e != nil {
 			return e
 		}
-		if _, e = startWorkExecution(actor, q, &w, []string{writer.ID}, writer.ID, "", "retained-work", strings.Repeat("f", 64), roomBudget); e != nil {
+		if _, e = startWorkExecution(actor, q, &w, orchestration.SessionInput{ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, "", "retained-work", strings.Repeat("f", 64), roomBudget); e != nil {
 			return e
 		}
 		if e = saveWorkItem(actor, q, &w); e != nil {

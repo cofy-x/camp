@@ -9,7 +9,7 @@ import type { DesktopAPI } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
 import { writeStored } from '../../shared/tabState';
-import type { SourceEvent } from '../source-events/api';
+import type { WorkSource } from '../source-events/api';
 import {
   workspaceApi,
   type Message,
@@ -34,7 +34,7 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
     [],
   );
   const view = useWorkspaceView();
-  const { panel, setPanel, setInspect, setTaskId, setReviewId } = view;
+  const { panel, setPanel, setInspect, setReviewId } = view;
   const [managementView, setManagementView] = useState<'settings' | 'activity'>(
     'settings',
   );
@@ -78,9 +78,8 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
       setManagementRequest((value) => value + 1);
       setPanel('automation');
     } else {
-      setPanel(intent.taskId ? 'tasks' : intent.reviewId ? 'reviews' : 'chat');
+      setPanel(intent.reviewId ? 'reviews' : 'chat');
     }
-    setTaskId(intent.taskId ?? '');
     setReviewId(
       intent.reviewId ?? '',
       intent.reviewRevision === undefined && intent.reviewCommit === undefined
@@ -89,7 +88,7 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
       intent.reviewRevision,
       intent.reviewCommit,
     );
-    setInspect(intent.taskId ? '' : (intent.runId ?? ''));
+    setInspect(intent.runId ?? '');
     if (intent.handoff) {
       try {
         prepareHandoff(
@@ -124,12 +123,7 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
         );
       }
     }
-    if (
-      intent.messageId &&
-      !intent.reviewId &&
-      !intent.taskId &&
-      !intent.threadId
-    )
+    if (intent.messageId && !intent.reviewId && !intent.threadId)
       void workspaceApi
         .message(intent.roomId, intent.messageId)
         .then(async ({ message }) => {
@@ -166,7 +160,6 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
     setInspect,
     setPanel,
     setReviewId,
-    setTaskId,
   ]);
 
   // Deferred work may finish after another Team destination or window has taken focus.
@@ -227,7 +220,7 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
     });
   }
 
-  function openWork(id = '', event?: SourceEvent) {
+  function openWork(id = '', event?: WorkSource) {
     if (!room) return;
     navigationRequest.current++;
     void team.navigate({

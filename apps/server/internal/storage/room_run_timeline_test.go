@@ -213,9 +213,6 @@ func TestSummaryReadsSeekByRoomOrID(t *testing.T) {
 	if _, err := s.RoomRunTimeline(ctx, room.ID, "", 1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RoomTasksPage(ctx, room.ID, "", true); err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
 		name    string
 		indexes []string
@@ -223,7 +220,6 @@ func TestSummaryReadsSeekByRoomOrID(t *testing.T) {
 	}{
 		{"GetRunSummary", []string{"sqlite_autoindex_runs_1"}, []any{run.ID}},
 		{"RoomRunTimelinePage", []string{"runs_room"}, []any{room.ID, "", "", run.CreatedAt, run.ID, 2}},
-		{"RoomTaskListPage", []string{"tasks_room", "task_attention_window"}, []any{room.ID, "~", "~", roomTaskPageLimit + 1, true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			i := slices.IndexFunc(queries, func(query string) bool { return strings.HasPrefix(query, "-- name: "+tc.name+" ") })

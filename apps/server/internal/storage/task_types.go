@@ -29,7 +29,7 @@ type TaskInput struct {
 // authorization. Shared-resource publication is a separate durable transition.
 type CollaborationTask struct {
 	orchestration.TaskState
-	WorkItemID                 string            `json:"workItemId,omitempty"`
+	WorkItemID                 string            `json:"workItemId"`
 	WorkItemCompletionCriteria string            `json:"workItemCompletionCriteria,omitempty"`
 	ID                         string            `json:"id"`
 	RoomID                     string            `json:"roomId"`
@@ -49,14 +49,4 @@ type CollaborationTask struct {
 	References                 []Reference       `json:"references"`
 	CreatedAt                  string            `json:"createdAt"`
 	UpdatedAt                  string            `json:"updatedAt"`
-}
-
-type CreateTaskInput struct {
-	RequestID           string           `json:"requestId"`
-	SourceEventID       string           `json:"sourceEventId,omitempty"`
-	Goal                string           `json:"goal"`
-	ParticipantAgentIDs []string         `json:"participantAgentIds"`
-	FirstAgentID        string           `json:"firstAgentId"`
-	ThreadRootID        string           `json:"threadRootId"`
-	References          []ReferenceInput `json:"references"`
 }

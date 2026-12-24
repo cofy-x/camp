@@ -645,7 +645,6 @@ test('work details lead with results, preserve failure evidence, and keep techni
       resourceId: room.resourceId,
       runnerId: `runner-${kind}-${randomUUID()}`,
       runnerName: 'Design Studio Runner',
-      attemptId: `attempt-${kind}-${randomUUID()}`,
       prompt: message.content,
       references: [],
       status: kind === 'unchanged' ? 'succeeded' : 'failed',
@@ -862,7 +861,6 @@ test('work details lead with results, preserve failure evidence, and keep techni
     for (const identity of [
       run.id,
       run.runnerId!,
-      run.attemptId!,
       run.baselineCommit,
       run.resultCommit,
     ]) {
@@ -929,7 +927,6 @@ test('work details lead with results, preserve failure evidence, and keep techni
     expect(diagnostics.run).toMatchObject({
       id: run.id,
       runnerId: run.runnerId,
-      attemptId: run.attemptId,
       baselineCommit: run.baselineCommit,
       resultCommit: run.resultCommit,
       configuredLimits: {
@@ -1077,7 +1074,6 @@ test('a member can stop work from details, recover a failed request, and keep th
       resourceId: room.resourceId,
       runnerId: `runner-${randomUUID()}`,
       runnerName: 'Editorial Runner',
-      attemptId: `attempt-${randomUUID()}`,
       prompt: message.content,
       references: [],
       status: 'running',

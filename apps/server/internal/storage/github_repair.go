@@ -132,7 +132,7 @@ func startGitHubRepair(ctx context.Context, q *sqlgen.Queries, w *orchestration.
 	if err = insertWorkFact(ctx, q, w, ev); err != nil {
 		return err
 	}
-	task, err := createWorkTask(ctx, q, w, CreateTaskInput{Goal: w.Goal, ParticipantAgentIDs: d.ParticipantAgentIDs, FirstAgentID: d.FirstAgentID}, budget, taskCreation{RequesterUserID: w.OwnerUserID, OriginAuthorKind: "system", OriginAuthorName: "Automatic repair", MaxTurns: turns, MaxModelRequests: requests})
+	task, err := createWorkTask(ctx, q, w, orchestration.SessionInput{Goal: w.Goal, ParticipantAgentIDs: d.ParticipantAgentIDs, FirstAgentID: d.FirstAgentID}, budget, taskCreation{RequesterUserID: w.OwnerUserID, OriginAuthorKind: "system", OriginAuthorName: "Automatic repair", MaxTurns: turns, MaxModelRequests: requests})
 	if err != nil {
 		return err
 	}

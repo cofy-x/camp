@@ -33,7 +33,10 @@ func getLegacyRun(ctx context.Context, s *Store, id string) (Run, error) {
 	return runFromSnapshot(raw)
 }
 func saveLegacyRun(ctx context.Context, q *sqlgen.Queries, run Run) error {
-	raw, err := json.Marshal(run)
+	raw, err := json.Marshal(struct {
+		Run
+		LeaseID string `json:"attemptId,omitempty"`
+	}{run, run.AttemptID})
 	if err != nil {
 		return err
 	}

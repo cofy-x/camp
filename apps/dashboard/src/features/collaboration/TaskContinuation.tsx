@@ -34,7 +34,7 @@ export function TaskContinuation({
   } = controller;
   return (
     <fieldset className="collaboration-form" disabled={mutationLocked}>
-      <legend>Continue collaboration</legend>
+      <legend>Continue work</legend>
       <p className="collaboration-budget">
         Used {task.turnsUsed} of {task.maxTurns} turns and{' '}
         {task.modelRequestsUsed} of {task.maxModelRequests} model requests.

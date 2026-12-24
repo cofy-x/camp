@@ -127,17 +127,16 @@ func (q *Queries) GetRunStreamIdentity(ctx context.Context, id string) (GetRunSt
 	return i, err
 }
 
-const getTaskAttemptState = `-- name: GetTaskAttemptState :one
+const getSessionRunState = `-- name: GetSessionRunState :one
 SELECT CAST(json_object('id',id,'status',status,
  'activeRunId',coalesce(json_extract(snapshot,'$.activeRunId'),''),
- 'activeAttemptId',coalesce(json_extract(snapshot,'$.activeAttemptId'),''),
  'draftFence',coalesce(json_extract(snapshot,'$.draftFence'),0),
  'checkpointCommit',coalesce(json_extract(snapshot,'$.checkpointCommit'),'')) AS TEXT)
 FROM collaboration_tasks WHERE id=?
 `
 
-func (q *Queries) GetTaskAttemptState(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRowContext(ctx, getTaskAttemptState, id)
+func (q *Queries) GetSessionRunState(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getSessionRunState, id)
 	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err

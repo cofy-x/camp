@@ -245,10 +245,14 @@ export async function cancelTestTasks({
       )
     )
       continue;
-    const route = `/api/tasks/${id(task.id)}/cancel?view=summary`;
+    if (!task.workItemId) continue;
+    const workPath = `/api/work-items/${id(task.workItemId)}`;
+    const { item } = await api(workPath);
+    if (item.activeTaskId !== task.id) continue;
+    const route = workPath + '/actions/stop';
     const body = {
       requestId: randomUUID(),
-      revision: task.revision,
+      revision: item.revision,
     };
     const reservation = {
       sequence: ledger.value.requests.length + 1,

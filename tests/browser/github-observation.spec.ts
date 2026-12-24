@@ -1,13 +1,14 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import type { GitHubSource } from '../../apps/dashboard/src/features/github/api';
-import type { Task } from '../../apps/dashboard/src/features/collaboration/api';
+
 import {
   openRoomMore,
   openApp,
   createRoom,
   mutate,
   signIn,
+  work,
   workspace,
 } from './team-helpers';
 import { watchPageErrors } from './page-errors';
@@ -268,7 +269,7 @@ test('signed observations keep one pending original @work-loop', async ({
   await item.click();
   await expect(
     panel(page).getByRole('button', {
-      name: 'Start collaboration…',
+      name: 'New work…',
       exact: true,
     }),
   ).toBeDisabled();
@@ -392,132 +393,68 @@ test('confirming an event preserves the exact task request across an uncertain r
   );
   expect(response.ok).toBe(true);
   const { eventId } = (await response.json()) as { eventId: string };
-  const { user } = await (await page.request.get('/api/auth/status')).json();
-  const now = new Date().toISOString();
-  const task: Task = {
-    id: `github-task-${randomUUID()}`,
-    roomId: room.id,
-    sourceEventId: eventId,
-    threadRootId: '',
-    originMessageId: '',
-    resourceId: room.resourceId,
-    requestedByUserId: user.id,
-    goal: 'Prepare a concise fix proposal.',
-    status: 'queued',
-    revision: 1,
-    participants: [{ agent, runnerId: '', runnerName: '' }],
-    currentAgentId: agent.id,
-    activeRunId: '',
-    baseSharedCommit: '',
-    checkpointCommit: '',
-    publishedCommit: '',
-    error: '',
-    summary: '',
-    turnsUsed: 0,
-    maxTurns: 6,
-    modelRequestsUsed: 0,
-    maxModelRequests: 24,
-    inputRevision: 1,
-    inputBytes: 100,
-    coveredInputRevision: 0,
-    createdAt: now,
-    updatedAt: now,
-  };
+  const goal = 'Prepare a concise fix proposal.';
+  await page.route(`**/api/rooms/${room.id}/work-execution?*`, (route) =>
+    route.fulfill({ json: {} }),
+  );
   const bodies: Record<string, unknown>[] = [];
-  let available = true;
   await page.route('**/api/workspace/status', (route) =>
     route.fulfill({
       json: {
-        available,
-        reason: available ? '' : 'Configure a model first.',
+        available: true,
         budget: { maxTokens: 4096, maxSteps: 8, timeoutSeconds: 180 },
         maxConcurrent: 2,
       },
     }),
   );
-  // Browser-only task response fixture; storage/HTTP tests exercise the actual
-  // atomic confirmation, and no provider is configured in this browser Server.
-  await page.route(`**/api/rooms/${room.id}/tasks?*`, async (route) => {
+  await page.route(`**/api/rooms/${room.id}/work-items`, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
-    bodies.push(route.request().postDataJSON() as Record<string, unknown>);
-    if (bodies.length === 1) return route.abort('failed');
-    return route.fulfill({ json: { task } });
+    bodies.push(route.request().postDataJSON());
+    return route.abort('failed');
   });
-  await page.route(`**/api/tasks/${task.id}?*`, (route) =>
-    route.fulfill({ json: { task } }),
-  );
-  await page.route(`**/api/tasks/${task.id}/inputs?*`, (route) =>
-    route.fulfill({
-      json: { items: [], through: 1, nextAfter: null, hasMore: false },
-    }),
-  );
-  await page.route(`**/api/tasks/${task.id}/runs?*`, (route) =>
-    route.fulfill({ json: { items: [], nextCursor: '' } }),
-  );
-  // Availability was read before the browser-only execution fixture existed.
-  // Reload with all fixtures installed rather than waiting for an idle poll.
   await errors.reload();
-  await openApp(page, 'Discussion');
-  await openEvents(page);
-  await panel(page).getByRole('button', { name: 'Refresh Events' }).click();
-  await panel(page)
-    .getByRole('button', { name: new RegExp(title) })
-    .click();
-  await panel(page)
-    .getByRole('button', { name: 'Start collaboration…', exact: true })
-    .click();
-  const form = workspace(page).getByRole('region', {
-    name: 'Start collaboration',
-    exact: true,
-  });
-  await form.getByLabel('Shared goal').fill(task.goal);
-  await form
-    .getByRole('checkbox', { name: 'Observation Writer', exact: true })
-    .check();
+
+  async function open() {
+    await openApp(page, 'Discussion');
+    await openEvents(page);
+    await panel(page)
+      .getByRole('button', { name: new RegExp(title) })
+      .click();
+    await panel(page)
+      .getByRole('button', { name: 'New work…', exact: true })
+      .click();
+    return work(page).getByRole('form', { name: 'New work', exact: true });
+  }
+
+  const form = await open();
+
+  await form.getByLabel('Change Agents').click();
+  const writer = form.getByRole('checkbox', { name: agent.name, exact: true });
+  await writer.check();
+  await form.getByLabel('Change Agents').click();
+  await form.getByLabel('What needs to happen?', { exact: true }).fill(goal);
   expect(bodies).toHaveLength(0);
-  await form
-    .getByRole('button', { name: 'Back to GitHub Event', exact: true })
-    .click();
-  await panel(page)
-    .getByRole('button', { name: 'Start collaboration…', exact: true })
-    .click();
-  await expect(form.getByLabel('Shared goal')).toHaveValue(task.goal);
-  await expect(
-    form.getByRole('checkbox', { name: 'Observation Writer', exact: true }),
-  ).toBeChecked();
-  await form
-    .getByRole('button', { name: 'Start collaboration', exact: true })
-    .click();
-  await expect(
-    form.getByRole('button', { name: 'Retry Start', exact: true }),
-  ).toBeVisible();
-  await expect(form.getByLabel('Shared goal')).toBeDisabled();
-  available = false;
-  await errors.reload();
-  await openApp(page, 'Discussion');
-  await openEvents(page);
-  await panel(page)
-    .getByRole('button', { name: new RegExp(title) })
-    .click();
-  await panel(page)
-    .getByRole('button', { name: 'Start collaboration…', exact: true })
-    .click();
-  await expect(form.getByLabel('Shared goal')).toHaveValue(task.goal);
-  await form.getByRole('button', { name: 'Retry Start', exact: true }).click();
-  await expect(
-    workspace(page).getByRole('region', {
-      name: 'Collaboration details',
-      exact: true,
-    }),
-  ).toBeVisible();
-  expect(bodies).toHaveLength(2);
-  expect(bodies[1]).toEqual(bodies[0]);
+  await form.getByRole('button', { name: 'Start work', exact: true }).click();
+  await expect.poll(() => bodies.length).toBe(1);
   expect(bodies[0]).toMatchObject({
-    sourceEventId: eventId,
-    goal: task.goal,
-    participantAgentIds: [agent.id],
-    firstAgentId: agent.id,
+    goal,
+    githubEventId: eventId,
+    sourceEventId: 'github:' + eventId,
+    start: true,
   });
+  expect(bodies[0].participantAgentIds).toContain(agent.id);
+  await expect(
+    form.getByRole('button', { name: 'Check status' }),
+  ).toBeVisible();
+  await errors.reload();
+  await open();
+  await expect(
+    form.getByLabel('What needs to happen?', { exact: true }),
+  ).toHaveValue(goal);
+  await expect(
+    form.getByRole('button', { name: 'Check status' }),
+  ).toBeVisible();
+  expect(bodies).toHaveLength(1);
   expect(errors.errors).toEqual([]);
 });
 
@@ -565,7 +502,7 @@ for (const backgroundRecovery of [false, true]) {
     await expect(panel(page).locator('.github-event-body')).toBeVisible();
     await expect(
       panel(page).getByRole('button', {
-        name: 'Start collaboration…',
+        name: 'New work…',
         exact: true,
       }),
     ).toBeDisabled();
@@ -591,7 +528,7 @@ for (const backgroundRecovery of [false, true]) {
     await expect(panel(page).getByRole('alert')).toHaveCount(0);
     await expect(
       panel(page).getByRole('button', {
-        name: 'Start collaboration…',
+        name: 'New work…',
         exact: true,
       }),
     ).toBeEnabled();
@@ -623,7 +560,7 @@ test('reading needs no execution setup and the authorization form keeps its bloc
   page.on('request', (request) => {
     if (
       request.method() === 'POST' &&
-      request.url().includes(`/rooms/${room.id}/tasks`)
+      request.url().includes(`/rooms/${room.id}/work-items`)
     )
       starts++;
   });
@@ -648,24 +585,15 @@ test('reading needs no execution setup and the authorization form keeps its bloc
   await expect(panel(page).getByRole('heading', { level: 2 })).toHaveCount(1);
   await expect(panel(page).locator('.github-event-body')).toBeVisible();
   await panel(page)
-    .getByRole('button', { name: 'Start collaboration…', exact: true })
+    .getByRole('button', { name: 'New work…', exact: true })
     .click();
-  const form = workspace(page).getByRole('region', {
-    name: 'Start collaboration',
-    exact: true,
-  });
-  await form
-    .getByRole('checkbox', { name: 'Observation Writer', exact: true })
-    .check();
+  const form = work(page).getByRole('form', { name: 'New work', exact: true });
   const status = await (await page.request.get('/api/workspace/status')).json();
   expect(status.available).toBe(false);
-  await expect(form.getByRole('alert')).toContainText(status.reason);
+  await expect(form).toContainText(status.reason);
   await expect(
-    form.getByRole('button', { name: 'Start collaboration', exact: true }),
+    form.getByRole('button', { name: 'Start work', exact: true }),
   ).toBeDisabled();
-  await expect(
-    form.getByRole('button', { name: 'Set Up Agent Work…', exact: true }),
-  ).toBeVisible();
   expect(starts).toBe(0);
   expect(errors.errors).toEqual([]);
 });

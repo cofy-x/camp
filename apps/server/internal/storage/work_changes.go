@@ -55,6 +55,9 @@ func (s *Store) CreateWorkItem(ctx context.Context, room string, in orchestratio
 			return e
 		}
 		sourceID := in.SourceEventID
+		if in.GitHubEventID != "" {
+			sourceID = "github:" + in.GitHubEventID
+		}
 		if sourceID == "" && in.MessageID == "" && in.Follow && len(in.EvidenceIDs) == 1 {
 			sourceID = in.EvidenceIDs[0]
 		}
@@ -62,7 +65,7 @@ func (s *Store) CreateWorkItem(ctx context.Context, room string, in orchestratio
 			return e
 		}
 		if in.Start {
-			if _, e = startWorkExecution(ctx, q, &out, in.ParticipantAgentIDs, in.FirstAgentID, "", in.RequestID, hash, b); e != nil {
+			if _, e = startWorkExecution(ctx, q, &out, orchestration.SessionInput{MaxTurns: in.MaxTurns, ParticipantAgentIDs: in.ParticipantAgentIDs, FirstAgentID: in.FirstAgentID, References: in.References, ThreadRootID: in.ThreadRootID, SourceEventID: in.GitHubEventID}, "", in.RequestID, hash, b); e != nil {
 				return e
 			}
 			if e = saveWorkItem(ctx, q, &out); e != nil {
@@ -185,7 +188,7 @@ func applyWorkChange(ctx context.Context, q *sqlgen.Queries, change *orchestrati
 		}
 	}
 	if change.StartTask {
-		taskID, err := startWorkExecution(ctx, q, w, in.ParticipantAgentIDs, in.FirstAgentID, in.Comment, in.RequestID, hash, b)
+		taskID, err := startWorkExecution(ctx, q, w, orchestration.SessionInput{ParticipantAgentIDs: in.ParticipantAgentIDs, FirstAgentID: in.FirstAgentID}, in.Comment, in.RequestID, hash, b)
 		d.TaskID = taskID
 		return err
 	}

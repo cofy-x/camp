@@ -1,18 +1,11 @@
 import { request } from '../../shared/api/http';
 import type { TaskStatus } from '../../shared/api/taskStatus';
 import type { RunStatus } from '../../shared/api/runStatus';
-import type { AgentSnapshot, ReferenceInput } from '../workspace/api';
-
-export type TaskListItem = Pick<
-  Task,
-  'id' | 'roomId' | 'workItemId' | 'status' | 'goal' | 'question' | 'error'
-> & {
-  participants: { agent: { name: string } }[];
-};
+import type { AgentSnapshot } from '../workspace/api';
 
 export interface Task {
   id: string;
-  workItemId?: string;
+  workItemId: string;
   roomId: string;
   threadRootId: string;
   originMessageId: string;
@@ -115,37 +108,8 @@ export function taskSummaryPath(taskId: string) {
 }
 
 export const tasksApi = {
-  create: (
-    roomId: string,
-    body: {
-      requestId: string;
-      sourceEventId?: string;
-      goal: string;
-      participantAgentIds: string[];
-      firstAgentId: string;
-      threadRootId?: string;
-      references?: ReferenceInput[];
-    },
-  ) =>
-    request<{ task: Task }>(`/rooms/${id(roomId)}/tasks?view=summary`, {
-      method: 'POST',
-      json: body,
-    }),
   input: (taskId: string, body: { requestId: string; content: string }) =>
     request<{ task: Task }>(`/tasks/${id(taskId)}/inputs?view=summary`, {
-      method: 'POST',
-      json: body,
-    }),
-  answer: (
-    taskId: string,
-    body: {
-      requestId: string;
-      revision: number;
-      questionId: string;
-      content: string;
-    },
-  ) =>
-    request<{ task: Task }>(`/tasks/${id(taskId)}/answers?view=summary`, {
       method: 'POST',
       json: body,
     }),
@@ -165,11 +129,6 @@ export const tasksApi = {
     },
   ) =>
     request<{ task: Task }>(`/tasks/${id(taskId)}/continue?view=summary`, {
-      method: 'POST',
-      json: body,
-    }),
-  cancel: (taskId: string, body: { requestId: string; revision: number }) =>
-    request<{ task: Task }>(`/tasks/${id(taskId)}/cancel?view=summary`, {
       method: 'POST',
       json: body,
     }),

@@ -8,25 +8,6 @@ import (
 	"path/filepath"
 )
 
-func (m *Manager) CreateTask(ctx context.Context, room string, in storage.CreateTaskInput) (storage.CollaborationTask, error) {
-	// The storage request receipt is checked before route or model changes can
-	// reinterpret an already accepted authorization.
-	if t, found, err := m.store.FindTaskCreation(ctx, room, in); err != nil || found {
-		return t, err
-	}
-	if err := m.validateReferenceFiles(ctx, room, in.References); err != nil {
-		return storage.CollaborationTask{}, err
-	}
-	budget, err := m.executionBudget()
-	if err != nil {
-		return storage.CollaborationTask{}, err
-	}
-	t, err := m.store.CreateTask(ctx, room, in, budget)
-	if err == nil {
-		m.Wake()
-	}
-	return t, err
-}
 func (m *Manager) OperateTask(ctx context.Context, id, action string, in orchestration.TaskOperation) (storage.CollaborationTask, error) {
 	if in.FromRunID != "" {
 		if task, found, err := m.store.FindTaskOperation(ctx, id, action, in); err != nil || found {
@@ -58,12 +39,6 @@ func (m *Manager) OperateTask(ctx context.Context, id, action string, in orchest
 		t, err = m.store.OperateTask(ctx, id, action, in)
 	}
 	if err == nil {
-		if action == "cancel" {
-			m.stopTaskPreparation(id)
-		}
-		if action == "cancel" && t.ActiveAttemptID != "" {
-			m.stopProxy(t.ActiveAttemptID)
-		}
 		m.Wake()
 	}
 	return t, err

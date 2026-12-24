@@ -120,16 +120,6 @@ test('Room daily navigation opens work directly and remembers a message with exa
     win.getByRole('region', { name: 'Room management', exact: true }),
   ).toHaveCount(0);
   await openApp(page, 'Discussion');
-  await openRoomMore(page, 'Execution history…');
-  await expect(win.locator('.p9-window-title')).toHaveText(
-    `Execution history — ${room.name} — Discussion`,
-  );
-  await expect(
-    win.getByRole('region', { name: 'Collaborations', exact: true }),
-  ).toBeVisible();
-  await actions
-    .getByRole('button', { name: 'Discussion', exact: true })
-    .click();
   await expect(draft).toHaveValue('Keep this unfinished discussion draft.');
 });
 
@@ -499,14 +489,14 @@ test('Inbox identifies the actual matter and opens it from a linked execution no
   await expect(work(page)).toContainText(goal);
   await expect(
     workspace(page).getByRole('region', {
-      name: 'Collaboration details',
+      name: 'Session details',
       exact: true,
     }),
   ).toHaveCount(0);
   await expect.poll(() => reads).toBe(1);
 });
 
-test('linked execution attention and system records open the matter without reading a separate task', async ({
+test('linked execution system records open the matter without reading a separate task', async ({
   page,
 }, info) => {
   const room = await createRoom(page, `Linked work ${info.project.name}`);
@@ -536,30 +526,6 @@ test('linked execution attention and system records open the matter without read
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
-  // Immutable task/message presentation fixtures exercise navigation only.
-  // No Runner or model execution is fabricated or admitted by this test.
-  await page.route(`**/api/rooms/${room.id}/tasks?*`, (route) =>
-    route.fulfill({
-      json: {
-        tasks: [
-          {
-            id: taskId,
-            workItemId: item.id,
-            roomId: room.id,
-            goal,
-            status: 'waiting_for_person',
-            participants: [],
-            question: {
-              id: 'audience-question',
-              text: 'Who should review this?',
-              answer: '',
-              options: [],
-            },
-          },
-        ],
-      },
-    }),
-  );
   await page.route(`**/api/rooms/${room.id}/messages?*`, (route) => {
     const query = new URL(route.request().url()).searchParams;
     return route.fulfill({
@@ -598,18 +564,6 @@ test('linked execution attention and system records open the matter without read
   });
   await errors.get(page)!.reload();
   const win = workspace(page);
-  const attention = win.getByRole('region', {
-    name: 'Work updates',
-    exact: true,
-  });
-  await expect(attention).toContainText('Needs your attention');
-  await attention
-    .getByRole('button', { name: 'Open work', exact: true })
-    .click();
-  await expect(
-    work(page).getByRole('region', { name: 'Work item detail', exact: true }),
-  ).toContainText(goal);
-  await openApp(page, 'Discussion');
   await win
     .locator(`[data-message-id="${system.id}"]`)
     .getByRole('button', { name: 'Open work', exact: true })
@@ -617,11 +571,6 @@ test('linked execution attention and system records open the matter without read
   await expect(
     work(page).getByRole('region', { name: 'Work item detail', exact: true }),
   ).toContainText(goal);
-  await openApp(page, 'Discussion');
-  await attention
-    .getByRole('button', { name: 'View work', exact: true })
-    .click();
-  await expect(work(page)).toContainText(goal);
   expect(taskReads).toBe(0);
 });
 

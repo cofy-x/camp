@@ -99,7 +99,7 @@ func TestTaskPublicationRetriesAtomicallyWithItsParentResult(t *testing.T) {
 	if err != nil || resource.CurrentCommit != task.BaseSharedCommit {
 		t.Fatal("failed settlement changed the shared file version", resource.CurrentCommit, err)
 	}
-	assertScalar(t, s, "SELECT count(*) FROM inbox WHERE kind='task_finished'", 0)
+	assertScalar(t, s, "SELECT count(*) FROM inbox WHERE kind='work_item_attention'", 0)
 	assertScalar(t, s, "SELECT count(*) FROM work_item_decisions WHERE json_extract(value,'$.kind')='allowance_released'", 0)
 	if _, err = s.db.Exec("DROP TRIGGER reject_result"); err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestTaskPublicationRetriesAtomicallyWithItsParentResult(t *testing.T) {
 	if err != nil || resource.CurrentCommit != checkpoint {
 		t.Fatal("retry did not publish the accepted checkpoint", resource.CurrentCommit, err)
 	}
-	assertScalar(t, s, "SELECT count(*) FROM inbox WHERE kind='task_finished'", 1)
+	assertScalar(t, s, "SELECT count(*) FROM inbox WHERE kind='work_item_attention'", 1)
 	assertScalar(t, s, "SELECT count(*) FROM work_item_evidence WHERE kind='task.result'", 1)
 	assertScalar(t, s, "SELECT count(*) FROM work_item_decisions WHERE json_extract(value,'$.kind')='allowance_released'", 1)
 }

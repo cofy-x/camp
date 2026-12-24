@@ -104,7 +104,6 @@ export interface Run {
   resourceId: string;
   runnerId?: string;
   runnerName?: string;
-  attemptId?: string;
   waitingReason?: string;
   prompt: string;
   references: Reference[];

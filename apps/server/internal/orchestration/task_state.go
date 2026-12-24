@@ -15,7 +15,6 @@ type TaskState struct {
 	Revision                     int64               `json:"revision"`
 	CurrentAgentID               string              `json:"currentAgentId"`
 	ActiveRunID                  string              `json:"activeRunId"`
-	ActiveAttemptID              string              `json:"activeAttemptId"`
 	DraftFence                   int64               `json:"draftFence"`
 	BaseSharedCommit             string              `json:"baseSharedCommit"`
 	CheckpointCommit             string              `json:"checkpointCommit"`
@@ -96,11 +95,7 @@ func (t TaskState) exhausted() bool {
 	return t.TurnsUsed >= t.MaxTurns || t.ModelRequestsUsed >= t.MaxModelRequests
 }
 
-const (
-	TaskTextLimit       = 8192
-	DefaultTaskTurns    = 6
-	DefaultTaskRequests = 24
-)
+const TaskTextLimit = 8192
 
 func taskText(s string, limit int) bool {
 	return validText(s, limit, false)
@@ -174,12 +169,12 @@ func (t TaskState) Queue(round TaskRound, participants []string, runID string) (
 		t.Status, t.Error, t.ActiveRunID = "needs_attention", "The approved collaboration budget is exhausted. Add a finite allowance to continue.", ""
 		return t, nil
 	}
-	t.Status, t.ActiveRunID, t.ActiveAttemptID, t.Error = "queued", runID, "", ""
+	t.Status, t.ActiveRunID, t.Error = "queued", runID, ""
 	return t, nil
 }
 
-func (t TaskState) ReserveAttempt(runID, attemptID string) (TaskState, error) {
-	if t.Status != "queued" || t.ActiveRunID != runID || t.ActiveAttemptID != "" {
+func (t TaskState) BeginRun(runID string) (TaskState, error) {
+	if t.Status != "queued" || t.ActiveRunID != runID {
 		return t, rejection.New("stale_attempt", "The collaboration is not waiting for this round.")
 	}
 	if t.exhausted() {
@@ -187,18 +182,18 @@ func (t TaskState) ReserveAttempt(runID, attemptID string) (TaskState, error) {
 	}
 	t.TurnsUsed++
 	t.DraftFence++
-	t.ActiveAttemptID, t.Status = attemptID, "running"
+	t.Status = "running"
 	return t, nil
 }
 
-type TaskAttempt struct {
-	RunID, AttemptID            string
+type SessionRun struct {
+	RunID                       string
 	WriterFence                 int64
 	InputCommit, BaselineCommit string
 }
 
-func (t TaskState) ValidateAttempt(a TaskAttempt, allowCancelled bool) error {
-	if t.ActiveRunID != a.RunID || t.ActiveAttemptID != a.AttemptID || t.DraftFence != a.WriterFence {
+func (t TaskState) ValidateRun(a SessionRun, allowCancelled bool) error {
+	if a.RunID == "" || a.WriterFence < 1 || t.ActiveRunID != a.RunID || t.DraftFence != a.WriterFence {
 		return rejection.New("stale_attempt", "The collaboration execution fence is no longer current.")
 	}
 	if t.CheckpointCommit != a.InputCommit || a.BaselineCommit != a.InputCommit {

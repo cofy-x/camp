@@ -130,10 +130,7 @@ func TestWorkItemHistoryWholeRecordsAndMutableStatusProjection(t *testing.T) {
 		t.Fatal(next, err)
 	}
 	task := startTask(t, s, actor, room, writer)
-	if err = s.queries().InsertWorkTask(ctx, sqlgen.InsertWorkTaskParams{WorkItemID: w.ID, TaskID: task.ID, ReservedRequests: 24, CreatedAt: now()}); err != nil {
-		t.Fatal(err)
-	}
-	tasks, err := s.WorkItemHistory(actor, w.ID, "tasks", "", 20)
+	tasks, err := s.WorkItemHistory(actor, task.WorkItemID, "tasks", "", 20)
 	if err != nil || len(tasks.Items) != 1 || !strings.Contains(string(tasks.Items[0]), task.ID) {
 		t.Fatal(tasks, err)
 	}

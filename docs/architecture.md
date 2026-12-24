@@ -75,6 +75,28 @@ Server storage deliberately uses one SQLite connection on local disk, with WAL, 
 
 Register apps with `AppDefinition` and use shared desktop navigation, dialogs, menus and close guards. Refactors preserve observable behavior; intentional product changes update callers, tests and contracts together. Keep React Hook dependencies complete and handle asynchronous failures. Fix lint findings without blanket suppressions.
 
+## Work and Run
+
+Work is the durable goal. A Run is a single Agent turn. The desktop, Inbox and Files link back to the same Work. Discussion can start a direct Run without opening Work. A message can also become evidence for a new Work through an explicit action.
+
+```mermaid
+flowchart LR
+  Human[New work] --> W[Work]
+  Rule[Authorized event or follow-up] --> W
+  W -->|Start or resume| R[Run]
+  Chat[Discussion] -->|Direct request| R
+  R -->|Frozen command| Runner
+  Runner -->|Report and checkpoint| R
+  R -->|Handoff, question or result| W
+  W -->|Decision needed| Inbox
+  Inbox -->|Answer or stop| W
+  W -->|Published result or attached version| Files
+```
+
+A Work can be tracked without executing anything. A delegated Work has at most one active session. Its internal Task record holds a bounded grant, participants, the input frontier and an unpublished draft across Runs. It belongs to Work from the first write. Session history supports inspection and explicit recovery. Work owns the current decision and stop request.
+
+An Attempt is a private Runner lease and journal identity. It fences stale responses and protects uncertain effects across restarts. Run APIs expose the Run ID and omit the lease. The Server validates the lease before applying a report. A checkpoint, publication, human approval and external delivery remain separate operations.
+
 ## Event admission and orchestration
 
 Camp separates intake decisions from execution. The [orchestration policy](../apps/server/internal/orchestration/policy.go) resolves selected and mentioned Room Agents and enforces their combined limit in the admission transaction. Storage checks the available model snapshot, membership, current authority and each resolved Runner for that decision, freezes the actual grant and writes the [admission journal](../apps/server/internal/storage/orchestration.go) in the same transaction as the Message, Run/Task queue, receipt and notifications. A failed journal write rolls back the command; a failed command leaves no journal entry. External work begins only after commit through the existing remote scheduler. Task decisions classify commands after the task state machine has checked authority and applied the operation; they do not provide a second authorization or scheduling engine.
@@ -83,9 +105,9 @@ Camp separates intake decisions from execution. The [orchestration policy](../ap
 flowchart LR
   Room[Room message source] --> Gate[Room admission plan]
   Gate --> Transaction[Storage authority and atomic command]
-  Task[Explicit task command source] --> Transaction
+  Work[Work command or event decision] --> Transaction
   Transaction --> Journal[Trigger, Decision and Mandate journal]
-  Transaction --> Queue[Run or CollaborationTask queue]
+  Transaction --> Queue[Run queue]
   Queue --> Remote[Remote scheduler and Runner]
   Remote --> Results[Stored reports, Room results and Inbox]
 ```
@@ -101,8 +123,8 @@ The architecture follows the separation of concerns in the [dsh-superagent resea
 | Source / Trigger | Room discussion, authenticated GitHub/Feishu observations and internal follow-up facts in a unified immutable event log; explicit Room/task admission retains its existing journal |
 | Gate / Eval / Decision | Deterministic source/actor/policy gates, bounded model assessment and transactional decisions; explicit commands keep their existing state-machine checks |
 | Mandate | Admission evidence referring to the existing finite Run/Task authority |
-| Ticket | Work Item for a persistent matter, CollaborationTask for finite goal execution, an independent Run for a single request |
-| Assignment / Executor | Run round, Attempt, frozen Agent/Runner target and native executor |
+| Ticket | Work tracks the goal through any number of bounded sessions |
+| Assignment / Executor | Run with a frozen Agent and Runner target, private lease and native executor |
 | Subscription / Input | Context-only fan-out from followed source Threads to active tasks and the existing append-only input log |
 | Effects / recovery | Durable evaluation/delivery records plus the existing Run queue, Attempt commands, Runner journal and completion receipts |
 | Channel / Outbox | Atomic Room completion Messages and Inbox; optional durable GitHub comments and explicitly authorized source delivery with uncertain-effect recovery |
@@ -186,9 +208,10 @@ A Room holds team-visible discussion and Agent members; its primary Resource hol
 | User | Team member and attributed actor |
 | Agent | Persistent role, responsibilities and permissions |
 | Runner | Registered execution machine with stable private storage |
-| CollaborationTask | Goal, approved participants, finite grant, draft and progress |
-| Run | One Agent execution, independently requested or one task round |
-| Attempt | Actual execution authorization/lifecycle for that Run |
+| Work | Goal, owner, authority, current decision, evidence and results |
+| Work session | Internal Task record with approved participants, finite grant, draft and progress |
+| Run | One Agent turn requested in Discussion or dispatched for Work |
+| Runner lease | Internal Attempt with Runner identity, expiry and execution journal |
 | SourceImport | Separate model-free source-capture operation |
 
 Personal ownership does not create private Rooms or task results.
@@ -211,7 +234,7 @@ Immutable exports verify the registered snapshot ref and tree, then read blobs i
 
 Successful writing requires configured checks to pass. No checks is `not_configured`; human publications are `not_run`. Tool read-back or model claims are not independent checks. Failure/cancellation can retain confirmed captured files without publishing them. An unconfirmed export cannot be reconstructed from an unchanged host seed. Git/SQLite, not LayerFS checkpoints, are delivery authority. A crash between Git storage and SQL registration can leave unregistered objects. [Stopped Server storage](install.md#stopped-server-storage) owns bounded reference/space inspection and explicit orphan quarantine, restore and purge. Registered originals and file, message and task history remain protected without automatic expiration.
 
-## Collaboration tasks
+## Work execution sessions
 
 [Task state](../apps/server/internal/orchestration/task_state.go) distinguishes cancellation in progress from a finished Task. [Command planning](../apps/server/internal/orchestration/task_commands.go) binds a reply to a current question and preserves its author. A Camp answer and an externally delivered answer use the same transition. External replies require a matching subscription and confirmed question delivery in that exact conversation.
 
@@ -223,7 +246,7 @@ Task rounds hold a task fence and advance only `checkpointCommit`. Handoffs and 
 
 A failed/interrupted writer may retain captured files without advancing the task checkpoint. Explicit continuation can select that exact result from the current draft fence, after verified immutable storage and a committed cleanup-confirmed completion. This adopts an unpublished draft only: it does not publish, mark checks passed, acknowledge inputs or reset allowances. Original shared baseline and prior-draft evidence remain intact. A later fence or changed draft makes the choice stale; accepted command receipts still resolve before new recovery checks.
 
-Task originals live in the append-only `task_inputs` log, with monotonically increasing task-local sequences. Camp-authored inputs retain their Message identity; source-event inputs have independent IDs and explicit message/source/actor provenance. Appending a human input, Room message, metadata and user request receipt is one transaction; source fan-out similarly commits its immutable event and inputs together. Task snapshots and new receipts store bounded metadata rather than copying the growing input log. Data-preserving migrations retain old originals, message links, order and receipt bytes; corruption rolls back the migration. Paginated reads and summary views are owned by the [task API](api.md#collaborations).
+Task originals live in the append-only `task_inputs` log, with monotonically increasing task-local sequences. Camp-authored inputs retain their Message identity; source-event inputs have independent IDs and explicit message/source/actor provenance. Appending a human input, Room message, metadata and user request receipt is one transaction; source fan-out similarly commits its immutable event and inputs together. Task snapshots and new receipts store bounded metadata rather than copying the growing input log. Data-preserving migrations retain old originals, message links, order and receipt bytes; corruption rolls back the migration. Paginated reads and summary views are owned by the [task API](api.md#work-execution-sessions).
 
 Execution starts consume rounds; each model request is reserved atomically before transmission. Unknown outcomes count and are not retried invisibly. Exhaustion requires another finite grant. Protocol-1 rounds freeze a contiguous interval after `coveredInputRevision`, capped at 64 KiB of whole originals encoded as JSON including escaping. The full goal and handoff remain separate. Both Room and Thread history exclude later task originals before their history limit, independently of the frozen message cutoff. Only an accepted successful round advances coverage; failures, cancellation, interruption and history reads do not. A finish with pending input schedules another finite round or retains `needs_attention`; publication rechecks coverage against the latest committed input frontier.
 
@@ -235,7 +258,7 @@ Only task rounds expose structured handoff/question/finish tools. The private co
 
 ## Remote execution and recovery
 
-A Run is a request; its Attempt is the execution authorization. Connection epochs fence obsolete WSS connections without replacing Attempts or writer fences. WSS carries durable commands/events, ACKs, cancellation and lease grants. HTTPS carries immutable archives and the model proxy. No arbitrary port tunnel or shared Store is exposed. Machine credentials and browser sessions have separate boundaries; see the [API contract](api.md#daemon-protocol-v3).
+A Run records one Agent turn. Its private Attempt records the Runner authorization. Connection epochs fence obsolete WSS connections without replacing Attempts or writer fences. WSS carries durable commands/events, ACKs, cancellation and lease grants. HTTPS carries immutable archives and the model proxy. No arbitrary port tunnel or shared Store is exposed. Machine credentials and browser sessions have separate boundaries; see the [API contract](api.md#daemon-protocol-v3).
 
 Remote input preparation uses one bounded worker. The scheduler claims queued work only when that worker and existing execution capacity are available; waiting Runs reserve no new Attempt or writer lease. Eligible unsent Attempts retained after restart precede new claims. Claim freezes the native conversation identity with the existing baseline, task input/message cutoffs and fences. Preparation builds immutable files outside business transactions and outside reconciliation. The scheduler atomically rechecks current authority, deadlines, session/runtime identity and the ordinary writer or task draft fence before saving session metadata, manifests, one command and its capability hash. Read-only work retains its pinned version; a task checks the shared Resource CAS only during final publication.
 

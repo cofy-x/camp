@@ -22,7 +22,7 @@ const inspector = (page: Page) =>
   work(page).getByRole('region', { name: 'Work details', exact: true });
 const collaboration = (page: Page) =>
   work(page).getByRole('region', {
-    name: 'Collaboration details',
+    name: 'Session details',
     exact: true,
   });
 
@@ -304,14 +304,14 @@ test('current progress opens directly and returns to the matter while task inspe
     .getByRole('button', { name: 'View progress', exact: true })
     .click();
   await inspector(page)
-    .getByRole('button', { name: 'Open collaboration', exact: true })
+    .getByRole('button', { name: 'Open session', exact: true })
     .click();
   await expect(collaboration(page)).toBeVisible();
   await collaboration(page)
     .getByRole('button', { name: 'View current work', exact: true })
     .click();
   await inspector(page)
-    .getByRole('button', { name: 'Back to Collaboration', exact: true })
+    .getByRole('button', { name: 'Back to session', exact: true })
     .click();
   await expect(collaboration(page)).toBeVisible();
   await collaboration(page)

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/rejection"
@@ -158,62 +157,6 @@ func taskParticipant(t CollaborationTask, id string) (TaskParticipant, bool) {
 	return TaskParticipant{}, false
 }
 
-func (s *Store) CreateTask(ctx context.Context, roomID string, in CreateTaskInput, b orchestration.ExecutionBudget) (out CollaborationTask, err error) {
-	in.Goal = strings.TrimSpace(in.Goal)
-	if err := orchestration.ValidateTaskGoal(in.Goal, b); err != nil {
-		return out, err
-	}
-	err = s.transaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		if e := requireActor(ctx, q, false); e != nil {
-			return e
-		}
-		scope := "create:" + roomID
-		old, replay, hash, e := taskReceipt(ctx, q, scope, in.RequestID, in)
-		if e != nil {
-			return e
-		}
-		if replay {
-			out = old
-			return nil
-		}
-		var sourceEvent GitHubEvent
-		if in.SourceEventID != "" {
-			if e = githubActor(ctx, q, false); e != nil {
-				return e
-			}
-			sourceEvent, e = pendingGitHubEvent(ctx, q, roomID, in.SourceEventID)
-			if e != nil {
-				return e
-			}
-		}
-		user, _ := UserFromContext(ctx)
-		out, e = createTaskTx(ctx, q, roomID, in, b, taskCreation{RequesterUserID: user.ID, OriginAuthorKind: "user", OriginAuthorUserID: user.ID, OriginAuthorName: user.Name, MaxTurns: orchestration.DefaultTaskTurns, MaxModelRequests: orchestration.DefaultTaskRequests})
-		if e != nil {
-			return e
-		}
-		if in.SourceEventID != "" {
-			if e = acceptGitHubEvent(ctx, q, &out, sourceEvent); e != nil {
-				return e
-			}
-			if e = markAutomationManualDecision(ctx, q, in.SourceEventID, out.ID); e != nil {
-				return e
-			}
-		}
-		if e = enqueueTaskRound(ctx, q, &out, in.FirstAgentID, in.Goal); e != nil {
-			return e
-		}
-		if e = saveTask(ctx, q, &out); e != nil {
-			return e
-		}
-		if e = recordTaskAdmission(ctx, q, out, orchestration.TaskStart, orchestration.RequestRef{Scope: scope, ID: in.RequestID, Hash: hash}, out.OriginMessageID); e != nil {
-			return e
-		}
-		return saveTaskReceipt(ctx, q, scope, in.RequestID, hash, out)
-	})
-	return out, err
-}
-
 type taskCreation struct {
 	RequesterUserID, OriginAuthorKind, OriginAuthorUserID, OriginAuthorName string
 	MaxTurns, MaxModelRequests                                              int
@@ -221,7 +164,11 @@ type taskCreation struct {
 
 // createTaskTx freezes the grant and creates its visible origin. Callers append
 // initial evidence and enqueue the first round in this same transaction.
-func createTaskTx(ctx context.Context, q *sqlgen.Queries, roomID string, in CreateTaskInput, b orchestration.ExecutionBudget, grant taskCreation) (out CollaborationTask, err error) {
+func createTaskTx(ctx context.Context, q *sqlgen.Queries, w orchestration.WorkItem, in orchestration.SessionInput, b orchestration.ExecutionBudget, grant taskCreation) (out CollaborationTask, err error) {
+	roomID := w.RoomID
+	if w.ID == "" {
+		return out, problem("invalid_work_item", "Execution requires an owning Work.")
+	}
 	requester, e := q.GetUser(ctx, grant.RequesterUserID)
 	if e != nil || !requester.Enabled {
 		return out, problem("forbidden", "The collaboration requester is unavailable.")
@@ -262,7 +209,7 @@ func createTaskTx(ctx context.Context, q *sqlgen.Queries, roomID string, in Crea
 	}
 	stamp := now()
 	out = CollaborationTask{
-		TaskState: state, ID: newID(), RoomID: roomID, ThreadRootID: in.ThreadRootID, ResourceID: resource.ID,
+		TaskState: state, WorkItemID: w.ID, ID: newID(), RoomID: roomID, ThreadRootID: in.ThreadRootID, ResourceID: resource.ID,
 		RequestedByUserID: grant.RequesterUserID, Goal: in.Goal, Participants: participants,
 		Environment: json.RawMessage(resource.Environment), References: refs, CreatedAt: stamp, UpdatedAt: stamp,
 	}
@@ -513,13 +460,12 @@ func publishTaskNotice(ctx context.Context, q *sqlgen.Queries, t CollaborationTa
 	if e = queueAutomationTaskNotice(ctx, q, t, kind, text); e != nil {
 		return e
 	}
+	// Completion is settled and announced by Work. Keep the session result in
+	// the conversation without a second Inbox notification for the same result.
+	if t.Finished() {
+		return nil
+	}
 	return q.CreateInboxItem(ctx, sqlgen.CreateInboxItemParams{ID: newID(), UserID: t.RequestedByUserID, Kind: kind, RoomID: t.RoomID, MessageID: m.ID, TaskID: t.ID, CreatedAt: now()})
-}
-
-func (s *Store) FindTaskCreation(ctx context.Context, room string, in CreateTaskInput) (CollaborationTask, bool, error) {
-	in.Goal = strings.TrimSpace(in.Goal)
-	t, found, _, err := taskReceipt(ctx, s.queries(), "create:"+room, in.RequestID, in)
-	return t, found, err
 }
 
 func (s *Store) FirstRunnerSuccess(ctx context.Context, id string) (runID, stamp string, err error) {

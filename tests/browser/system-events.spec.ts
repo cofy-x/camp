@@ -223,7 +223,7 @@ test('system handoffs retain queued work and failures before an Agent reply arri
   await expect(work).toContainText('Writer');
   await expect(work).toContainText('Personal Runner is offline.');
   await expect(
-    activity.getByRole('button', { name: 'Open collaboration', exact: true }),
+    activity.getByRole('button', { name: 'Open work', exact: true }),
   ).toHaveCount(1);
   run.status = 'failed';
   run.error = 'Runner disconnected; no files were published.';

@@ -93,7 +93,7 @@ func TestOrchestrationTaskInputsReuseGrantAndContinuationRecordsAllowance(t *tes
 	s, actor, member, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, actor, room, writer, reviewer)
 	records := admissionRecords(t, s, room.ID)
-	if len(records) != 1 || records[0].Trigger.Kind != orchestration.TaskStart || records[0].Mandates[0].MaxRounds != 6 || records[0].Mandates[0].MaxModelRequests != 24 {
+	if len(records) != 1 || records[0].Trigger.Kind != orchestration.TaskStart || records[0].Mandates[0].MaxRounds != 12 || records[0].Mandates[0].MaxModelRequests != 96 {
 		t.Fatal(records)
 	}
 	if records[0].Decision.Work[0].Revision != task.Revision || records[0].Mandates[0].BaseCommit != task.BaseSharedCommit || records[0].Trigger.Request == nil {
@@ -101,9 +101,9 @@ func TestOrchestrationTaskInputsReuseGrantAndContinuationRecordsAllowance(t *tes
 	}
 	request := records[0].Trigger.Request
 	u, _ := UserFromContext(actor)
-	receipt, err := s.queries().GetTaskRequest(ctx, sqlgen.GetTaskRequestParams{UserID: u.ID, Scope: request.Scope, RequestID: request.ID})
+	receipt, err := s.queries().GetWorkRequest(ctx, sqlgen.GetWorkRequestParams{UserID: u.ID, RequestID: request.ID})
 	if err != nil || receipt.RequestHash != request.Hash {
-		t.Fatal("journal cannot locate its original task receipt", receipt, err)
+		t.Fatal("journal cannot locate its original Work receipt", receipt, err)
 	}
 	initial, _ := json.Marshal(records[0])
 	finishTaskTestRound(t, s, task, task.BaseSharedCommit, orchestration.CoordinationIntent{CallID: "question", Kind: "ask_person", Question: "Which title?"})
@@ -120,7 +120,7 @@ func TestOrchestrationTaskInputsReuseGrantAndContinuationRecordsAllowance(t *tes
 	}
 	task, _ = s.GetTask(ctx, task.ID)
 	rounds, err := s.ListTaskRuns(ctx, task.ID)
-	if err != nil || len(rounds) != 1 || task.ActiveRunID != "" || task.MaxTurns != 6 || task.MaxModelRequests != 24 {
+	if err != nil || len(rounds) != 1 || task.ActiveRunID != "" || task.MaxTurns != 12 || task.MaxModelRequests != 96 {
 		t.Fatal("context changed execution authority or resumed the task", task, rounds, err)
 	}
 	answer := orchestration.TaskOperation{RequestID: "answer", Revision: task.Revision, QuestionID: task.Question.ID, Content: "A short title."}
@@ -156,7 +156,7 @@ func TestOrchestrationTaskInputsReuseGrantAndContinuationRecordsAllowance(t *tes
 	}
 	records = admissionRecords(t, s, room.ID)
 	latest := records[len(records)-1]
-	if len(records) != 5 || latest.Trigger.MessageID != "" || latest.Trigger.Kind != orchestration.TaskContinue || latest.Mandates[0].MaxRounds != 8 || latest.Mandates[0].MaxModelRequests != 27 || latest.Decision.Work[0].Revision != continued.Revision {
+	if len(records) != 5 || latest.Trigger.MessageID != "" || latest.Trigger.Kind != orchestration.TaskContinue || latest.Mandates[0].MaxRounds != 14 || latest.Mandates[0].MaxModelRequests != 99 || latest.Decision.Work[0].Revision != continued.Revision {
 		t.Fatal(records)
 	}
 	after, _ := json.Marshal(records[0])
@@ -330,17 +330,17 @@ func TestOrchestrationLegacyJournalSurvivesReopenAndReplay(t *testing.T) {
 }
 
 func TestOrchestrationFailuresRollBackAdmissionAndWork(t *testing.T) {
-	for _, table := range []string{"orchestration_records", "task_requests"} {
+	for _, table := range []string{"orchestration_records", "work_item_requests"} {
 		t.Run(table, func(t *testing.T) {
 			s, actor, _, room, writer, _ := taskFixture(t)
 			if _, err := s.db.Exec("CREATE TRIGGER reject_admission BEFORE INSERT ON " + table + " BEGIN SELECT RAISE(ABORT, 'forced failure'); END"); err != nil {
 				t.Fatal(err)
 			}
-			_, err := s.CreateTask(actor, room.ID, CreateTaskInput{RequestID: "retry", Goal: "A task.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
+			_, err := startStoredSession(s, actor, room.ID, orchestration.WorkItemInput{RequestID: "retry", Goal: "A task.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
 			if err == nil {
 				t.Fatal("accepted a partial task")
 			}
-			for _, table := range []string{"messages", "runs", "collaboration_tasks", "orchestration_records", "task_requests"} {
+			for _, table := range []string{"messages", "runs", "collaboration_tasks", "orchestration_records", "work_item_requests"} {
 				assertScalar(t, s, "SELECT count(*) FROM "+table, 0)
 			}
 			if _, err := s.db.Exec("DROP TRIGGER reject_admission"); err != nil {

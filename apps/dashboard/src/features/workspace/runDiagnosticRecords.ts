@@ -23,7 +23,6 @@ export function buildRunDiagnostics(
       resourceId: run.resourceId,
       runnerId: run.runnerId ?? null,
       runnerName: run.runnerName ?? null,
-      attemptId: run.attemptId ?? null,
       access: run.agentSnapshot.access,
       status: run.status,
       waitingReason: run.waitingReason ?? null,

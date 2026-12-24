@@ -37,14 +37,12 @@ func TestConversationWindowAndActivityAPI(t *testing.T) {
 		requireHTTP(t, roomRequest(t, h, "GET", prefix+"/runs?"+query, ""), 400)
 	}
 	requireHTTP(t, roomRequest(t, h, "GET", prefix+"/messages?view=window&around=missing", ""), 404)
-	requireHTTP(t, roomRequest(t, h, "GET", prefix+"/tasks?view=page", ""), 200)
-	requireHTTP(t, roomRequest(t, h, "GET", prefix+"/tasks?view=page&attention=1", ""), 200)
-	requireHTTP(t, roomRequest(t, h, "GET", prefix+"/tasks?view=page&cursor=bad", ""), 400)
+	requireHTTP(t, roomRequest(t, h, "GET", prefix+"/tasks?view=page", ""), 400)
 }
 
 func TestConversationPagesRequireEnabledMember(t *testing.T) {
 	f := newTeamFixture(t)
-	for _, suffix := range []string{"/messages?view=window", "/runs?view=conversation&messageIds=missing", "/tasks?view=page"} {
+	for _, suffix := range []string{"/messages?view=window", "/runs?view=conversation&messageIds=missing", "/tasks?view=summary"} {
 		path := "/api/rooms/" + f.room.ID + suffix
 		requireHTTP(t, teamRequest(t, f, nil, "GET", path, nil), http.StatusUnauthorized)
 		requireHTTP(t, teamRequest(t, f, f.memberCookie, "GET", path, nil), http.StatusOK)

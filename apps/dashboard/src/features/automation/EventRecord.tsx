@@ -159,9 +159,7 @@ export function EventRecord({
             </Button>
           ) : (
             taskId && (
-              <Button onClick={() => onOpenTask(taskId)}>
-                Open Collaboration
-              </Button>
+              <Button onClick={() => onOpenTask(taskId)}>Open work</Button>
             )
           )}
         </div>

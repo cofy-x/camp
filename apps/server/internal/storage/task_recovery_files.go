@@ -24,7 +24,7 @@ func recoverableTaskRun(ctx context.Context, q *sqlgen.Queries, task Collaborati
 	invalid := func() (Run, error) {
 		return Run{}, problem("invalid_task_recovery", "The captured files no longer match this task draft. Refresh and choose starting files again.")
 	}
-	if task.Status != "needs_attention" || task.ActiveRunID != "" || task.ActiveAttemptID != "" || task.DraftFence < 1 || !validText(id, 128, false) {
+	if task.Status != "needs_attention" || task.ActiveRunID != "" || task.DraftFence < 1 || !validText(id, 128, false) {
 		return invalid()
 	}
 	run, err := getRun(ctx, q, id)
@@ -61,7 +61,7 @@ func (s *Store) TaskRecoveryCandidate(ctx context.Context, id string) (*TaskReco
 	if err != nil {
 		return nil, err
 	}
-	if task.Status != "needs_attention" || task.ActiveRunID != "" || task.ActiveAttemptID != "" || task.DraftFence < 1 {
+	if task.Status != "needs_attention" || task.ActiveRunID != "" || task.DraftFence < 1 {
 		return nil, nil
 	}
 	runID, err := s.queries().GetTaskDraftRun(ctx, sqlgen.GetTaskDraftRunParams{TaskID: task.ID, DraftFence: task.DraftFence})

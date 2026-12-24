@@ -212,16 +212,26 @@ export async function main(args = process.argv.slice(2)) {
       goal: `Create only collaboration.md with exactly these three lines and a final newline:\n${expected}\nThe Writer must write and read back the file, then use camp_handoff to ${reviewer.id}. The read-only Reviewer must read the actual file and hand the checked result back to ${writer.id}. The Writer must then use camp_finish. Use the current handoff to identify the stage; do not loop or ask a person. Each terminal tool should list collaboration.md as the artifact.`,
       participantAgentIds: [writer.id, reviewer.id],
       firstAgentId: writer.id,
-      ...(report.sourceEventId ? { sourceEventId: report.sourceEventId } : {}),
+      start: true,
+      maxTurns: 6,
+      budget: {
+        maxTasks: 1,
+        maxModelRequests: 24,
+        maxEvaluations: 1,
+        maxActions: 1,
+        maxFollowUps: 0,
+      },
+      ...(report.sourceEventId ? { githubEventId: report.sourceEventId } : {}),
     };
     report.status = 'authorized-outcome-unknown';
     // The durable reservation precedes the only work-creating network request.
     await save();
-    let { task } = await api(
-      `/api/rooms/${room.id}/tasks?view=summary`,
+    const { item } = await api(
+      `/api/rooms/${room.id}/work-items`,
       'POST',
       report.request,
     );
+    let { task } = await api(`/api/tasks/${item.activeTaskId}?view=summary`);
     report.taskId = task.id;
     check(
       task.maxTurns === 6 && task.maxModelRequests === 24,

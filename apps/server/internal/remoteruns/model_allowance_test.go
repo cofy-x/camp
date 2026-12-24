@@ -2,6 +2,7 @@ package remoteruns
 
 import (
 	"encoding/json"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
-	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
 func TestTaskModelProxyExhaustionIsPreciseAndUncharged(t *testing.T) {
@@ -27,7 +27,7 @@ func TestTaskModelProxyExhaustionIsPreciseAndUncharged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := manager.CreateTask(actor, prior.RoomID, storage.CreateTaskInput{RequestID: "allowance-task", Goal: "Write a note.", ParticipantAgentIDs: []string{prior.AgentID}, FirstAgentID: prior.AgentID})
+	task, err := startRemoteSession(manager, actor, prior.RoomID, orchestration.WorkItemInput{RequestID: "allowance-task", Goal: "Write a note.", ParticipantAgentIDs: []string{prior.AgentID}, FirstAgentID: prior.AgentID})
 	if err != nil {
 		t.Fatal(err)
 	}

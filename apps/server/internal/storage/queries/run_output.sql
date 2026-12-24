@@ -27,10 +27,9 @@ SELECT CAST(json_object('id',id,'roomId',room_id,'resourceId',resource_id,'statu
  'baselineCommit',coalesce(json_extract(snapshot,'$.baselineCommit'),''),
  'agentSnapshot',json_object('access',coalesce(json_extract(snapshot,'$.agentSnapshot.access'),''))) AS TEXT)
 FROM runs WHERE id=?;
--- name: GetTaskAttemptState :one
+-- name: GetSessionRunState :one
 SELECT CAST(json_object('id',id,'status',status,
  'activeRunId',coalesce(json_extract(snapshot,'$.activeRunId'),''),
- 'activeAttemptId',coalesce(json_extract(snapshot,'$.activeAttemptId'),''),
  'draftFence',coalesce(json_extract(snapshot,'$.draftFence'),0),
  'checkpointCommit',coalesce(json_extract(snapshot,'$.checkpointCommit'),'')) AS TEXT)
 FROM collaboration_tasks WHERE id=?;

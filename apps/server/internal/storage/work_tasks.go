@@ -11,13 +11,13 @@ import (
 
 // Every Work-backed task passes through the same grant, attachment and first
 // round. The caller binds its origin and records the matching admission.
-func createWorkTask(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, in CreateTaskInput, b orchestration.ExecutionBudget, origin taskCreation) (CollaborationTask, error) {
+func createWorkTask(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, in orchestration.SessionInput, b orchestration.ExecutionBudget, origin taskCreation) (CollaborationTask, error) {
 	grant, err := w.TaskAllowance(origin.MaxTurns, origin.MaxModelRequests, time.Now())
 	if err != nil {
 		return CollaborationTask{}, err
 	}
 	origin.MaxTurns, origin.MaxModelRequests = grant.MaxTurns, grant.MaxModelRequests
-	return createTaskTx(ctx, q, w.RoomID, in, b, origin)
+	return createTaskTx(ctx, q, *w, in, b, origin)
 }
 
 func queueWorkTask(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, t *CollaborationTask, first, instruction string) error {
@@ -31,8 +31,8 @@ func queueWorkTask(ctx context.Context, q *sqlgen.Queries, w *orchestration.Work
 }
 
 func attachWorkTask(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, t *CollaborationTask) error {
-	if w.RoomID != t.RoomID || t.WorkItemID != "" {
-		return problem("invalid_task", "Only an unbound collaboration in this Room can join this Work.")
+	if w.RoomID != t.RoomID || w.ID == "" || t.WorkItemID != w.ID {
+		return problem("invalid_task", "Execution must belong to this Work.")
 	}
 	if err := w.ReserveTask(t.ID, t.MaxTurns, t.MaxModelRequests, time.Now()); err != nil {
 		return err
@@ -40,7 +40,6 @@ func attachWorkTask(ctx context.Context, q *sqlgen.Queries, w *orchestration.Wor
 	if e := q.InsertWorkTask(ctx, sqlgen.InsertWorkTaskParams{WorkItemID: w.ID, TaskID: t.ID, ReservedRequests: int64(t.MaxModelRequests), CreatedAt: now()}); e != nil {
 		return e
 	}
-	t.WorkItemID = w.ID
 	t.WorkItemCompletionCriteria = w.CompletionCriteria
 	t.WorkItemCompletionAuthorized = w.CompletionMode == "automatic"
 	evs, e := q.WorkExecutionEvidence(ctx, w.ID)
@@ -64,6 +63,10 @@ func attachWorkTask(ctx context.Context, q *sqlgen.Queries, w *orchestration.Wor
 		if bytes > 8<<20 {
 			return problem("invalid_work_item", "The work item's evidence exceeds the 8 MiB execution intake bound. Originals remain available in history.")
 		}
+		// Manual acceptance already froze the complete GitHub body in chunked inputs.
+		if t.SourceEventID != "" && t.AutomationPolicyID == "" && ref.EventID == "github:"+t.SourceEventID {
+			continue
+		}
 		if _, e = appendAutomationTaskEvent(ctx, q, t, ev); e != nil {
 			return e
 		}
@@ -75,9 +78,6 @@ func attachWorkTask(ctx context.Context, q *sqlgen.Queries, w *orchestration.Wor
 }
 
 func authorizeWorkTask(ctx context.Context, q *sqlgen.Queries, t CollaborationTask) error {
-	if t.WorkItemID == "" {
-		return nil
-	}
 	w, e := getWorkItem(ctx, q, t.WorkItemID)
 	if e != nil {
 		return e
@@ -86,9 +86,6 @@ func authorizeWorkTask(ctx context.Context, q *sqlgen.Queries, t CollaborationTa
 }
 
 func chargeWorkTaskModel(ctx context.Context, q *sqlgen.Queries, t CollaborationTask) error {
-	if t.WorkItemID == "" {
-		return nil
-	}
 	w, e := getWorkItem(ctx, q, t.WorkItemID)
 	if e != nil {
 		return e
@@ -100,9 +97,6 @@ func chargeWorkTaskModel(ctx context.Context, q *sqlgen.Queries, t Collaboration
 }
 
 func chargeWorkAction(ctx context.Context, q *sqlgen.Queries, t CollaborationTask) error {
-	if t.WorkItemID == "" {
-		return nil
-	}
 	w, e := getWorkItem(ctx, q, t.WorkItemID)
 	if e != nil {
 		return e
@@ -114,7 +108,7 @@ func chargeWorkAction(ctx context.Context, q *sqlgen.Queries, t CollaborationTas
 }
 
 func reserveWorkContinuation(ctx context.Context, q *sqlgen.Queries, t CollaborationTask, extra int) error {
-	if t.WorkItemID == "" || extra == 0 {
+	if extra == 0 {
 		return nil
 	}
 	w, e := getWorkItem(ctx, q, t.WorkItemID)
@@ -130,7 +124,7 @@ func reserveWorkContinuation(ctx context.Context, q *sqlgen.Queries, t Collabora
 // A task result is new evidence. Only an explicitly authorized completion
 // judgment can close its parent after publication; it never restores a grant.
 func recordWorkTaskResult(ctx context.Context, q *sqlgen.Queries, t CollaborationTask) error {
-	if t.WorkItemID == "" || !t.Finished() {
+	if !t.Finished() {
 		return nil
 	}
 	link, e := q.WorkItemForTask(ctx, t.ID)
@@ -200,37 +194,51 @@ func releaseWorkTaskReservation(ctx context.Context, q *sqlgen.Queries, w *orche
 	return appendWorkDecision(ctx, q, *w, orchestration.WorkDecision{Kind: "allowance_released", Reason: fmt.Sprintf("Execution ended. Released %d unused model requests. %d charged requests remain accounted for.", unused, t.ModelRequestsUsed), ActorKind: "system", ActorID: "task", TaskID: t.ID})
 }
 
-func startWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, ids []string, first, comment, requestID, hash string, b orchestration.ExecutionBudget) (string, error) {
+func startWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, in orchestration.SessionInput, comment, requestID, hash string, b orchestration.ExecutionBudget) (string, error) {
 	if b.MaxTokens < 1 || b.MaxSteps < 1 || b.TimeoutSeconds < 1 {
 		return "", problem("execution_unavailable", "Configure a model and Runner before starting work.")
 	}
-	turns, requests := orchestration.DefaultWorkTurns, orchestration.DefaultWorkRequests
-	if w.PolicyID != "" {
-		p, e := workPolicyForItem(ctx, q, *w)
-		if e != nil {
-			return "", e
+	var source GitHubEvent
+	if in.SourceEventID != "" {
+		if err := githubActor(ctx, q, false); err != nil {
+			return "", err
 		}
-		if p.OwnerUserID != w.OwnerUserID || p.RoomID != w.RoomID {
-			return "", problem("forbidden", "The saved policy delegation changed.")
-		}
-		turns, requests = p.MaxTurns, p.MaxModelRequests
-		if len(ids) == 0 {
-			ids, first = p.ParticipantAgentIDs, p.FirstAgentID
+		var err error
+		source, err = pendingGitHubEvent(ctx, q, w.RoomID, in.SourceEventID)
+		if err != nil {
+			return "", err
 		}
 	}
-	if len(ids) == 1 && first == "" {
-		first = ids[0]
+	var policy orchestration.Policy
+	if w.PolicyID != "" {
+		var err error
+		policy, err = workPolicyForItem(ctx, q, *w)
+		if err != nil {
+			return "", err
+		}
+	}
+	in, limits, err := w.PlanSession(in, policy)
+	if err != nil {
+		return "", err
 	}
 	if comment != "" {
 		if _, e := recordWorkHumanFact(ctx, q, w, "instruction", comment); e != nil {
 			return "", e
 		}
 	}
-	t, e := createWorkTask(ctx, q, w, CreateTaskInput{Goal: w.Goal, ParticipantAgentIDs: ids, FirstAgentID: first}, b, taskCreation{RequesterUserID: actorID(ctx), OriginAuthorKind: "user", OriginAuthorUserID: actorID(ctx), MaxTurns: turns, MaxModelRequests: requests})
+	t, e := createWorkTask(ctx, q, w, in, b, taskCreation{RequesterUserID: actorID(ctx), OriginAuthorKind: "user", OriginAuthorUserID: actorID(ctx), MaxTurns: limits.MaxTurns, MaxModelRequests: limits.MaxModelRequests})
 	if e != nil {
 		return "", e
 	}
-	if e = queueWorkTask(ctx, q, w, &t, first, t.Goal); e != nil {
+	if in.SourceEventID != "" {
+		if e = acceptGitHubEvent(ctx, q, &t, source); e != nil {
+			return "", e
+		}
+		if e = markAutomationManualDecision(ctx, q, source.ID, t.ID); e != nil {
+			return "", e
+		}
+	}
+	if e = queueWorkTask(ctx, q, w, &t, in.FirstAgentID, t.Goal); e != nil {
 		return "", e
 	}
 	if e = recordTaskAdmission(ctx, q, t, orchestration.TaskStart, orchestration.RequestRef{Scope: "work-item:" + w.ID, ID: requestID, Hash: hash}, t.OriginMessageID); e != nil {

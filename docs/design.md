@@ -233,9 +233,9 @@ Linked system notices use a two-line excerpt and their existing Work destination
 
 ### Finite execution and recovery
 
-Collaboration start shows goal, participants, first Agent, finite allowance and unpublished draft before submission. Task detail leads with recorded state and version-specific files. Its goal starts as a compact heading; offer the full goal only when its text overflows, preserving that reading choice across tabs. Overview, Activity and Task setup separate result, turns and authorization; questions/errors/continuation stay visible outside tabs. Activity reads bounded input and turn pages. Live updates retain the current frozen input range, navigation anchors, unfinished text and uncertain write identity. New inputs are opened explicitly; history read failures retry the same range. Late inputs apply to the next round. Work completed does not establish approval/delivery.
+Work creation shows the goal, participants, first Agent and finite allowance before submission. Session detail leads with recorded state and version-specific files. Its goal starts as a compact heading; offer the full goal only when its text overflows, preserving that reading choice across tabs. Overview, Activity and Session setup separate result, turns and authorization; questions/errors/continuation stay visible outside tabs. Activity reads bounded input and turn pages. Live updates retain the current frozen input range, navigation anchors, unfinished text and uncertain write identity. New inputs are opened explicitly; history read failures retry the same range. Late inputs apply to the next round. Work completed does not establish approval/delivery.
 
-Collaboration details lead with the goal and a compact state row. Turn history uses flat navigation rows, retaining turn order, Runner attribution and deferred-check facts.
+Session details lead with the goal and a compact state row. Turn history uses flat navigation rows, retaining turn order, Runner attribution and deferred-check facts.
 
 Paused collaborations with exhausted model request counters show the used/approved allowance and explicit recovery beside Continue. Keep original execution errors separate; a final allowed request still in progress does not show an exhaustion warning.
 

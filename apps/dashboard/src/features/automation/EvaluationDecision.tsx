@@ -147,7 +147,7 @@ export function EvaluationDecision({
                           </strong>
                           <p>{task.summary}</p>
                           <Button onClick={() => onOpenTask(task.id)}>
-                            Open Collaboration
+                            Open work
                           </Button>
                         </div>
                       ))}

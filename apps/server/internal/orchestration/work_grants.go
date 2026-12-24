@@ -85,3 +85,37 @@ func (w *WorkItemState) ChargeAction(now time.Time) error {
 	w.Usage.Actions++
 	return nil
 }
+
+// SessionInput holds the frozen inputs for one bounded sequence of Runs.
+type SessionInput struct {
+	MaxTurns            int
+	SourceEventID       string
+	Goal                string
+	ParticipantAgentIDs []string
+	FirstAgentID        string
+	ThreadRootID        string
+	References          []ReferenceInput
+}
+
+// PlanSession resolves personal defaults and the limits of a delegated policy.
+// The transaction still reserves the available Work budget before dispatch.
+func (w WorkItem) PlanSession(in SessionInput, p Policy) (SessionInput, WorkExecutionAllowance, error) {
+	in.Goal = w.Goal
+	grant := WorkExecutionAllowance{MaxTurns: DefaultWorkTurns, MaxModelRequests: DefaultWorkRequests}
+	if w.PolicyID != "" {
+		if p.ID != w.PolicyID || p.OwnerUserID != w.OwnerUserID || p.RoomID != w.RoomID {
+			return SessionInput{}, WorkExecutionAllowance{}, rejection.New("forbidden", "The saved policy delegation changed.")
+		}
+		grant.MaxTurns, grant.MaxModelRequests = p.MaxTurns, p.MaxModelRequests
+		if len(in.ParticipantAgentIDs) == 0 {
+			in.ParticipantAgentIDs, in.FirstAgentID = p.ParticipantAgentIDs, p.FirstAgentID
+		}
+	}
+	if in.MaxTurns > 0 {
+		grant.MaxTurns = min(grant.MaxTurns, in.MaxTurns)
+	}
+	if len(in.ParticipantAgentIDs) == 1 && in.FirstAgentID == "" {
+		in.FirstAgentID = in.ParticipantAgentIDs[0]
+	}
+	return in, grant, nil
+}

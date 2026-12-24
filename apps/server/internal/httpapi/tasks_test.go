@@ -3,27 +3,40 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 	"github.com/cofy-x/camp/apps/server/internal/storage/storagetest"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func admittedSession(t *testing.T, f teamFixture, created *httptest.ResponseRecorder) storage.CollaborationTask {
+	t.Helper()
+	var result struct{ Item orchestration.WorkItem }
+	if err := json.Unmarshal(created.Body.Bytes(), &result); err != nil || result.Item.ActiveTaskID == "" {
+		t.Fatal(err, created.Body.String())
+	}
+	session, err := f.store.GetTask(context.Background(), result.Item.ActiveTaskID)
+	if err != nil || session.WorkItemID == "" || session.WorkItemID != result.Item.ID {
+		t.Fatal(err, session.ID)
+	}
+	return session
+}
 
 func TestTaskSummaryExposesOnlyCurrentCapturedRecoveryCandidate(t *testing.T) {
 	f, runner := remoteTeamFixture(t)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/runners/"+runner.ID, map[string]any{"teamShared": true}), 200)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/execution-defaults", map[string]any{"scope": "team", "runnerId": runner.ID, "revision": 0}), 200)
-	created := teamRequest(t, f, f.adminCookie, "POST", "/api/rooms/"+f.room.ID+"/tasks?view=summary", map[string]any{"requestId": "recoverable-task", "goal": "Build notes.", "participantAgentIds": []string{f.room.DefaultAgentID}, "firstAgentId": f.room.DefaultAgentID})
+	created := teamRequest(t, f, f.adminCookie, "POST", "/api/rooms/"+f.room.ID+"/work-items", map[string]any{"start": true, "requestId": "recoverable-task", "goal": "Build notes.", "participantAgentIds": []string{f.room.DefaultAgentID}, "firstAgentId": f.room.DefaultAgentID})
 	requireHTTP(t, created, 200)
 	var data struct {
 		Task     storage.CollaborationTask `json:"task"`
 		Recovery *storage.TaskRecoveryRun  `json:"recoveryRun"`
 	}
-	if err := json.Unmarshal(created.Body.Bytes(), &data); err != nil {
-		t.Fatal(err)
-	}
+	data.Task = admittedSession(t, f, created)
 	ctx := context.Background()
 	queued, err := f.store.GetRun(ctx, data.Task.ActiveRunID)
 	if err != nil {
@@ -61,27 +74,24 @@ func TestTaskHTTPAdmissionReplayAndMemberOperations(t *testing.T) {
 	f, runner := remoteTeamFixture(t)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/runners/"+runner.ID, map[string]any{"teamShared": true}), 200)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/execution-defaults", map[string]any{"scope": "team", "runnerId": runner.ID, "revision": 0}), 200)
-	body := map[string]any{"requestId": "task-create", "goal": "Write and verify a document.", "participantAgentIds": []string{f.room.DefaultAgentID}, "firstAgentId": f.room.DefaultAgentID}
-	route := "/api/rooms/" + f.room.ID + "/tasks"
+	body := map[string]any{"start": true, "requestId": "task-create", "goal": "Write and verify a document.", "participantAgentIds": []string{f.room.DefaultAgentID}, "firstAgentId": f.room.DefaultAgentID}
+	route := "/api/rooms/" + f.room.ID + "/work-items"
 	requireHTTP(t, teamRequest(t, f, nil, "POST", route, body), http.StatusUnauthorized)
 	created := teamRequest(t, f, f.memberCookie, "POST", route, body)
 	requireHTTP(t, created, 200)
 	var response struct {
 		Task storage.CollaborationTask `json:"task"`
 	}
-	if err := json.Unmarshal(created.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
-	task := response.Task
-	if task.ID == "" || task.MaxTurns != 6 || task.MaxModelRequests != 24 || len(task.Participants) != 1 {
+	task := admittedSession(t, f, created)
+	if task.ID == "" || task.MaxTurns != orchestration.DefaultWorkTurns || task.MaxModelRequests != orchestration.DefaultWorkRequests || len(task.Participants) != 1 {
 		t.Fatal(task)
 	}
 	// A retry remains the same accepted request even after a route change.
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/execution-defaults", map[string]any{"scope": "team", "runnerId": "", "revision": 1}), 200)
 	replay := teamRequest(t, f, f.memberCookie, "POST", route, body)
 	requireHTTP(t, replay, 200)
-	if err := json.Unmarshal(replay.Body.Bytes(), &response); err != nil || response.Task.ID != task.ID {
-		t.Fatal("retry changed task", err, response)
+	if admittedSession(t, f, replay).ID != task.ID {
+		t.Fatal("retry changed session")
 	}
 	body["goal"] = "Different content"
 	requireHTTP(t, teamRequest(t, f, f.memberCookie, "POST", route, body), 409)
@@ -91,29 +101,22 @@ func TestTaskHTTPAdmissionReplayAndMemberOperations(t *testing.T) {
 	if err := json.Unmarshal(got.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	requireHTTP(t, teamRequest(t, f, f.memberCookie, "POST", "/api/tasks/"+task.ID+"/cancel", map[string]any{"requestId": "cancel", "revision": response.Task.Revision}), 200)
+	work, err := f.store.GetWorkItem(context.Background(), task.WorkItemID)
+	if err != nil || response.Task.WorkItemID != work.ID {
+		t.Fatal("missing owning Work", err)
+	}
+	requireHTTP(t, teamRequest(t, f, f.memberCookie, "POST", "/api/work-items/"+work.ID+"/actions/stop", map[string]any{"requestId": "cancel", "revision": work.Revision}), 200)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", route, nil), 200)
 }
 func TestTaskSummaryAndBoundedHistoryHTTP(t *testing.T) {
 	f, runner := remoteTeamFixture(t)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/runners/"+runner.ID, map[string]any{"teamShared": true}), 200)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "PATCH", "/api/execution-defaults", map[string]any{"scope": "team", "runnerId": runner.ID, "revision": 0}), 200)
-	route := "/api/rooms/" + f.room.ID + "/tasks"
-	body := map[string]any{"requestId": "paged-create", "goal": "Preserve the input originals.", "participantAgentIds": []string{f.room.DefaultAgentID}, "firstAgentId": f.room.DefaultAgentID}
-	created := teamRequest(t, f, f.adminCookie, "POST", route+"?view=summary", body)
+	route := "/api/rooms/" + f.room.ID + "/work-items"
+	body := map[string]any{"start": true, "requestId": "paged-create", "goal": "Preserve the input originals.", "participantAgentIds": []string{f.room.DefaultAgentID}, "firstAgentId": f.room.DefaultAgentID}
+	created := teamRequest(t, f, f.adminCookie, "POST", route, body)
 	requireHTTP(t, created, 200)
-	var response struct{ Task storage.CollaborationTask }
-	if err := json.Unmarshal(created.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
-	var raw map[string]map[string]json.RawMessage
-	if err := json.Unmarshal(created.Body.Bytes(), &raw); err != nil {
-		t.Fatal(err)
-	}
-	if _, present := raw["task"]["inputs"]; present {
-		t.Fatal("summary contains input history")
-	}
-	id := response.Task.ID
+	id := admittedSession(t, f, created).ID
 	for _, content := range []string{"First input.", "Later input."} {
 		requireHTTP(t, teamRequest(t, f, f.memberCookie, "POST", "/api/tasks/"+id+"/inputs?view=summary", map[string]any{"requestId": content, "content": content}), 200)
 	}
@@ -126,6 +129,9 @@ func TestTaskSummaryAndBoundedHistoryHTTP(t *testing.T) {
 	var detailRaw map[string]json.RawMessage
 	if err := json.Unmarshal(detail.Body.Bytes(), &detailRaw); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(string(detailRaw["task"]), `"inputs":`) {
+		t.Fatal("summary contains input history")
 	}
 	if _, present := detailRaw["runs"]; present {
 		t.Fatal("summary contains round history")

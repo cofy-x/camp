@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"strings"
 	"sync"
 	"testing"
@@ -96,11 +97,16 @@ func TestGitHubConfirmationAtomicityConcurrentDecisionAndFrozenContext(t *testin
 	source := testGitHubSource(t, s, admin, room)
 	body := strings.Repeat("  external 你好\n", 3000)
 	event := receiveTestGitHub(t, s, source, testGitHubPayload("Context title", body))
-	in := CreateTaskInput{RequestID: newID(), SourceEventID: event.ID, Goal: "Prepare the explicitly requested report.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
+	in := orchestration.WorkItemInput{RequestID: newID(), GitHubEventID: event.ID, Goal: "Prepare the explicitly requested report.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
+	in.SourceEventID = "github:" + event.ID
+	in.EvidenceIDs = []string{in.SourceEventID}
+	in.Follow = true
+	in.MaxTurns = 6
+	in.Budget = orchestration.WorkBudget{MaxTasks: 1, MaxEvaluations: 1, MaxModelRequests: 24, MaxActions: 1}
 	if _, err := s.db.Exec("CREATE TRIGGER fail_github_admission BEFORE INSERT ON orchestration_records BEGIN SELECT RAISE(ABORT,'forced admission failure'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateTask(admin, room.ID, in, roomBudget); err == nil {
+	if _, err := startStoredSession(s, admin, room.ID, in, roomBudget); err == nil {
 		t.Fatal("injected failure did not abort")
 	}
 	for _, table := range []string{"collaboration_tasks", "runs", "task_inputs", "task_requests", "github_event_decisions", "orchestration_records"} {
@@ -112,11 +118,11 @@ func TestGitHubConfirmationAtomicityConcurrentDecisionAndFrozenContext(t *testin
 	if _, err := s.db.Exec("DROP TRIGGER fail_github_admission"); err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.CreateTask(admin, room.ID, in, roomBudget)
+	task, err := startStoredSession(s, admin, room.ID, in, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task.SourceEventID != event.ID || task.InputRevision < 2 {
+	if task.WorkItemID == "" || task.MaxTurns != 6 || task.MaxModelRequests != 24 || task.SourceEventID != event.ID || task.InputRevision < 2 {
 		t.Fatal(task)
 	}
 	inputs, err := s.TaskBatchInputs(ctx, task.ID, 0, task.InputRevision)
@@ -148,13 +154,13 @@ func TestGitHubConfirmationAtomicityConcurrentDecisionAndFrozenContext(t *testin
 		t.Fatal(err)
 	}
 	_ = off
-	replay, err := s.CreateTask(admin, room.ID, in, roomBudget)
+	replay, err := startStoredSession(s, admin, room.ID, in, roomBudget)
 	if err != nil || replay.ID != task.ID {
 		t.Fatal("lost-response recovery changed authorization", replay, err)
 	}
 	other := in
 	other.RequestID = newID()
-	if _, err = s.CreateTask(member, room.ID, other, roomBudget); err == nil {
+	if _, err = startStoredSession(s, member, room.ID, other, roomBudget); err == nil {
 		t.Fatal("same event created another task")
 	}
 
@@ -171,8 +177,10 @@ func TestGitHubConfirmationAtomicityConcurrentDecisionAndFrozenContext(t *testin
 		wg.Go(func() {
 			request := in
 			request.RequestID = newID()
-			request.SourceEventID = event.ID
-			_, err := s.CreateTask(actor, room.ID, request, roomBudget)
+			request.GitHubEventID = event.ID
+			request.SourceEventID = "github:" + event.ID
+			request.EvidenceIDs = []string{request.SourceEventID}
+			_, err := startStoredSession(s, actor, room.ID, request, roomBudget)
 			outcomes <- err
 		})
 	}

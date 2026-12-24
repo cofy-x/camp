@@ -11,9 +11,17 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
+type legacyTaskRequest struct {
+	RequestID           string   `json:"requestId"`
+	SourceEventID       string   `json:"sourceEventId"`
+	Goal                string   `json:"goal"`
+	ParticipantAgentIDs []string `json:"participantAgentIds"`
+	FirstAgentID        string   `json:"firstAgentId"`
+}
+
 // Seed the schema-19 representation directly. Current ingress and admission
 // require newer tables and must never silently operate against an old schema.
-func legacyGitHubTask(t *testing.T, s *Store, actor context.Context, room Room, writer Agent, source GitHubSource, payload []byte) (GitHubEvent, CreateTaskInput, CollaborationTask) {
+func legacyGitHubTask(t *testing.T, s *Store, actor context.Context, room Room, writer Agent, source GitHubSource, payload []byte) (GitHubEvent, legacyTaskRequest, CollaborationTask) {
 	t.Helper()
 	observation, err := githubhooks.Parse(source.Repository, "issues", payload)
 	if err != nil {
@@ -22,7 +30,7 @@ func legacyGitHubTask(t *testing.T, s *Store, actor context.Context, room Room, 
 	user, _ := UserFromContext(actor)
 	eventID := newID()
 	task := seedLegacyTask(t, s, actor, room, writer)
-	in := CreateTaskInput{RequestID: newID(), SourceEventID: eventID, Goal: task.Goal, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
+	in := legacyTaskRequest{RequestID: newID(), SourceEventID: eventID, Goal: task.Goal, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}
 	if err = s.transaction(actor, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		raw, _ := json.Marshal(observation)

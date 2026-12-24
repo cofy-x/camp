@@ -162,7 +162,21 @@ type WorkAction struct {
 	CreatedAt  string `json:"createdAt"`
 }
 
+// ReferenceInput identifies immutable evidence. Descriptions and excerpts are
+// resolved by the server when the message is admitted.
+type ReferenceInput struct {
+	Kind       string `json:"kind"`
+	MessageID  string `json:"messageId,omitempty"`
+	ResourceID string `json:"resourceId,omitempty"`
+	Commit     string `json:"commit,omitempty"`
+	Path       string `json:"path,omitempty"`
+}
+
 type WorkItemInput struct {
+	MaxTurns            int                 `json:"maxTurns,omitempty"`
+	GitHubEventID       string              `json:"githubEventId,omitempty"`
+	ThreadRootID        string              `json:"threadRootId,omitempty"`
+	References          []ReferenceInput    `json:"references,omitempty"`
 	ProjectRevision     int64               `json:"projectRevision,omitempty"`
 	GitHubDelivery      *GitHubDeliverySpec `json:"githubDelivery,omitempty"`
 	CompletionMode      string              `json:"completionMode,omitempty"`

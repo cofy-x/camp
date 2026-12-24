@@ -2,10 +2,6 @@ import { Button, type DesktopAPI } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
 import { ReviewPanel } from '../reviews/ReviewPanel';
 import { ReviewList } from '../reviews/ReviewList';
-import type { useTasks } from '../collaboration/useTasks';
-import { TaskList } from '../collaboration/TaskList';
-import { StartCollaboration } from '../collaboration/StartCollaboration';
-import { TaskDetail } from '../collaboration/TaskDetail';
 import { Automation } from '../automation/Automation';
 import { RoomMemory } from '../memory/RoomMemory';
 import type { Room } from './api';
@@ -18,14 +14,10 @@ export function RoomContent({
   navigation,
   room,
   desktop,
-  collaborations,
-  signal,
 }: {
   navigation: WorkspaceNavigation;
   room: Room;
   desktop: DesktopAPI;
-  collaborations: ReturnType<typeof useTasks>;
-  signal: AbortSignal;
 }) {
   const team = useTeam();
   const {
@@ -41,7 +33,6 @@ export function RoomContent({
     askAgent,
     askFromRun,
     addReference,
-    invalidate,
     sourceId,
     sourceRequest,
     memoryMessage,
@@ -54,13 +45,12 @@ export function RoomContent({
   const {
     panel,
     inspect,
-    taskId,
     reviewId,
     reviewEntry,
     reviewCommit,
     reviewRevision,
     setPanel,
-    setTaskId,
+
     setInspect,
     setReviewId,
   } = view;
@@ -90,9 +80,7 @@ export function RoomContent({
       <RunInspector
         key={inspect}
         id={inspect}
-        backLabel={
-          panel === 'tasks' ? 'Back to Collaboration' : 'Back to Discussion'
-        }
+        backLabel="Back to Discussion"
         onClose={() => move(() => setInspect(''))}
         onReference={addReference}
         onSource={(messageId) => void openSource(messageId)}
@@ -124,69 +112,15 @@ export function RoomContent({
         key={room.id}
         room={room}
         members={members}
-        availability={workspace.status ?? undefined}
         initialView={managementView}
         initialRequest={managementRequest}
         initialRuleSource={managementSource}
         onTrackEvent={(event) => openWork('', event)}
         onOpenWorkItem={(id) => openWork(id)}
-        onOpenTask={(id) =>
-          void navigate(() => {
-            setTaskId(id);
-            setPanel('tasks');
-            setInspect('');
-          })
+        onOpenTask={(taskId) =>
+          void team.navigate({ app: 'workspace', roomId, taskId })
         }
         onClose={() => void navigate(back)}
-      />
-    );
-  if (panel === 'tasks')
-    return taskId ? (
-      <TaskDetail
-        key={taskId}
-        id={taskId}
-        desktop={desktop}
-        onClose={() => void navigate(() => setTaskId(''))}
-        onInspect={(id) => void navigate(() => setInspect(id))}
-      />
-    ) : (
-      <TaskList
-        {...collaborations}
-        onRetry={() => void collaborations.refresh()}
-        onOpen={(id) => {
-          const workItemId = collaborations.tasks.find(
-            (task) => task.id === id,
-          )?.workItemId;
-          if (workItemId) {
-            invalidate();
-            void team.navigate({
-              app: 'work',
-              roomId: room.id,
-              workItemId,
-              taskId: id,
-            });
-          } else void navigate(() => setTaskId(id));
-        }}
-        onStart={() => move(() => setPanel('start-task'))}
-        onClose={back}
-      />
-    );
-  if (panel === 'start-task')
-    return (
-      <StartCollaboration
-        key={room.id}
-        showHeading={false}
-        room={room}
-        members={members}
-        threadId={threadId}
-        onClose={() => move(() => setPanel('tasks'))}
-        onStarted={(task) => {
-          if (signal.aborted) return;
-          move(() => {
-            setTaskId(task.id);
-            setPanel('tasks');
-          });
-        }}
       />
     );
   if (panel === 'agents')

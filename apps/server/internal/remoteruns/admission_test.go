@@ -2,6 +2,7 @@ package remoteruns
 
 import (
 	"context"
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,7 +86,7 @@ func TestAdmissionChecksTheModelRevisionItFreezes(t *testing.T) {
 			refs := admissionFile(t, m, actor)
 			submit := func() (string, error) {
 				if kind == "task" {
-					task, err := m.CreateTask(actor, room.ID, storage.CreateTaskInput{RequestID: "with-file", Goal: "Review the brief.", ParticipantAgentIDs: []string{run.AgentID}, FirstAgentID: run.AgentID, References: refs})
+					task, err := startRemoteSession(m, actor, room.ID, orchestration.WorkItemInput{RequestID: "with-file", Goal: "Review the brief.", ParticipantAgentIDs: []string{run.AgentID}, FirstAgentID: run.AgentID, References: refs})
 					return task.Budget.RuntimeKey, err
 				}
 				result, err := m.Send(actor, room.ID, storage.SendMessageInput{RequestID: "with-file", Content: "Review the brief.", RecipientAgentIDs: []string{run.AgentID}, RunnerRevision: &room.RunnerRevision, References: refs})

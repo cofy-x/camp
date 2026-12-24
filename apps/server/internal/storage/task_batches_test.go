@@ -14,7 +14,7 @@ import (
 
 func batchTask(t *testing.T, s *Store, actor context.Context, room Room, writer Agent) CollaborationTask {
 	t.Helper()
-	task, err := s.CreateTask(actor, room.ID, CreateTaskInput{RequestID: newID(), Goal: "Preserve the full original goal.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
+	task, err := startStoredSession(s, actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Preserve the full original goal.", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,8 +35,8 @@ func appendBatch(t *testing.T, s *Store, actor context.Context, task Collaborati
 func TestTaskBatchesCoverOnlySuccessfulContiguousRangesWithinFiniteGrant(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	task := batchTask(t, s, actor, room, writer)
-	task = appendBatch(t, s, actor, task, 141, strings.Repeat("x", 3000)+" Keep every original.")
-	for round := range 6 {
+	task = appendBatch(t, s, actor, task, 261, strings.Repeat("x", 3000)+" Keep every original.")
+	for round := range 12 {
 		run, _ := s.GetRun(ctx, task.ActiveRunID)
 		run, a := prepareTestAttempt(t, s, run)
 		if run.TaskInputAfter != int64(round*20) || run.TaskInputRevision != int64((round+1)*20) {
@@ -67,11 +67,11 @@ func TestTaskBatchesCoverOnlySuccessfulContiguousRangesWithinFiniteGrant(t *test
 		if err != nil || task.CoveredInputRevision != run.TaskInputRevision {
 			t.Fatal(task, err)
 		}
-		if round < 5 && task.Status != "queued" {
+		if round < 11 && task.Status != "queued" {
 			t.Fatal(task)
 		}
 	}
-	if task.Status != "needs_attention" || task.ActiveRunID != "" || task.TurnsUsed != 6 || task.MaxTurns != 6 || task.InputRevision != 142 || task.CoveredInputRevision != 120 || task.PublishedCommit != "" {
+	if task.Status != "needs_attention" || task.ActiveRunID != "" || task.TurnsUsed != 12 || task.MaxTurns != 12 || task.InputRevision != 262 || task.CoveredInputRevision != 240 || task.PublishedCommit != "" {
 		t.Fatal("pending inputs silently finished or acquired allowance", task)
 	}
 	// Explicit continuation can consume the remaining two batches, without replaying covered originals.
@@ -87,7 +87,7 @@ func TestTaskBatchesCoverOnlySuccessfulContiguousRangesWithinFiniteGrant(t *test
 			t.Fatal(err)
 		}
 	}
-	if task.Status != "publishing" || task.CoveredInputRevision != 143 || task.TurnsUsed != 8 {
+	if task.Status != "publishing" || task.CoveredInputRevision != 263 || task.TurnsUsed != 14 {
 		t.Fatal(task)
 	}
 	if err = s.ReconcileTask(ctx, task.ID); err != nil {

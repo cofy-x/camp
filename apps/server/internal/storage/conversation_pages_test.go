@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
@@ -168,96 +167,6 @@ func TestThreadWindowsReadRootSeparatelyAndBoundWholeMessages(t *testing.T) {
 	activity, err := s.ConversationRuns(ctx, other.ID, []string{root.Message.ID})
 	if err != nil || len(activity.Items) != 0 {
 		t.Fatal("cross Room activity", err)
-	}
-}
-
-func TestRoomTaskPagesKeepAttentionDiscoverableAndAvoidFrozenInputs(t *testing.T) {
-	s, room, _ := roomFixture(t)
-	admin, _ := teamUsers(t, s)
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	err := s.transaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		for i := 0; i < 1000; i++ {
-			id := fmt.Sprintf("task-%04d", i)
-			status := "completed"
-			if i == 0 {
-				status = "waiting_for_person"
-			}
-			task := CollaborationTask{ID: id, RoomID: room.ID, RequestedByUserID: actorID(admin), TaskState: orchestration.TaskState{Status: status, Revision: 1, Question: &orchestration.TaskQuestion{Text: "Choose a date"}}, Goal: "Prepare notes", Participants: []TaskParticipant{}, Inputs: []TaskInput{{Content: strings.Repeat("PRIVATE_INPUT ", 100)}}}
-			raw, _ := json.Marshal(task)
-			if err := q.CreateTask(ctx, sqlgen.CreateTaskParams{ID: id, RoomID: room.ID, RequestedByUserID: actorID(admin), Status: status, Revision: 1, Snapshot: string(raw), CreatedAt: now, UpdatedAt: now}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, err := s.RoomTasksPage(ctx, room.ID, "", false)
-	if err != nil || len(page.Tasks) != 20 || page.NextCursor == "" {
-		t.Fatal("task page", err)
-	}
-	raw, _ := json.Marshal(page)
-	if strings.Contains(string(raw), "PRIVATE_INPUT") {
-		t.Fatal("task originals leaked")
-	}
-	next, err := s.RoomTasksPage(ctx, room.ID, page.NextCursor, false)
-	if err != nil || len(next.Tasks) != 20 || string(next.Tasks[0]) == string(page.Tasks[0]) {
-		t.Fatal("task seek", err)
-	}
-	attention, err := s.RoomTasksPage(ctx, room.ID, "", true)
-	if err != nil || len(attention.Tasks) != 1 || !strings.Contains(string(attention.Tasks[0]), "task-0000") {
-		t.Fatal("old unresolved task hidden", err)
-	}
-	_, err = s.RoomTasksPage(ctx, room.ID, page.NextCursor, true)
-	requireCode(t, err, "invalid_page")
-}
-
-func TestRoomTaskPagesBoundEscapedGoalsWithoutLosingTasks(t *testing.T) {
-	s, room, _ := roomFixture(t)
-	admin, _ := teamUsers(t, s)
-	goal := strings.Repeat("<", MaxRunPromptSize)
-	stamp := now()
-	const count = 20
-	for i := range count {
-		id := fmt.Sprintf("task-%02d", i)
-		task := CollaborationTask{ID: id, Goal: goal, Participants: []TaskParticipant{}}
-		raw, err := json.Marshal(task)
-		if err != nil {
-			t.Fatal(err)
-		}
-		err = s.queries().CreateTask(ctx, sqlgen.CreateTaskParams{ID: id, RoomID: room.ID, RequestedByUserID: actorID(admin), Status: "waiting_for_person", Revision: 1, Snapshot: string(raw), CreatedAt: stamp, UpdatedAt: stamp})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, attention := range []bool{false, true} {
-		cursor, seen := "", 0
-		for {
-			page, err := s.RoomTasksPage(ctx, room.ID, cursor, attention)
-			if err != nil {
-				t.Fatal(err)
-			}
-			wire, err := json.Marshal(page)
-			if err != nil || len(wire)+1 > 320<<10 || len(page.Tasks) == 0 {
-				t.Fatalf("attention=%t: page with %d tasks used %d bytes: %v", attention, len(page.Tasks), len(wire)+1, err)
-			}
-			for _, raw := range page.Tasks {
-				var task CollaborationTask
-				if err := json.Unmarshal(raw, &task); err != nil || task.Goal != goal || task.ID != fmt.Sprintf("task-%02d", count-1-seen) {
-					t.Fatalf("attention=%t: incomplete or misplaced summary at %d: %v", attention, seen, err)
-				}
-				seen++
-			}
-			cursor = page.NextCursor
-			if cursor == "" {
-				break
-			}
-		}
-		if seen != count {
-			t.Fatalf("attention=%t: read %d of %d tasks", attention, seen, count)
-		}
 	}
 }
 

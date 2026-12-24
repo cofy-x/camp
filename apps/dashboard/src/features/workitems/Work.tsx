@@ -349,7 +349,7 @@ export function Work(props: AppWindowProps) {
               <Button onClick={work.retryContext}>Retry Room settings</Button>
             </p>
           )}
-          {inspection.taskId && !work.inspectionReady && (
+          {inspection.runId && !work.inspectionReady && (
             <div className="work-item-detail">
               <div className="workspace-panel-heading">
                 <Button onClick={work.closeTask}>
@@ -361,34 +361,23 @@ export function Work(props: AppWindowProps) {
               {work.taskError ? (
                 <p className="app-error" role="alert">
                   {work.taskError}{' '}
-                  <Button onClick={work.refresh}>
-                    {inspection.fromItem
-                      ? 'Retry progress'
-                      : 'Retry collaboration'}
-                  </Button>
+                  <Button onClick={work.refresh}>Retry progress</Button>
                 </p>
               ) : (
-                <p role="status">
-                  {inspection.fromItem
-                    ? 'Loading progress…'
-                    : 'Loading collaboration…'}
-                </p>
+                <p role="status">Loading progress…</p>
               )}
             </div>
           )}
           {inspection.taskId &&
-            work.inspectionReady &&
+            selection.kind === 'item' &&
             !inspection.fromItem && (
               <div hidden={Boolean(inspection.runId)}>
                 <TaskDetail
                   key={inspection.taskId}
                   id={inspection.taskId}
+                  ownerId={selection.id}
+                  roomId={selection.roomId}
                   desktop={props.desktop}
-                  backLabel={
-                    selection.kind === 'item'
-                      ? 'Back to Work Item'
-                      : 'Back to Work'
-                  }
                   onClose={work.closeTask}
                   onInspect={work.inspectRun}
                 />
@@ -399,9 +388,7 @@ export function Work(props: AppWindowProps) {
               key={inspection.runId}
               id={inspection.runId}
               backLabel={
-                inspection.fromItem
-                  ? 'Back to Work Item'
-                  : 'Back to Collaboration'
+                inspection.fromItem ? 'Back to Work Item' : 'Back to session'
               }
               onClose={work.closeRun}
               onOpenTask={work.openTask}

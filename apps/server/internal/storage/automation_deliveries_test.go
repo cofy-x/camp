@@ -13,6 +13,10 @@ import (
 
 func automationDeliveryFixture(t *testing.T) (*Store, CollaborationTask, orchestration.Policy) {
 	t.Helper()
+	return deliverySession(t, nil)
+}
+func deliverySession(t *testing.T, work *orchestration.WorkItemInput) (*Store, CollaborationTask, orchestration.Policy) {
+	t.Helper()
 	s, admin, member, room, writer, _ := taskFixture(t)
 	source := testGitHubSource(t, s, admin, room)
 	receiveTestGitHub(t, s, source, testGitHubPayload("Issue", "Initial context"))
@@ -25,7 +29,19 @@ func automationDeliveryFixture(t *testing.T) (*Store, CollaborationTask, orchest
 		t.Fatal(e)
 	}
 	p = *receipt.Policy
-	task := startTask(t, s, member, room, writer)
+	var task CollaborationTask
+	if work == nil {
+		task = startTask(t, s, member, room, writer)
+	} else {
+		member = admin
+		message := sendAutomationDiscussion(t, s, admin, room, "Follow the document through confirmed external delivery.").Message
+		work.PolicyID, work.PolicyRevision = p.ID, p.Revision
+		work.EvidenceIDs = []string{"room:" + message.ID}
+		task, e = startStoredSession(s, admin, room.ID, *work, roomBudget)
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
 	subscribeTaskTest(t, s, member, task, source.ID, "123:3")
 	// Two distinct issue threads under the same source must each receive notices.
 	other := strings.Replace(string(testGitHubPayload("Other issue", "Other context")), `"number":3`, `"number":4`, 1)

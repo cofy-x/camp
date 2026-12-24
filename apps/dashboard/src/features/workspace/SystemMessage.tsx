@@ -17,7 +17,6 @@ export function SystemMessage({
   threadLabel,
   onReview,
   onTask,
-  taskLabel = 'Open collaboration',
   workOrigin = false,
   onInspect,
   onAsk,
@@ -34,7 +33,6 @@ export function SystemMessage({
   threadLabel: string;
   onReview: (id: string) => void;
   onTask: (id: string) => void;
-  taskLabel?: string;
   workOrigin?: boolean;
   onInspect: (id: string) => void;
   onAsk: () => void;
@@ -130,7 +128,7 @@ export function SystemMessage({
                 className="workspace-text-button"
                 onClick={() => onTask(message.taskId!)}
               >
-                {taskLabel}
+                Open work
               </button>
             ) : message.runId ? (
               <button

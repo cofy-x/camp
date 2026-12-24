@@ -44,11 +44,20 @@ func TestExplicitTaskCommandsShareCanonicalJournalWithoutAutomaticAdmission(t *t
 		t.Fatal(legacy, err)
 	}
 	page, err := s.AutomationEvents(actor, room.ID, 0, nil, 20)
-	if err != nil || len(page.Items) != 5 {
+	if err != nil || len(page.Items) != 6 {
+		t.Fatal("expected five commands and one Work result", err, len(page.Items))
+	}
+	var commands []AutomationActivityItem
+	for _, event := range page.Items {
+		if event.Kind != "task.result" {
+			commands = append(commands, event)
+		}
+	}
+	if len(commands) != 5 {
 		t.Fatal(page, err)
 	}
 	for index, record := range legacy.Items {
-		event := page.Items[index]
+		event := commands[index]
 		expected := map[string]string{"accept": "accepted", "context": "context", "stop": "stopped"}[record.Decision.Outcome]
 		if event.ID != "task:"+record.Trigger.EventID || event.SourceID != "task" || event.Status != expected || event.TaskID != task.ID || event.Request == nil || *event.Request != *record.Trigger.Request || event.ActorID != record.Trigger.ActorID || event.MessageID == "" || event.Content != "" {
 			t.Fatal("canonical command lost receipt, source identity or truthful decision", event, record)

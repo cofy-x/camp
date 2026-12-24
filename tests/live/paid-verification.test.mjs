@@ -260,7 +260,7 @@ for (const githubObservation of [false, true])
         request.method === 'GET'
       )
         value = { tasks: [] };
-      else if (route.pathname === '/api/rooms/room/tasks') {
+      else if (route.pathname === '/api/rooms/room/work-items') {
         submissions.push({ view: route.searchParams.get('view'), body });
         response
           .writeHead(503, { 'Content-Type': 'application/json' })
@@ -294,9 +294,9 @@ for (const githubObservation of [false, true])
       });
       await assert.rejects(main(args), /HTTP 503/);
       assert.equal(submissions.length, 1);
-      assert.equal(submissions[0].view, 'summary');
+      assert.equal(submissions[0].view, null);
       assert.equal(
-        submissions[0].body.sourceEventId,
+        submissions[0].body.githubEventId,
         githubObservation ? 'source-event' : undefined,
       );
       const report = JSON.parse(

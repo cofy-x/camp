@@ -440,10 +440,20 @@ async function beginCollaboration() {
     participantAgentIds: [work.agent.id, reviewer.id],
     firstAgentId: work.agent.id,
   };
-  const created = await api(`/rooms/${work.room.id}/tasks`, 'POST', input);
-  const replay = await api(`/rooms/${work.room.id}/tasks`, 'POST', input);
-  assert.equal(replay.task.id, created.task.id);
-  const { task, runs } = await taskState(created.task.id, 'waiting_for_person');
+  const created = await api(`/rooms/${work.room.id}/work-items`, 'POST', {
+    ...input,
+    start: true,
+  });
+  const replay = await api(`/rooms/${work.room.id}/work-items`, 'POST', {
+    ...input,
+    start: true,
+  });
+  assert.equal(replay.item.id, created.item.id);
+  assert.equal(replay.item.activeTaskId, created.item.activeTaskId);
+  const { task, runs } = await taskState(
+    created.item.activeTaskId,
+    'waiting_for_person',
+  );
   assert.equal(task.activeRunId, '');
   assert.equal(task.turnsUsed, 2);
   assert.equal(task.currentAgentId, reviewer.id);
@@ -483,15 +493,26 @@ async function finishCollaboration() {
     restoredRuns.map((run) => run.id),
     before.map((run) => run.id),
   );
+  const { item } = await api(`/work-items/${restored.workItemId}`);
   const answer = {
     requestId: randomUUID(),
-    revision: restored.revision,
+    revision: item.revision,
+    taskId: restored.id,
+    taskRevision: restored.revision,
     questionId: restored.question.id,
     content: 'Internal team',
   };
-  const accepted = await api(`/tasks/${saved.id}/answers`, 'POST', answer);
-  const replay = await api(`/tasks/${saved.id}/answers`, 'POST', answer);
-  assert.equal(accepted.task.activeRunId, replay.task.activeRunId);
+  const accepted = await api(
+    `/work-items/${item.id}/actions/answer`,
+    'POST',
+    answer,
+  );
+  const replay = await api(
+    `/work-items/${item.id}/actions/answer`,
+    'POST',
+    answer,
+  );
+  assert.equal(accepted.item.revision, replay.item.revision);
   const { task, runs } = await taskState(saved.id, 'completed');
   assert.equal(task.turnsUsed, 3);
   assert.equal(task.question.answer, answer.content);

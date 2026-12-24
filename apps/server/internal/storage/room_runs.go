@@ -14,8 +14,13 @@ import (
 )
 
 func runFromSnapshot(snapshot string) (Run, error) {
-	var r Run
-	e := json.Unmarshal([]byte(snapshot), &r)
+	var record struct {
+		Run
+		LeaseID string `json:"attemptId"`
+	}
+	e := json.Unmarshal([]byte(snapshot), &record)
+	r := record.Run
+	r.AttemptID = record.LeaseID
 	if r.References == nil {
 		r.References = []Reference{}
 	}

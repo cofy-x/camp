@@ -8,7 +8,6 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	"github.com/cofy-x/camp/apps/server/internal/runfiles"
-	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
 func TestCapturedFilesRecoveryVerifiesImmutableFilesAfterOriginalReceipt(t *testing.T) {
@@ -19,7 +18,7 @@ func TestCapturedFilesRecoveryVerifiesImmutableFilesAfterOriginalReceipt(t *test
 			if err != nil {
 				t.Fatal(err)
 			}
-			task, err := manager.CreateTask(actor, prior.RoomID, storage.CreateTaskInput{RequestID: "capture-task", Goal: "Build a notes application.", ParticipantAgentIDs: []string{prior.AgentID}, FirstAgentID: prior.AgentID})
+			task, err := startRemoteSession(manager, actor, prior.RoomID, orchestration.WorkItemInput{RequestID: "capture-task", Goal: "Build a notes application.", ParticipantAgentIDs: []string{prior.AgentID}, FirstAgentID: prior.AgentID})
 			if err != nil {
 				t.Fatal(err)
 			}

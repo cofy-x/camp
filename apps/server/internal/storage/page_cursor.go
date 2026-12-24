@@ -8,7 +8,7 @@ import (
 
 type pagePosition interface {
 	attentionCursor | inboxCursor | reviewEventCursor | reviewListCursor | workListCursor |
-		workHistoryCursor | roomRunTimelineCursor | roomTaskPosition | automationDeliveryCursor | taskRunCursor
+		workHistoryCursor | roomRunTimelineCursor | automationDeliveryCursor | taskRunCursor
 }
 
 // Storage page positions contain only JSON scalar fields. Field names and order

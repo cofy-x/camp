@@ -30,23 +30,23 @@ func TestTaskFiniteGrantAndExecutionFence(t *testing.T) {
 	if err != nil || queued.TurnsUsed != 0 || queued.DraftFence != 0 {
 		t.Fatal(queued, err)
 	}
-	running, err := queued.ReserveAttempt("run", "attempt")
+	running, err := queued.BeginRun("run")
 	if err != nil || running.TurnsUsed != 1 || running.DraftFence != 1 {
 		t.Fatal(running, err)
 	}
-	_, err = running.ReserveAttempt("run", "attempt")
+	_, err = running.BeginRun("run")
 	expectTaskRejection(t, err, "stale_attempt")
-	attempt := TaskAttempt{RunID: "run", AttemptID: "attempt", WriterFence: 1, InputCommit: "base", BaselineCommit: "base"}
-	if err := running.ValidateAttempt(attempt, false); err != nil {
+	attempt := SessionRun{RunID: "run", WriterFence: 1, InputCommit: "base", BaselineCommit: "base"}
+	if err := running.ValidateRun(attempt, false); err != nil {
 		t.Fatal(err)
 	}
 	cancelling := running.Cancel("stop").State
-	expectTaskRejection(t, cancelling.ValidateAttempt(attempt, false), "run_cancelled")
-	if err := cancelling.ValidateAttempt(attempt, true); err != nil {
+	expectTaskRejection(t, cancelling.ValidateRun(attempt, false), "run_cancelled")
+	if err := cancelling.ValidateRun(attempt, true); err != nil {
 		t.Fatal(err)
 	}
 	attempt.InputCommit = "replaced"
-	expectTaskRejection(t, cancelling.ValidateAttempt(attempt, true), "stale_attempt")
+	expectTaskRejection(t, cancelling.ValidateRun(attempt, true), "stale_attempt")
 	charged, err := running.ChargeModelRequest()
 	if err != nil || charged.ModelRequestsUsed != 1 {
 		t.Fatal(charged, err)
@@ -77,7 +77,7 @@ func TestTaskAnswerAttributionAndFirstSubmission(t *testing.T) {
 }
 
 func TestTaskHandoffPausesAndExplicitContinuationRestoresOnlyApprovedCapacity(t *testing.T) {
-	running := TaskState{Status: "running", ActiveRunID: "run", ActiveAttemptID: "attempt", CurrentAgentID: "writer", TurnsUsed: 2, MaxTurns: 2, ModelRequestsUsed: 4, MaxModelRequests: 4, Revision: 7, BaseSharedCommit: "base", CheckpointCommit: "draft"}
+	running := TaskState{Status: "running", ActiveRunID: "run", CurrentAgentID: "writer", TurnsUsed: 2, MaxTurns: 2, ModelRequestsUsed: 4, MaxModelRequests: 4, Revision: 7, BaseSharedCommit: "base", CheckpointCommit: "draft"}
 	agents := []string{"writer", "reviewer"}
 	result := TaskRoundResult{RunID: "run", Status: "succeeded", Intent: &CoordinationIntent{CallID: "step", Kind: "handoff", TargetAgentID: "reviewer", Instruction: "Verify the report."}}
 	settled, err := running.Settle(result, agents, "")
@@ -172,7 +172,7 @@ func TestTaskSettlementRequiresContiguousCoverageAndExplicitCompletionAuthority(
 }
 
 func TestTaskCancellationSettlesWithoutConsumingInputsOrPublishing(t *testing.T) {
-	running := TaskState{Status: "running", ActiveRunID: "run", ActiveAttemptID: "attempt", InputRevision: 4, CoveredInputRevision: 1, CheckpointCommit: "draft"}
+	running := TaskState{Status: "running", ActiveRunID: "run", InputRevision: 4, CoveredInputRevision: 1, CheckpointCommit: "draft"}
 	stopping := running.Cancel("requested").State
 	if stopping.Finished() || stopping.Reconcile(true) != TaskStable {
 		t.Fatal(stopping)
@@ -181,7 +181,7 @@ func TestTaskCancellationSettlesWithoutConsumingInputsOrPublishing(t *testing.T)
 		result := TaskRoundResult{RunID: "run", Status: status, InputAfter: 1, InputThrough: 4, ResultCommit: "unaccepted", Error: "cleanup uncertain"}
 		step, err := stopping.Settle(result, nil, "")
 		final := step.State
-		if err != nil || !final.Finished() || final.CoveredInputRevision != 1 || final.ProcessedInputRevision != 4 || final.CheckpointCommit != "draft" || final.ActiveRunID != "" || final.ActiveAttemptID != "" || step.Round != nil {
+		if err != nil || !final.Finished() || final.CoveredInputRevision != 1 || final.ProcessedInputRevision != 4 || final.CheckpointCommit != "draft" || final.ActiveRunID != "" || step.Round != nil {
 			t.Fatal(final, err)
 		}
 		if status == "interrupted" {

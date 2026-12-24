@@ -7,8 +7,6 @@ import {
 } from '@cofy-x/camp-platinum';
 import { isActiveRun } from '../../shared/api/runStatus';
 import { useTeam } from '../../team/TeamContext';
-import { useTasks } from '../collaboration/useTasks';
-import { TaskAttention } from '../collaboration/TaskList';
 import type { Room } from './api';
 import { useWorkspaceNavigation } from './useWorkspaceNavigation';
 import { ContactList } from './RoomContacts';
@@ -31,16 +29,9 @@ export function Workspace({ window, desktop }: AppWindowProps) {
   const focused =
     visible && desktop.activeWindowId === window.id && !window.shaded;
   const navigation = useWorkspaceNavigation(desktop);
-  const {
-    workspace,
-    view,
-    navigate,
-    showRoom,
-    openWork,
-    actionError,
-    setActionError,
-  } = navigation;
-  const { panel, inspect, taskId, setPanel, setTaskId, setReviewId } = view;
+  const { workspace, view, navigate, showRoom, actionError, setActionError } =
+    navigation;
+  const { panel, inspect, setPanel, setReviewId } = view;
   const { room, roomId, threadId, runs } = workspace;
   const [contacts, setContacts] = useState<HTMLDivElement | null>(null);
   const discussion = panel === 'chat' && !inspect;
@@ -49,16 +40,6 @@ export function Workspace({ window, desktop }: AppWindowProps) {
     desktop,
     workspace.roomsDenied ? null : (room?.id ?? ''),
   );
-  const collaborations = useTasks(
-    roomId,
-    workspace.roomReadsEnabled && panel === 'tasks' && !taskId && !inspect,
-  );
-  const attention = useTasks(
-    roomId,
-    workspace.roomReadsEnabled && panel === 'chat' && !inspect,
-    true,
-  );
-
   const names = useRoomNames(
     navigation,
     desktop,
@@ -72,8 +53,6 @@ export function Workspace({ window, desktop }: AppWindowProps) {
         chat: '',
         agents: 'Room Agents',
         reviews: 'File reviews',
-        tasks: taskId ? 'Work session' : 'Execution history',
-        'start-task': 'Start collaboration',
         automation: 'Sources & activity',
         memory: 'Team notes',
       }[panel];
@@ -149,15 +128,6 @@ export function Workspace({ window, desktop }: AppWindowProps) {
             }),
         },
         {
-          label: 'Execution history…',
-          disabled: !room,
-          action: () =>
-            void navigate(() => {
-              setPanel('tasks');
-              setTaskId('');
-            }),
-        },
-        {
           label: 'Rename Room…',
           disabled: !room || roomNameBlocked,
           action: renameRoom,
@@ -170,11 +140,6 @@ export function Workspace({ window, desktop }: AppWindowProps) {
   }
 
   const active = runs.filter(isActiveRun);
-  const attentionTasks = attention.tasks.filter((task) =>
-    ['waiting_for_person', 'needs_attention', 'interrupted'].includes(
-      task.status,
-    ),
-  );
   return (
     <div className="workspace-app">
       <div className="workspace-body">
@@ -198,31 +163,6 @@ export function Workspace({ window, desktop }: AppWindowProps) {
           openRoomActions={openRoomActions}
         />
         <main className="workspace-main">
-          {room && discussion && (
-            <TaskAttention
-              tasks={attentionTasks}
-              hasMore={attention.hasOlder}
-              onOpen={(id) => {
-                const itemId = attention.tasks.find(
-                  (task) => task.id === id,
-                )?.workItemId;
-                if (itemId) openWork(itemId);
-                else
-                  void navigate(() => {
-                    setTaskId(id);
-                    setPanel('tasks');
-                  });
-              }}
-              onAll={() => {
-                if (attentionTasks.every((task) => task.workItemId)) openWork();
-                else
-                  void navigate(() => {
-                    setTaskId('');
-                    setPanel('tasks');
-                  });
-              }}
-            />
-          )}
           {workspace.error && (
             <div role="alert" className="app-error workspace-feedback">
               {workspace.error}
@@ -259,8 +199,6 @@ export function Workspace({ window, desktop }: AppWindowProps) {
                   room={room}
                   desktop={desktop}
                   navigation={navigation}
-                  collaborations={collaborations}
-                  signal={roomOverlays.signal}
                 />
               )}
             </RoomPane>

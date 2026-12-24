@@ -6,7 +6,13 @@ import type {
   Run,
 } from '../../apps/dashboard/src/features/workspace/api';
 import { remoteBrowserEnvironment } from './remote-browser-helpers';
-import { createRoom, mutate, workspace } from './team-helpers';
+import {
+  createRoom,
+  mutate,
+  workspace,
+  openInboxActivity,
+  work,
+} from './team-helpers';
 
 type Remote = Awaited<ReturnType<typeof remoteBrowserEnvironment>>;
 const test = base.extend<{ remote: Remote }>({
@@ -48,7 +54,7 @@ test('Discussion routes selected agents and threaded mentions but leaves Post on
   const created = await mutate(page, `/rooms/${room.id}/agents`, {
     name: '校对助手',
     handle: 'proofreader',
-    access: 'read',
+    access: 'write',
     enabled: true,
     preferredRunnerId: runnerId,
   });
@@ -163,4 +169,68 @@ test('Discussion routes selected agents and threaded mentions but leaves Post on
   await expect(discussion.getByText(question, { exact: true })).toBeVisible();
   await expect(discussion.getByText(followUp, { exact: true })).toBeVisible();
   await capture('discussion-thread.png');
+
+  const path = `/rooms/${room.id}/work-items`;
+  const list = async () =>
+    (await (await page.request.get('/api' + path)).json()).items;
+  expect(await list()).toHaveLength(0);
+  const writer = await mutate(page, `/rooms/${room.id}/agents`, {
+    name: '撰稿助手',
+    handle: 'writer',
+    access: 'write',
+    enabled: true,
+    preferredRunnerId: runnerId,
+  });
+  const first = (await writer.json()).agent.id;
+  const goal = '完成杭州特辑导览手册';
+  const admission = {
+    requestId: crypto.randomUUID(),
+    goal: goal + '\n[fixture:handoff-ask]',
+    start: true,
+    participantAgentIds: [first, agent.id],
+    firstAgentId: first,
+  };
+  const accepted = await mutate(page, path, admission);
+  expect(accepted.ok()).toBe(true);
+  const { item } = await accepted.json();
+  const replay = await mutate(page, path, admission);
+  expect((await replay.json()).item.id).toBe(item.id);
+  const read = async () =>
+    (
+      await (
+        await page.request.get('/api/work-items/' + item.id + '?view=current')
+      ).json()
+    ).item;
+  await expect
+    .poll(async () => (await read()).execution?.status, { timeout: 20000 })
+    .toBe('waiting_for_person');
+  const inbox = await openInboxActivity(page);
+  await inbox
+    .getByRole('list', { name: 'Activity' })
+    .getByRole('button')
+    .filter({ hasText: goal })
+    .first()
+    .click();
+  await work(page)
+    .getByLabel('Your answer', { exact: true })
+    .fill('Internal team');
+  await capture('work-question.png');
+  await work(page)
+    .getByRole('button', { name: 'Answer and continue', exact: true })
+    .click();
+  await expect
+    .poll(async () => (await read()).execution?.status, { timeout: 20000 })
+    .toBe('completed');
+  expect(await list()).toHaveLength(1);
+  const { items } = await (
+    await page.request.get('/api/tasks/' + item.activeTaskId + '/runs')
+  ).json();
+  expect(items).toHaveLength(3);
+  for (const run of items) {
+    const response = await (
+      await page.request.get('/api/runs/' + run.id)
+    ).json();
+    expect(response.run).toHaveProperty('id', run.id);
+    expect(response.run).not.toHaveProperty('attemptId');
+  }
 });

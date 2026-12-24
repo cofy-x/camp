@@ -14,17 +14,19 @@ export function TaskDetail({
   desktop,
   onClose,
   onInspect,
-  backLabel = 'Back to Collaborations',
+  ownerId,
+  roomId,
 }: {
   id: string;
   desktop: DesktopAPI;
   onClose: () => void;
   onInspect: (id: string) => void;
-  backLabel?: string;
+  ownerId: string;
+  roomId: string;
 }) {
   const inputId = useId();
   const [tab, setTab] = useState('overview');
-  const controller = useTaskController(id, desktop);
+  const controller = useTaskController(id, ownerId, roomId);
   const {
     team,
     user,
@@ -44,7 +46,6 @@ export function TaskDetail({
     invalidParticipants,
     submit,
     retry,
-    cancel,
   } = controller;
   const mutationLocked = pending || retryAvailable;
   const invalidStartingFiles = Boolean(
@@ -60,10 +61,7 @@ export function TaskDetail({
     task && (user.role === 'admin' || task.requestedByUserId === user.id),
   );
   const stopped = task && taskFinished(task.status);
-  const canContinue =
-    manage &&
-    task &&
-    ['needs_attention', 'waiting_for_person'].includes(task.status);
+  const canContinue = manage && task && task.status === 'needs_attention';
   const question =
     task?.status === 'waiting_for_person' &&
     task.question &&
@@ -76,18 +74,14 @@ export function TaskDetail({
         className="collaboration-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void submit(
-            continueOpen ? 'continue' : question ? 'answer' : 'input',
-          );
+          void submit(continueOpen ? 'continue' : 'input');
         }}
       >
         <div className="collaboration-input">
           <label htmlFor={inputId}>
             {continueOpen
               ? 'What should happen next?'
-              : question
-                ? 'Your answer'
-                : 'Add input for the next turn'}
+              : 'Add input for the next turn'}
           </label>
           <textarea
             id={inputId}
@@ -111,13 +105,7 @@ export function TaskDetail({
               (continueOpen && invalidParticipants)
             }
           >
-            {pending
-              ? 'Saving…'
-              : continueOpen
-                ? 'Continue collaboration'
-                : question
-                  ? 'Answer and Continue'
-                  : 'Add Input'}
+            {pending ? 'Saving…' : continueOpen ? 'Continue work' : 'Add Input'}
           </Button>
           {continueOpen && (
             <Button
@@ -134,12 +122,12 @@ export function TaskDetail({
   return (
     <section
       className="workspace-panel collaboration-panel collaboration-detail"
-      aria-label="Collaboration details"
+      aria-label="Session details"
     >
       <div className="workspace-panel-heading">
-        <Button onClick={onClose}>{backLabel}</Button>
+        <Button onClick={onClose}>Back to Work Item</Button>
       </div>
-      {!task && !loadError && <p role="status">Loading collaboration…</p>}
+      {!task && !loadError && <p role="status">Loading session…</p>}
       {loadError && (
         <p className="app-error" role="alert">
           {loadError} <Button onClick={team.refresh}>Refresh</Button>
@@ -214,14 +202,6 @@ export function TaskDetail({
                 Continue…
               </Button>
             )}
-            {manage && !stopped && (
-              <Button
-                disabled={mutationLocked || task.status === 'cancelling'}
-                onClick={() => void cancel()}
-              >
-                Stop…
-              </Button>
-            )}
           </div>
           {task.checkpointCommit && !task.publishedCommit && (
             <p className="collaboration-draft-note">
@@ -235,20 +215,7 @@ export function TaskDetail({
               aria-label="Question for you"
             >
               <h3>{question.text}</h3>
-              {Boolean(question.options?.length) && (
-                <div className="app-actions">
-                  {question.options.map((option) => (
-                    <Button
-                      key={option}
-                      disabled={mutationLocked}
-                      onClick={() => setContent(option)}
-                    >
-                      {option}
-                    </Button>
-                  ))}
-                </div>
-              )}
-              {!continueOpen && inputForm}
+              <Button onClick={onClose}>Answer in Work</Button>
             </section>
           )}
           {continueOpen && manage && (
@@ -261,13 +228,13 @@ export function TaskDetail({
           )}
           {continueOpen && inputForm}
           <Tabs
-            label="Collaboration details"
+            label="Session details"
             value={tab}
             onChange={setTab}
             tabs={[
               { id: 'overview', label: 'Overview' },
               { id: 'activity', label: 'Activity' },
-              { id: 'setup', label: 'Task setup' },
+              { id: 'setup', label: 'Session setup' },
             ]}
           >
             <div

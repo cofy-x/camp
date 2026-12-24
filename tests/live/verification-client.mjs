@@ -189,7 +189,6 @@ export function runSummary(run) {
   return {
     id: identifier(run.id),
     runnerId: identifier(run.runnerId),
-    attemptId: run.attemptId ? identifier(run.attemptId) : '',
     status: isTerminalRun(run.status) ? run.status : 'pending',
     published: run.published === true,
     sessionId: run.sessionId ? identifier(run.sessionId) : '',

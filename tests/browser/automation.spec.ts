@@ -1,3 +1,4 @@
+import { sessionOwner } from './session-owner';
 import { createHmac, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
@@ -12,7 +13,6 @@ import type {
   Subscription,
   Evaluation,
 } from '../../apps/dashboard/src/features/automation/api';
-import type { Task } from '../../apps/dashboard/src/features/collaboration/api';
 import {
   openRoomMore,
   openApp,
@@ -460,7 +460,8 @@ test('the latest Discussion navigation wins while Automation saves a private dra
       name: 'Automation events',
     });
     await events.getByText('Details', { exact: true }).click();
-    await events.getByRole('button', { name: 'Open Collaboration' }).click();
+    await events.getByRole('button', { name: 'Open work' }).click();
+
     await expect.poll(() => saving).toBe(true);
     await openRoomMore(page, 'Activity…');
     await finishSaving();
@@ -1538,7 +1539,7 @@ test('following an event and recovering an unknown comment retain their explicit
   const { user } = (await (
     await page.request.get('/api/auth/status')
   ).json()) as { user: { id: string } };
-  const task: Task = {
+  const task = await sessionOwner(page, {
     id: `fixture-task-${randomUUID()}`,
     roomId: room.id,
     resourceId: room.resourceId,
@@ -1565,7 +1566,7 @@ test('following an event and recovering an unknown comment retain their explicit
     coveredInputRevision: 0,
     createdAt: '2026-11-03T02:00:00Z',
     updatedAt: '2026-11-03T02:00:00Z',
-  };
+  });
   const event = {
     seq: 1,
     id: 'fixture-room-event',
@@ -1768,12 +1769,8 @@ test('following an event and recovering an unknown comment retain their explicit
   await openActivity(page);
   const events = panel(page).getByRole('region', { name: 'Automation events' });
   await events.getByText('Details', { exact: true }).click();
-  await events
-    .getByRole('button', { name: 'Follow in Collaboration…' })
-    .click();
-  await events
-    .getByLabel('Collaboration', { exact: true })
-    .selectOption(task.id);
+  await events.getByRole('button', { name: 'Follow in active work…' }).click();
+  await events.getByLabel('Active work', { exact: true }).selectOption(task.id);
   await events
     .getByRole('button', { name: 'Follow Conversation', exact: true })
     .click();
@@ -1781,13 +1778,16 @@ test('following an event and recovering an unknown comment retain their explicit
     `Conversation followed in ${task.goal}.`,
   );
   expect(subscriptionWrites).toBe(1);
-  await events.getByRole('button', { name: 'Open Collaboration' }).click();
-  await workspace(page).getByRole('tab', { name: 'Task setup' }).click();
-  const comments = workspace(page).getByRole('region', {
+  await events.getByRole('button', { name: 'Open work' }).click();
+  await work(page)
+    .getByRole('button', { name: 'Review and continue…' })
+    .click();
+  await work(page).getByRole('tab', { name: 'Session setup' }).click();
+  const comments = work(page).getByRole('region', {
     name: 'GitHub comments',
   });
   await expect(
-    workspace(page).getByRole('checkbox', {
+    work(page).getByRole('checkbox', {
       name: 'Follow conversation',
       exact: true,
     }),

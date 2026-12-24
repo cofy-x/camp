@@ -63,7 +63,7 @@ export function FollowEvent({ event }: { event: SourceEvent }) {
   return (
     <div className="automation-follow">
       {!open ? (
-        <Button onClick={() => setOpen(true)}>Follow in Collaboration…</Button>
+        <Button onClick={() => setOpen(true)}>Follow in active work…</Button>
       ) : (
         <>
           <p>Adds context without starting work or increasing its allowance.</p>
@@ -76,20 +76,16 @@ export function FollowEvent({ event }: { event: SourceEvent }) {
                   void subscriptionRead.refresh();
                 }}
               >
-                Retry Collaborations
+                Retry work list
               </Button>
             </p>
           )}
-          {!tasks && !readError && (
-            <p role="status">Loading active collaborations…</p>
-          )}
+          {!tasks && !readError && <p role="status">Loading active work…</p>}
           {tasks && (
             <>
-              {!tasks.length && (
-                <p>No active collaborations that you manage.</p>
-              )}
+              {!tasks.length && <p>You have no active work here.</p>}
               <Select
-                label="Collaboration"
+                label="Active work"
                 value={target}
                 disabled={operation.blocked}
                 onChange={(event) => {
@@ -107,7 +103,7 @@ export function FollowEvent({ event }: { event: SourceEvent }) {
                   }
                 }}
               >
-                <option value="">Choose a collaboration</option>
+                <option value="">Choose active work</option>
                 {tasks.map((task) => (
                   <option value={task.id} key={task.id}>
                     {task.goal}
@@ -159,7 +155,7 @@ export function FollowEvent({ event }: { event: SourceEvent }) {
         <p role="status">
           Conversation followed in{' '}
           {tasks?.find((task) => task.id === saved)?.goal ??
-            'the collaboration'}
+            'the current session'}
           .
         </p>
       )}

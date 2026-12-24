@@ -37,7 +37,6 @@ func TestOutputProjectionMigrationPreservesPendingCommandsReceiptsAndRestart(t *
 		t.Fatal(err)
 	}
 	task.Status = "running"
-	task.ActiveAttemptID = run.AttemptID
 	task.DraftFence = 7
 	task.ModelRequestsUsed = 1
 	taskRaw, _ := json.Marshal(task)

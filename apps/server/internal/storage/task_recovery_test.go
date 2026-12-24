@@ -28,7 +28,7 @@ func TestTaskPendingPublicationSurvivesDatabaseReopen(t *testing.T) {
 	}
 	defer s.Close()
 	pending, e := s.GetTask(ctx, task.ID)
-	if e != nil || pending.Status != "publishing" || pending.ActiveAttemptID != "" {
+	if e != nil || pending.Status != "publishing" {
 		t.Fatal(pending, e)
 	}
 	if e = s.ReconcileTask(ctx, task.ID); e != nil {

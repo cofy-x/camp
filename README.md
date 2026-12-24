@@ -8,7 +8,9 @@ The Camp window brings together decisions, running work and recent results, with
 - **Inbox** collects questions, reviews and recoverable problems. Answer in context and continue to the next decision.
 - **Files** keeps original sources, private drafts and published versions. Attach a saved version to a work item and reopen it later, even after the shared file changes.
 
-Use Discussion for conversations and Settings for model connections, Agents and Runners. You can use Camp on your own or invite trusted teammates. Read the [daily workflow](docs/workflow.md) for a first project.
+Ask an Agent in Discussion for a direct reply. Create Work when you want a goal, follow-up, handoffs or a result to review. Open the same Work from Inbox to answer a question or stop execution.
+
+Use Settings for model connections, Agents and Runners. You can use Camp on your own or invite trusted teammates. Read the [daily workflow](docs/workflow.md) for a first project.
 
 Camp is an experimental source project. Build the Server and its Runners from the same commit. Expect breaking changes and use separate data directories when trying a new baseline.
 

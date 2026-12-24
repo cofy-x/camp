@@ -8,13 +8,18 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { request as readApi } from '../shared/api/http';
+import {
+  taskSummaryPath,
+  type TaskSummary,
+} from '../features/collaboration/api';
 import { teamApi, type User } from './api';
 import { useAccount } from './AuthContext';
 import { flushPrivateDrafts } from './draftRegistry';
 import { useRead, useReadStore } from '../shared/reads/useRead';
 import type { Message, Reference, Run } from '../features/workspace/api';
 import type { WorkspaceEvent } from '../shared/reads/invalidation';
-import type { SourceEvent } from '../features/source-events/api';
+import type { WorkSource } from '../features/source-events/api';
 import type { FileVersion } from '../shared/content/fileVersion';
 import type { AttentionPage } from '../features/attention/api';
 
@@ -41,8 +46,7 @@ export type NavigationTarget =
       roomId?: string;
       workItemId?: string;
       sourceMessage?: Message;
-      sourceEvent?: SourceEvent;
-      taskId?: string;
+      sourceEvent?: WorkSource;
       newWork?: true;
       agentId?: string;
       returnTo?: WorkReturn;
@@ -230,14 +234,6 @@ export function TeamProvider({
   );
   const navigate = useCallback(
     async (value: NavigationTarget): Promise<boolean> => {
-      const target: NavigationTarget =
-        (!value.app || value.app === 'workspace') && value.workItemId
-          ? {
-              app: 'work',
-              roomId: value.roomId,
-              workItemId: value.workItemId,
-            }
-          : value;
       const request = ++navigationRequest.current;
       const activation = getActivationRevision();
       const saved = await flushPrivateDrafts();
@@ -251,6 +247,35 @@ export function TeamProvider({
           'A private draft could not be saved. Resolve its error before switching documents.',
         );
         return false;
+      }
+      let target = value;
+      if (
+        (!value.app || value.app === 'workspace') &&
+        (value.workItemId || value.taskId)
+      ) {
+        // Activity and notification links may only carry the execution ID.
+        try {
+          const workItemId =
+            value.workItemId ||
+            (await readApi<TaskSummary>(taskSummaryPath(value.taskId!))).task
+              .workItemId;
+          if (!workItemId) throw new Error('Missing Work');
+          target = { app: 'work', roomId: value.roomId, workItemId };
+        } catch {
+          if (
+            request === navigationRequest.current &&
+            activation === getActivationRevision()
+          )
+            setNavigationError(
+              'Could not open the work for this session. Try again.',
+            );
+          return false;
+        }
+        if (
+          request !== navigationRequest.current ||
+          activation !== getActivationRevision()
+        )
+          return false;
       }
       setNavigationError('');
       setNavigation({ ...target, revision: request });

@@ -33,22 +33,12 @@ func TestWorkDecisionRecoveryFailureCannotBecomeRecoverableRejection(t *testing.
 func TestWorkActionBudgetChargesOnlyDispatchAndNeverReadOnlyRecovery(t *testing.T) {
 	s, task, _ := automationDeliveryFixture(t)
 	actor := WithUser(ctx, User{ID: task.RequestedByUserID})
-	room, err := s.GetRoom(actor, task.RoomID)
+	w, err := s.GetWorkItem(actor, task.WorkItemID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := historyWorkItem(t, s, actor, room)
 	if err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if err := attachWorkTask(ctx, q, &w, &task); err != nil {
-			return err
-		}
-		if err := saveTask(ctx, q, &task); err != nil {
-			return err
-		}
-		if err := saveWorkItem(ctx, q, &w); err != nil {
-			return err
-		}
 		return queueAutomationTaskNotice(ctx, q, task, "task_attention", "Check delivery")
 	}); err != nil {
 		t.Fatal(err)
