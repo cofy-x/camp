@@ -29,12 +29,10 @@ export interface WorkRecovery {
 
 export type CurrentWorkDecision =
   | {
-      kind: 'task';
+      kind: 'question';
       id: string;
       text: string;
       options: string[];
-      taskId: string;
-      taskRevision: number;
     }
   | { kind: 'judgment' | 'completion'; text: string };
 
@@ -208,8 +206,6 @@ export interface WorkActionInput {
   revision: number;
   comment?: string;
   content?: string;
-  taskId?: string;
-  taskRevision?: number;
   questionId?: string;
   participantAgentIds?: string[];
   firstAgentId?: string;
@@ -276,7 +272,7 @@ export interface WorkListPage {
 }
 
 export interface WorkListQuery {
-  view: 'active' | 'needs_you' | 'done' | 'all';
+  view: 'active' | 'needs_you' | 'done' | 'all' | 'followable';
   scope: 'mine' | 'team';
   roomId: string;
   cursor: string;

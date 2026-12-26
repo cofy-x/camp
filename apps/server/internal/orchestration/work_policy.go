@@ -42,8 +42,31 @@ func (b WorkBudget) covers(u WorkUsage) bool {
 	return b.MaxEvaluations >= u.Evaluations && b.MaxTasks >= u.Tasks && b.MaxModelRequests >= max(u.ModelRequests, u.ReservedModelRequests) && b.MaxActions >= u.Actions && b.MaxFollowUps >= u.FollowUps
 }
 
-func ProposedWork(now time.Time) WorkItemDefaults {
-	return WorkItemDefaults{Budget: WorkBudget{}.WithDefaults(), ExpiresAt: now.Add(workAuthorizationLifetime).UTC().Format(time.RFC3339Nano), ParticipantAgentIDs: []string{}, Execution: WorkExecutionAllowance{MaxTurns: DefaultWorkTurns, MaxModelRequests: DefaultWorkRequests}}
+func defaultWorkExpiry(now time.Time) string {
+	return now.Add(workAuthorizationLifetime).UTC().Format(time.RFC3339Nano)
+}
+
+// A saved rule or project names its participants explicitly. Only suggest a
+// single available Agent when there is no such selection to review.
+func ProposedWork(now time.Time, project *ProjectSettings, rule Policy, agentID string) WorkItemDefaults {
+	out := WorkItemDefaults{
+		Project: project, Budget: WorkBudget{}.WithDefaults(), ExpiresAt: defaultWorkExpiry(now),
+		Execution: rule.sessionLimits(), ParticipantAgentIDs: []string{},
+	}
+	switch {
+	case rule.ID != "":
+		out.Budget = rule.ItemBudget.WithDefaults()
+		out.ParticipantAgentIDs = append(out.ParticipantAgentIDs, rule.ParticipantAgentIDs...)
+		out.FirstAgentID = rule.FirstAgentID
+	case project != nil && project.Enabled:
+		out.Budget = project.Budget
+		out.ParticipantAgentIDs = append(out.ParticipantAgentIDs, project.ParticipantAgentIDs...)
+		out.FirstAgentID = project.FirstAgentID
+	case agentID != "":
+		out.ParticipantAgentIDs = []string{agentID}
+		out.FirstAgentID = agentID
+	}
+	return out
 }
 
 func workTime(value string) (time.Time, error) {
@@ -96,7 +119,7 @@ func NewWorkItem(id, room, owner string, in WorkItemInput, now time.Time) (WorkI
 		return WorkItem{}, err
 	}
 	if in.ExpiresAt == "" {
-		in.ExpiresAt = ProposedWork(now).ExpiresAt
+		in.ExpiresAt = defaultWorkExpiry(now)
 	}
 	expiry, err := authorizationExpiry(in.ExpiresAt, now)
 	if err != nil {

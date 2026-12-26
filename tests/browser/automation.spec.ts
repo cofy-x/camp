@@ -1660,9 +1660,27 @@ test('following an event and recovering an unknown comment retain their explicit
   };
   // Browser-only task/outbox fixtures. Storage and channel tests establish
   // actual admission, target validation and external delivery behavior.
-  await page.route(`**/api/rooms/${room.id}/tasks?*`, (route) =>
-    route.fulfill({ json: { tasks: [task] } }),
-  );
+  await page.route('**/api/work-items?view=followable&*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('roomId')).toBe(room.id);
+    expect(query.get('scope')).toBe('team');
+    const more = !query.get('cursor');
+    return route.fulfill({
+      json: {
+        items: more
+          ? [
+              {
+                id: 'other',
+                goal: 'An earlier draft',
+                activeTaskId: 'other-session',
+              },
+            ]
+          : [{ id: task.workItemId, goal: task.goal, activeTaskId: task.id }],
+        nextCursor: more ? 'next-page' : '',
+        hasMore: more,
+      },
+    });
+  });
   await page.route(`**/api/tasks/${task.id}?*`, (route) =>
     route.fulfill({ json: { task } }),
   );
@@ -1770,7 +1788,11 @@ test('following an event and recovering an unknown comment retain their explicit
   const events = panel(page).getByRole('region', { name: 'Automation events' });
   await events.getByText('Details', { exact: true }).click();
   await events.getByRole('button', { name: 'Follow in active work…' }).click();
-  await events.getByLabel('Active work', { exact: true }).selectOption(task.id);
+  const chooser = events.locator('.automation-follow');
+  await chooser.getByRole('button', { name: 'Next', exact: true }).click();
+  await chooser
+    .getByLabel('Active work', { exact: true })
+    .selectOption(task.id);
   await events
     .getByRole('button', { name: 'Follow Conversation', exact: true })
     .click();

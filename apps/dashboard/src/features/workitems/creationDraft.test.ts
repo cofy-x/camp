@@ -1,6 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { matchesCreationDraft, recordingInput } from './creationDraft';
-import { initialWorkBudget } from './workSettings';
+import { initialWorkBudget, workParticipants } from './workSettings';
+
+describe('Work participants', () => {
+  const proposal = {
+    participantAgentIds: ['writer', 'reviewer'],
+    firstAgentId: 'reviewer',
+  };
+
+  it('keeps the proposed first Agent even when listed second', () => {
+    expect(workParticipants({}, proposal)).toEqual({
+      participants: ['writer', 'reviewer'],
+      first: 'reviewer',
+    });
+  });
+
+  it('keeps explicit choices until the owner edits them', () => {
+    expect(
+      workParticipants({ participantAgentIds: ['offline'] }, proposal),
+    ).toEqual({ participants: ['offline'], first: 'offline' });
+    expect(workParticipants({ participantAgentIds: [] }, proposal)).toEqual({
+      participants: [],
+      first: '',
+    });
+  });
+});
 
 describe('creation draft cleanup', () => {
   const original = {

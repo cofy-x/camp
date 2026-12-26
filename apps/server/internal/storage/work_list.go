@@ -28,8 +28,6 @@ type WorkListItem struct {
 	Status          string                             `json:"status"`
 	Revision        int64                              `json:"revision"`
 	DueAt           string                             `json:"dueAt,omitempty"`
-	Question        string                             `json:"question,omitempty"`
-	QuestionKind    orchestration.WorkQuestionKind     `json:"questionKind,omitempty"`
 	WorkRecovery    *orchestration.WorkRecovery        `json:"workRecovery,omitempty"`
 	ActiveTaskID    string                             `json:"activeTaskId,omitempty"`
 	Execution       *orchestration.WorkExecution       `json:"execution,omitempty"`
@@ -106,7 +104,7 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 	if options.Limit == 0 {
 		options.Limit = 20
 	}
-	if (options.Scope != "mine" && options.Scope != "team") || (options.View != "active" && options.View != "needs_you" && options.View != "done" && options.View != "all") || options.Limit < 1 || options.Limit > 20 || len(options.RoomID) > 128 {
+	if (options.Scope != "mine" && options.Scope != "team") || (options.View != "active" && options.View != "needs_you" && options.View != "done" && options.View != "all" && options.View != "followable") || options.Limit < 1 || options.Limit > 20 || len(options.RoomID) > 128 {
 		return out, problem("invalid_page", "Choose a Work view and scope, and at most 20 items.")
 	}
 	query := strings.TrimSpace(options.Query)
@@ -164,7 +162,7 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 			if err = populateWorkView(ctx, q, &item); err != nil {
 				return err
 			}
-			fits, err := budget.append(WorkListItem{CompletionWait: item.CompletionWait, CurrentDecision: item.CurrentDecision, GitHubDelivery: item.GitHubDelivery, Seq: item.Seq, ID: item.ID, RoomID: item.RoomID, RoomName: row.RoomName, OwnerUserID: item.OwnerUserID, Goal: item.Goal, Status: item.Status, Revision: item.Revision, DueAt: item.DueAt, Question: item.Question, QuestionKind: item.QuestionKind, WorkRecovery: item.WorkRecovery, ActiveTaskID: item.ActiveTaskID, Execution: item.Execution, Result: item.Result, NeedsYou: row.NeedsYou == 1, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt})
+			fits, err := budget.append(WorkListItem{CompletionWait: item.CompletionWait, CurrentDecision: item.CurrentDecision, GitHubDelivery: item.GitHubDelivery, Seq: item.Seq, ID: item.ID, RoomID: item.RoomID, RoomName: row.RoomName, OwnerUserID: item.OwnerUserID, Goal: item.Goal, Status: item.Status, Revision: item.Revision, DueAt: item.DueAt, WorkRecovery: item.WorkRecovery, ActiveTaskID: item.ActiveTaskID, Execution: item.Execution, Result: item.Result, NeedsYou: row.NeedsYou == 1, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt})
 			if err != nil {
 				return err
 			}

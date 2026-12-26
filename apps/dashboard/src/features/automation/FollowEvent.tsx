@@ -8,8 +8,7 @@ import {
   receiptKey,
   writeSessionReceipt,
 } from '../../shared/sessionReceipt';
-import { taskAcceptsFollowedContext } from '../../shared/api/taskStatus';
-import type { Task } from '../collaboration/api';
+import type { WorkListPage } from '../workitems/api';
 import type { SourceEvent } from '../source-events/api';
 import { automationApi, type Subscription } from './api';
 import { useAutomationOperation } from './useAutomationOperation';
@@ -27,52 +26,72 @@ export function FollowEvent({ event }: { event: SourceEvent }) {
   const [open, setOpen] = useState(Boolean(target));
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
+  const [pages, setPages] = useState<string[]>([]);
+  const query = new URLSearchParams({
+    view: 'followable',
+    scope: 'team',
+    roomId: event.roomId,
+    cursor: pages.at(-1) ?? '',
+  });
+  const workRead = useRead<WorkListPage>(`/work-items?${query}`, {
+    enabled: open,
+  });
+  const items = workRead.data?.items;
+  const next = workRead.data?.nextCursor;
+  const selected = items?.find((item) => item.activeTaskId === target);
   const operation = useAutomationOperation(`follow:${event.id}`, (receipt) => {
-    setSaved(receipt.subscription?.taskId ?? target);
+    const session = receipt.subscription?.taskId ?? target;
+    setSaved(
+      items?.find((item) => item.activeTaskId === session)?.goal ??
+        'the current session',
+    );
     clearSessionReceipt(targetKey);
     setTarget('');
     setOpen(false);
   });
-  const tasksRead = useRead<{ tasks: Task[] }>(
-    `/rooms/${encodeURIComponent(event.roomId)}/tasks?view=summary`,
-    { enabled: open },
-  );
   const subscriptionRead = useRead<{ subscriptions: Subscription[] }>(
     target ? `/tasks/${encodeURIComponent(target)}/subscriptions` : null,
     { enabled: open },
   );
-  const tasks = tasksRead.data
-    ? tasksRead.data.tasks.filter(
-        (task) =>
-          taskAcceptsFollowedContext(task.status) &&
-          (user.role === 'admin' || task.requestedByUserId === user.id),
-      )
-    : null;
-  const observed = subscriptionRead.data
-    ? {
-        taskId: target,
-        current: subscriptionRead.data.subscriptions.find(
-          (subscription) =>
-            subscription.sourceId === event.sourceId &&
-            subscription.threadKey === event.threadKey,
-        ),
-      }
-    : null;
-  const validTarget = tasks?.some((task) => task.id === target);
-  const readError = tasksRead.error || subscriptionRead.error;
+  const current = subscriptionRead.data?.subscriptions.find(
+    (subscription) =>
+      subscription.sourceId === event.sourceId &&
+      subscription.threadKey === event.threadKey,
+  );
+  const readError = workRead.error || subscriptionRead.error;
+
+  function select(id: string, history = pages) {
+    try {
+      if (id) writeSessionReceipt(targetKey, id);
+      else clearSessionReceipt(targetKey);
+      setPages(history);
+      setTarget(id);
+      setSaved('');
+      setError('');
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : 'Could not retain this selection.',
+      );
+    }
+  }
+
   return (
     <div className="automation-follow">
       {!open ? (
         <Button onClick={() => setOpen(true)}>Follow in active work…</Button>
       ) : (
         <>
-          <p>Adds context without starting work or increasing its allowance.</p>
+          <p>
+            Adds context to this session only. No new work or extra allowance.
+          </p>
           {(error || readError) && (
             <p className="app-error" role="alert">
               {error || readError}{' '}
               <Button
                 onClick={() => {
-                  void tasksRead.refresh();
+                  void workRead.refresh();
                   void subscriptionRead.refresh();
                 }}
               >
@@ -80,47 +99,50 @@ export function FollowEvent({ event }: { event: SourceEvent }) {
               </Button>
             </p>
           )}
-          {!tasks && !readError && <p role="status">Loading active work…</p>}
-          {tasks && (
+          {!items && !readError && <p role="status">Loading active work…</p>}
+          {items && (
             <>
-              {!tasks.length && <p>You have no active work here.</p>}
+              {!items.length && !pages.length && (
+                <p>You have no active work here.</p>
+              )}
               <Select
                 label="Active work"
-                value={target}
+                value={selected ? target : ''}
                 disabled={operation.blocked}
-                onChange={(event) => {
-                  try {
-                    writeSessionReceipt(targetKey, event.target.value);
-                    setTarget(event.target.value);
-                    setSaved('');
-                    setError('');
-                  } catch (error) {
-                    setError(
-                      error instanceof Error
-                        ? error.message
-                        : 'Could not retain this selection.',
-                    );
-                  }
-                }}
+                onChange={(event) => select(event.target.value)}
               >
                 <option value="">Choose active work</option>
-                {tasks.map((task) => (
-                  <option value={task.id} key={task.id}>
-                    {task.goal}
+                {items.map((item) => (
+                  <option value={item.activeTaskId} key={item.id}>
+                    {item.goal}
                   </option>
                 ))}
               </Select>
-              {observed?.current?.enabled && (
-                <p>Already following this conversation.</p>
+              {(next || pages.length > 0) && (
+                <div className="app-actions">
+                  <Button
+                    disabled={operation.blocked || !pages.length}
+                    onClick={() => select('', pages.slice(0, -1))}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    disabled={operation.blocked || !next}
+                    onClick={() => next && select('', [...pages, next])}
+                  >
+                    Next
+                  </Button>
+                </div>
               )}
+              {current?.enabled && <p>Already following this conversation.</p>}
               <div className="app-actions">
                 <Button
                   disabled={
                     operation.blocked ||
-                    !observed ||
-                    !validTarget ||
+                    !subscriptionRead.data ||
+                    !selected ||
                     Boolean(error || readError) ||
-                    Boolean(observed.current?.enabled)
+                    Boolean(current?.enabled)
                   }
                   onClick={() =>
                     void operation.run(async (requestId) => {
@@ -128,7 +150,7 @@ export function FollowEvent({ event }: { event: SourceEvent }) {
                         target,
                         {
                           requestId,
-                          revision: observed?.current?.revision ?? 0,
+                          revision: current?.revision ?? 0,
                           sourceId: event.sourceId,
                           threadKey: event.threadKey,
                           enabled: true,
@@ -151,14 +173,7 @@ export function FollowEvent({ event }: { event: SourceEvent }) {
           )}
         </>
       )}
-      {saved && (
-        <p role="status">
-          Conversation followed in{' '}
-          {tasks?.find((task) => task.id === saved)?.goal ??
-            'the current session'}
-          .
-        </p>
-      )}
+      {saved && <p role="status">Conversation followed in {saved}.</p>}
       {operation.feedback}
     </div>
   );

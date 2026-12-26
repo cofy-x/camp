@@ -38,17 +38,7 @@ type WorkQuestionSource = Pick<
 type PresentedWork = WorkQuestionSource &
   Pick<WorkItem, 'result' | 'githubDelivery' | 'completionWait'>;
 
-type WorkSnapshot = Pick<
-  WorkItem,
-  'revision' | 'currentDecision' | 'execution'
->;
-
-function taskProjection(item: WorkSnapshot) {
-  const decision = item.currentDecision;
-  return decision?.kind === 'task'
-    ? { taskId: decision.taskId, revision: decision.taskRevision }
-    : item.execution;
-}
+type WorkSnapshot = Pick<WorkItem, 'revision' | 'execution'>;
 
 export function canReplaceWorkSnapshot(
   current: WorkSnapshot | null,
@@ -57,8 +47,8 @@ export function canReplaceWorkSnapshot(
   if (!current) return true;
   if (next.revision !== current.revision)
     return next.revision > current.revision;
-  const before = taskProjection(current);
-  const after = taskProjection(next);
+  const before = current.execution;
+  const after = next.execution;
   return !(
     before &&
     after &&
@@ -67,7 +57,9 @@ export function canReplaceWorkSnapshot(
   );
 }
 
-function currentExecution(item: WorkQuestionSource) {
+export function currentExecution(
+  item: Pick<WorkItem, 'activeTaskId' | 'execution' | 'status'>,
+) {
   return item.activeTaskId &&
     item.execution?.taskId === item.activeTaskId &&
     !['completed', 'cancelled', 'stopping'].includes(item.status)
@@ -124,7 +116,7 @@ export function workItemStatus(item: PresentedWork, delivery = true) {
   const question = workItemQuestion(item);
   if (question)
     return {
-      task: 'Needs your answer',
+      question: 'Needs your answer',
       judgment: 'Needs your judgment',
       completion: 'Needs confirmation',
     }[question.kind];

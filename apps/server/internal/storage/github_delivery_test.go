@@ -245,6 +245,26 @@ func TestGitHubDeliveryKnownFailureCanResumeOnlyUnchangedWorkAndConsumesAFiniteR
 	}
 }
 
+func TestDeliveryFailureSupersedesAnOutstandingWorkReply(t *testing.T) {
+	s, actor, w, _ := deliveryFixture(t)
+	claim := claimDelivery(t, s)
+	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "request_judgment", Question: "Continue?"})
+	if w.CurrentDecision == nil {
+		t.Fatal("expected a prompt while the delivery is in flight")
+	}
+	d := claim.Delivery
+	d.Status, d.Reconcile, d.Reason = "unknown", true, "The response was lost."
+	if err := s.CompleteGitHubDelivery(ctx, d.ID, d.Revision, orchestration.GitHubDeliveryResult{Delivery: d, Effect: "branch", Outcome: "unknown"}); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.GetCurrentWorkItem(actor, w.ID)
+	if err != nil || current.CurrentDecision != nil || current.Revision != w.Revision {
+		t.Fatal("the pending delivery must take precedence over the old reply", current, err)
+	}
+	_, err = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: newID(), Revision: w.Revision, Kind: "answer", Content: "Yes"}, roomBudget)
+	requireCode(t, err, "question_answered")
+}
+
 func TestGitHubWaitingPollsDoNotRefreshBusinessHistory(t *testing.T) {
 	s, actor, w, _ := deliveryFixture(t)
 	completeDeliveryStage(t, s, claimDelivery(t, s), "checks", "queued")

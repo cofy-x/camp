@@ -32,6 +32,7 @@ export function WorkActionForm({
     newExecution,
     participants,
     settings,
+    limits,
     remaining,
     execution,
     first,
@@ -73,12 +74,12 @@ export function WorkActionForm({
         )}
       <fieldset disabled={disabled}>
         <WorkActionFields {...props} />
-        {newExecution && contextReady && (
+        {newExecution && contextReady && limits && (
           <WorkGrant
             members={members}
             selected={participants}
             completionMode={item.completionMode}
-            defaults={settings.defaults}
+            limits={limits}
             maxRequests={remaining}
             execution={execution}
             firstAgentId={first}
@@ -106,6 +107,12 @@ export function WorkActionForm({
       )}
       {newExecution && blockedStart && (
         <WorkSetupNotice roomId={item.roomId} blocked={blockedStart} />
+      )}
+      {newExecution && contextReady && item.policyId && !limits && (
+        <p className="app-error" role="alert">
+          This Work’s rule is unavailable. Review automatic follow-up before
+          starting.
+        </p>
       )}
       {newExecution && settings.error && (
         <p className="app-error" role="alert">

@@ -1,6 +1,25 @@
 package orchestration
 
-import "time"
+import (
+	"strconv"
+	"time"
+
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
+)
+
+// Every question gets a fresh ID at settlement. Adding input may advance the
+// session without changing the Work revision or the question text. Compare
+// the complete reference on the server, never parse an ID supplied by a client.
+func workQuestionID(id string, revision int64) string {
+	return id + "." + strconv.FormatInt(revision, 10)
+}
+
+func (t TaskState) PlanWorkAnswer(in WorkItemOperation, actor string) (TaskCommandPlan, error) {
+	if t.Question == nil || t.Question.ID == "" || t.ActiveRunID != "" || workQuestionID(t.Question.ID, t.Revision) != in.QuestionID {
+		return TaskCommandPlan{}, rejection.New("revision_conflict", "The question changed. Review the current work before answering.")
+	}
+	return t.PlanAnswer(TaskReply{Source: WorkMemberReply, QuestionID: t.Question.ID, Content: in.Content, UserID: actor})
+}
 
 // Delivery recovery has its own revision and commands. It takes precedence
 // over prompts to answer a Task or to change a Work allowance.
@@ -9,10 +28,14 @@ func (w WorkItem) deliveryNeedsAttention() bool {
 	return d != nil && (d.Status == "blocked" || d.Status == "unknown" || d.Reconcile)
 }
 
+func (w WorkItem) canDecide() bool {
+	return !w.Terminal() && w.WorkRecovery == nil && !w.deliveryNeedsAttention()
+}
+
 // Decision identifies the one question whose answer can still be submitted.
 // A Task owns its question until execution ends, including during a handoff.
 func (w WorkItem) Decision() *WorkCurrentDecision {
-	if w.Terminal() || w.WorkRecovery != nil || w.deliveryNeedsAttention() {
+	if !w.canDecide() {
 		return nil
 	}
 	if w.ActiveTaskID != "" {
@@ -21,12 +44,11 @@ func (w WorkItem) Decision() *WorkCurrentDecision {
 			return nil
 		}
 		question := task.Question
-		if question == nil || question.Text == "" || question.Answer != "" {
+		if question == nil || question.ID == "" || question.Text == "" || question.Answer != "" {
 			return nil
 		}
 		return &WorkCurrentDecision{
-			Kind: "task", Text: question.Text, ID: question.ID, Options: append([]string{}, question.Options...),
-			TaskID: task.TaskID, TaskRevision: task.Revision,
+			Kind: "question", Text: question.Text, ID: workQuestionID(question.ID, task.Revision), Options: append([]string{}, question.Options...),
 		}
 	}
 	if w.Status != "waiting_for_person" || w.Question == "" {

@@ -40,6 +40,7 @@ Publishing, attaching, marking the work done, approving a document and recording
 1. **Discuss in a Room.** Choose an Agent by name to address your draft. Open **To** to add more. Camp also includes Agents you mention with `@` and counts each Agent once. Check the recipients, then choose **Send to Agent**. The message and replies are visible to the Room. **Reply in thread** keeps follow-ups with the original message.
 
    With Automation off, an ordinary message starts no Agent work. Choose **Post only** to suppress Agent work, automated assessment and context tracking even if the text mentions an Agent.
+
 2. **Collect sources.** Attach files or select Files sources. Uploads retain the original. **Add to Message** prepares an unsent reference to an exact version. Use Markdown for readable documents. UTF-8 files can be viewed as source; other attachments remain downloadable as originals.
 3. **Send work explicitly.** Read the result and exact saved files in the conversation. Check status describes configured commands, not business acceptance. **Ask agent…** prepares a cited follow-up that still needs a recipient and Send.
 4. **Read or edit the result.** Work keeps the current outcome and exact saved files together. Files opens directly for reading. Edits autosave privately; **Publish Changes** creates a shared version. History and restore preserve earlier versions.
@@ -54,11 +55,13 @@ File uploads and limits are described in the [upload contract](api.md#file-uploa
 
 Open **Work** or choose **Follow up…** on a message. Record the goal for later or explicitly delegate it to start work. The source message is retained as evidence; following later messages is an explicit choice. Before execution, confirm the participants, scope and finite allowance. Agents can hand off, ask a person and finish. Work continues after the browser closes.
 
-Collaboration uses a separate team-visible draft. Final publication compares the starting shared version; a conflict retains the draft and requires explicit continuation. Completing Agent work, publishing files, human approval and delivery remain distinct actions.
+Each work session uses a separate team-visible draft. Final publication checks the starting shared version. A conflict retains the draft for you to review and continue. Completing Agent work, publishing files, human approval and delivery remain distinct actions.
 
 ## Follow a matter
 
-**My work** groups the current page by what needs you, what is in progress and what remains open. Recently finished items stay within reach on short lists. **Completed** includes cancelled work. **All work** includes team-visible work. **Open Room** opens the discussion containing the source. Earlier collaborations are available in execution history.
+**My work** groups the current page by what needs you, what is in progress and what remains open. Recently finished items stay within reach on short lists. **Completed** includes cancelled work. **All work** includes team-visible work. **Open Room** opens the discussion containing the source. Earlier sessions remain available in execution history.
+
+**View progress** opens the current Agent turn. If a question arrives, open it from **Inbox**. **Answer and continue** uses the remaining session allowance. If new context arrives while you type, review the saved answer against the updated Work before sending.
 
 **Activity** on an item opens its progress timeline. **More → Work settings** holds allowance, completion and automatic follow-up. Reading records starts no Agent work.
 

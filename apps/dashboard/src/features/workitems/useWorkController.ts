@@ -14,7 +14,6 @@ import {
   type WorkspaceStatus,
 } from '../workspace/api';
 import { findRunReply } from '../workspace/runMessages';
-import { taskSummaryPath, type TaskSummary } from '../collaboration/api';
 import type { WorkSource } from '../source-events/api';
 import { roomPoliciesPath, type RoomPolicies } from '../automation/api';
 import {
@@ -101,23 +100,8 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   const availability = statusRead.error
     ? { available: false, reason: statusRead.error, retry: statusRead.refresh }
     : statusRead.data;
-  const taskRead = useRead<TaskSummary>(
-    inspection.runId && inspection.taskId
-      ? taskSummaryPath(inspection.taskId)
-      : null,
-  );
-  const task = taskRead.data?.task;
   const activeRoomId =
     selection.kind === 'list' ? (home ? defaultRoomId : '') : selection.roomId;
-  const taskMismatch =
-    task &&
-    selection.kind === 'item' &&
-    Boolean(
-      task.id !== inspection.taskId ||
-      (selection.roomId && task.roomId !== selection.roomId) ||
-      task.workItemId !== selection.id,
-    );
-  const inspectionReady = Boolean(task && activeRoomId && !taskMismatch);
   const membersRead = useRead<{ members: Agent[] }>(
     activeRoomId ? `/rooms/${encodeURIComponent(activeRoomId)}/members` : null,
   );
@@ -373,7 +357,6 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
     team,
     selection,
     inspection,
-    inspectionReady,
     rooms,
     roomFilter,
     view,
@@ -402,9 +385,6 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
       void membersRead.refresh();
       void policiesRead.refresh();
     },
-    taskError: taskMismatch
-      ? 'This collaboration belongs to another work item.'
-      : itemRead.error || taskRead.error,
     refresh: () => {
       resetPage();
       team.refresh();

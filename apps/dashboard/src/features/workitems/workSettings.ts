@@ -1,4 +1,26 @@
-import type { WorkBudget } from './api';
+import type { WorkBudget, WorkItemDefaults } from './api';
+
+type Participants = Pick<
+  WorkItemDefaults,
+  'participantAgentIds' | 'firstAgentId'
+>;
+
+// Keep explicit choices, including unavailable Agents, until the owner edits them.
+export function workParticipants(
+  draft: Partial<Participants>,
+  proposal?: Participants | null,
+) {
+  const participants =
+    draft.participantAgentIds ?? proposal?.participantAgentIds ?? [];
+  const preferred = draft.firstAgentId ?? proposal?.firstAgentId;
+  return {
+    participants,
+    first:
+      preferred && participants.includes(preferred)
+        ? preferred
+        : (participants[0] ?? ''),
+  };
+}
 
 export function localDateTime(value: string) {
   if (!value) return '';
@@ -26,7 +48,7 @@ export const workBudgetLimits: {
   max: number;
 }[] = [
   { key: 'maxEvaluations', label: 'Assessments', max: 1000 },
-  { key: 'maxTasks', label: 'Collaborations', max: 100 },
+  { key: 'maxTasks', label: 'Sessions', max: 100 },
   { key: 'maxModelRequests', label: 'Model requests', max: 9600 },
   { key: 'maxActions', label: 'Actions', max: 1000 },
   { key: 'maxFollowUps', label: 'Follow-ups', max: 100 },

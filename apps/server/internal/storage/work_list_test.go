@@ -287,3 +287,30 @@ func TestWorkDesktopRetainsExactExecutionQuestionAndSavedResult(t *testing.T) {
 		t.Fatal("cross-Room summary lost its exact current question or saved result", item)
 	}
 }
+
+func TestFollowableWorkSelectsManagedActiveSessionsBeforePaging(t *testing.T) {
+	s, admin, member, room, writer, _ := taskFixture(t)
+	owned := createIntentWork(t, s, member, room, writer, true)
+	other := createIntentWork(t, s, admin, room, writer, true)
+	createIntentWork(t, s, member, room, writer, false)
+	options := WorkListOptions{Scope: "team", RoomID: room.ID, View: "followable", Limit: 1}
+	got, err := s.ListWorkItems(member, options)
+	if err != nil || got.HasMore || len(got.Items) != 1 || got.Items[0].ActiveTaskID != owned.ActiveTaskID {
+		t.Fatal("expected only the member's active session", got, err)
+	}
+	got, err = s.ListWorkItems(admin, options)
+	if err != nil || !got.HasMore || len(got.Items) != 1 || got.Items[0].ID != other.ID {
+		t.Fatal("administrator lost a managed session", got, err)
+	}
+	options.Cursor = got.NextCursor
+	got, err = s.ListWorkItems(admin, options)
+	if err != nil || got.HasMore || len(got.Items) != 1 || got.Items[0].ID != owned.ID {
+		t.Fatal("lost the other owner on page two", got, err)
+	}
+	decideTestWork(t, s, member, owned, orchestration.WorkItemOperation{Kind: "stop"})
+	options.Cursor = ""
+	got, err = s.ListWorkItems(member, options)
+	if err != nil || len(got.Items) != 0 {
+		t.Fatal("a stopped session still accepts context", got, err)
+	}
+}

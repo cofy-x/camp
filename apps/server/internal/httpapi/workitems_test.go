@@ -88,10 +88,10 @@ func TestWorkItemHTTPAuthorityEvidenceDecisionsAndRecovery(t *testing.T) {
 func TestWorkItemHTTPLimitsAndCancelledUnknownRequests(t *testing.T) {
 	f := newTeamFixture(t)
 	path := "/api/rooms/" + f.room.ID + "/work-items"
-	for _, query := range []string{"after=-1", "after=bad", "after=0&after=1", "limit=21", "limit=1&limit=2"} {
-		requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", path+"?"+query, nil), http.StatusBadRequest)
+	for _, query := range []string{"cursor=-1", "cursor=bad", "cursor=0&cursor=1", "limit=21", "limit=1&limit=2"} {
+		requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", "/api/work-items?"+query, nil), http.StatusBadRequest)
 	}
-	requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", path+"?limit=1", nil), http.StatusOK)
+	requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", "/api/work-items?limit=1", nil), http.StatusOK)
 	cancelled := teamRequest(t, f, f.adminCookie, "POST", "/api/work-item-requests/late-create/cancel", map[string]any{})
 	requireHTTP(t, cancelled, http.StatusOK)
 	var state struct{ Cancelled bool }

@@ -15,7 +15,6 @@ import {
   WorkGrant,
   WorkSetupNotice,
   workStartBlock,
-  suggestedParticipants,
   type WorkAvailability,
 } from './WorkGrant';
 import { useWorkDefaults } from './useWorkDefaults';
@@ -29,7 +28,7 @@ import {
   type CreateDraft,
 } from './creationDraft';
 import type { WorkItem } from './api';
-import { utcDateTime } from './workSettings';
+import { utcDateTime, workParticipants } from './workSettings';
 import './new-work.css';
 
 interface FormProps {
@@ -40,7 +39,6 @@ interface FormProps {
   contextReady?: boolean;
   members: Agent[];
   policies: AutomationPolicy[];
-  defaultAgentId?: string;
   sourceEvent?: WorkSource;
   sourceMessage?: Message;
   availability?: WorkAvailability;
@@ -73,7 +71,6 @@ function WorkFields({
   contextReady = true,
   members,
   policies,
-  defaultAgentId,
   sourceEvent,
   sourceMessage,
   availability,
@@ -153,12 +150,7 @@ function WorkFields({
   const useGitHub =
     Boolean(values.githubDelivery) || githubDestinationRoom === roomId;
   const incompleteGitHub = useGitHub && !values.githubDelivery;
-  const participants =
-    values.participantAgentIds ??
-    suggestedParticipants(members, defaults, defaultAgentId);
-  const first = participants.includes(values.firstAgentId ?? '')
-    ? values.firstAgentId!
-    : (participants[0] ?? '');
+  const { participants, first } = workParticipants(values, defaults);
   const operation = useWorkItemOperation(
     `create:${draftRoom}:${scope}`,
     (item, _request, fromRoom) => onCreated(item, fromRoom ?? item.roomId),
@@ -423,10 +415,12 @@ function WorkFields({
             members={members}
             selected={participants}
             completionMode={values.completionMode}
-            defaults={defaults}
-            maxRequests={values.budget?.maxModelRequests}
+            limits={defaults.execution}
+            maxRequests={
+              values.budget?.maxModelRequests ??
+              defaults.budget.maxModelRequests
+            }
             editable={!usesProject && !staleProject}
-            policyScoped={Boolean(values.policyId)}
             showTotalAllowance
             execution={execution}
             executionNoticeId={blockedStart ? undefined : startNoticeId}

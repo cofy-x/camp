@@ -192,14 +192,7 @@ func (s *Store) readWorkItem(ctx context.Context, id string, project func(contex
 	return
 }
 
-func (s *Store) WorkItems(ctx context.Context, room string, after int64, limit int) (out orchestration.WorkItemPage, err error) {
-	if after < 0 || limit < 0 || limit > 20 {
-		return out, problem("invalid_page", "Read at most 20 work items at a time.")
-	}
-	if limit == 0 {
-		limit = 20
-	}
-	out.Items = []orchestration.WorkItem{}
+func (s *Store) WorkItemDefaults(ctx context.Context, room, policyID string) (out orchestration.WorkItemDefaults, err error) {
 	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		if e := requireActor(ctx, q, false); e != nil {
@@ -208,95 +201,34 @@ func (s *Store) WorkItems(ctx context.Context, room string, after int64, limit i
 		if _, e := q.GetRoom(ctx, room); e != nil {
 			return missing(e, "The Room")
 		}
-		rows, e := q.WorkItemsPage(ctx, sqlgen.WorkItemsPageParams{RoomID: room, Seq: after, Limit: int64(limit + 1)})
+		actor := actorID(ctx)
+		project, e := projectSettings(ctx, q, actor, room)
 		if e != nil {
 			return e
 		}
-		out.HasMore = len(rows) > limit
-		for i, r := range rows {
-			if i == limit {
-				break
-			}
-			w, e := workItemRow(r)
-			if e != nil {
-				return e
-			}
-			if !w.Terminal() && (w.ActiveTaskID != "" || w.Question != "") {
-				view := w
-				if w.ActiveTaskID != "" {
-					view.Execution, e = readWorkExecution(ctx, q, w)
-					if e != nil {
-						return e
-					}
-				}
-				if view.Decision() != nil {
-					if e = populateGitHubDelivery(ctx, q, &view); e != nil {
-						return e
-					}
-					w.CurrentDecision = view.Decision()
-				}
-			}
-			out.Items = append(out.Items, w)
-			out.NextAfter = w.Seq
-		}
-		return nil
-	})
-	return
-}
-
-func (s *Store) WorkItemDefaults(ctx context.Context, room, policyID string) (out orchestration.WorkItemDefaults, err error) {
-	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		if e := requireActor(ctx, q, false); e != nil {
-			return e
-		}
-		r, e := q.GetRoom(ctx, room)
-		if e != nil {
-			return missing(e, "The Room")
-		}
-		out = orchestration.ProposedWork(time.Now())
-		out.Project, e = projectSettings(ctx, q, actorID(ctx), room)
-		if e != nil {
-			return e
-		}
+		var policy orchestration.Policy
+		var agent string
 		if policyID != "" {
 			row, e := q.GetAutomationPolicyID(ctx, policyID)
 			if e != nil {
 				return missing(e, "The automation policy")
 			}
-			p, e := automationPolicy(row)
+			policy, e = automationPolicy(row)
 			if e != nil {
 				return e
 			}
-			if p.RoomID != room || p.OwnerUserID != actorID(ctx) {
+			if policy.RoomID != room || policy.OwnerUserID != actor {
 				return problem("forbidden", "Choose your own policy in this Room.")
 			}
-			out.Budget = p.ItemBudget.WithDefaults()
-			out.ParticipantAgentIDs = append([]string{}, p.ParticipantAgentIDs...)
-			out.FirstAgentID = p.FirstAgentID
-			out.Execution = orchestration.WorkExecutionAllowance{MaxTurns: p.MaxTurns, MaxModelRequests: min(p.MaxModelRequests, out.Budget.MaxModelRequests)}
-			return nil
-		}
-		members, e := q.ListMembers(ctx, room)
-		if e != nil {
-			return e
-		}
-		for _, member := range members {
-			if member.Enabled {
-				if out.FirstAgentID == "" || member.ID == r.DefaultAgentID.String {
-					out.FirstAgentID = member.ID
-				}
+		} else if project == nil || !project.Enabled {
+			agent, e = q.SuggestedWorkAgent(ctx, sqlgen.SuggestedWorkAgentParams{
+				RoomID: room, ActorID: actor,
+			})
+			if e != nil && e != sql.ErrNoRows {
+				return e
 			}
 		}
-		if out.FirstAgentID != "" {
-			out.ParticipantAgentIDs = []string{out.FirstAgentID}
-		}
-		if p := out.Project; p != nil && p.Enabled {
-			out.Budget = p.Budget
-			out.ParticipantAgentIDs = append([]string{}, p.ParticipantAgentIDs...)
-			out.FirstAgentID = p.FirstAgentID
-			out.Execution.MaxModelRequests = min(orchestration.DefaultWorkRequests, p.Budget.MaxModelRequests)
-		}
+		out = orchestration.ProposedWork(time.Now(), project, policy, agent)
 		return nil
 	})
 	return

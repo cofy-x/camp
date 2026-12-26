@@ -59,15 +59,3 @@ SELECT CAST(json_object(
   FROM (SELECT path,status FROM visible_files ORDER BY priority,path LIMIT 20)))
 ) AS TEXT) AS metadata
 FROM result t;
-
--- name: WorkItemsStatePage :many
-SELECT w.* FROM work_items w
-LEFT JOIN collaboration_tasks t ON t.id=json_extract(w.value,'$.activeTaskId')
-WHERE w.room_id=sqlc.arg(room_id) AND (sqlc.arg(before_seq)=0 OR w.seq<sqlc.arg(before_seq))
-AND (sqlc.arg(state)='all' OR CASE
- WHEN EXISTS(SELECT 1 FROM personal_attention a WHERE a.source='work_item' AND a.entity_id=w.id) THEN 'needs_attention'
- WHEN w.status IN ('completed','cancelled') THEN 'done'
- WHEN w.status='stopping' OR coalesce(json_extract(w.value,'$.stopRequested'),0)=1 THEN 'active'
- WHEN w.status IN ('open','needs_attention','waiting_for_person') OR t.status IN ('waiting_for_person','needs_attention','interrupted') THEN 'needs_attention'
- ELSE 'active' END=sqlc.arg(state))
-ORDER BY w.seq DESC LIMIT sqlc.arg(page_limit);

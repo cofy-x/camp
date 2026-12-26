@@ -69,32 +69,6 @@ func (a *API) workItemRoutes(mux *http.ServeMux) {
 		item, err := a.store.GetAutomationEvent(r.Context(), r.PathValue("id"))
 		a.respond(w, r, map[string]any{"event": item}, err)
 	})
-	register("GET /api/rooms/{id}/work-items", func(w http.ResponseWriter, r *http.Request) {
-		after, _, ok := pageNumber(w, r, "after")
-		if !ok {
-			return
-		}
-		limit, _, ok := pageNumber(w, r, "limit")
-		if !ok {
-			return
-		}
-		if limit > 20 {
-			writeError(w, http.StatusBadRequest, "invalid_page", "Read at most 20 work items at a time.")
-			return
-		}
-		if len(r.URL.Query()["state"]) > 1 {
-			writeError(w, 400, "invalid_page", "Choose one work state.")
-			return
-		}
-		var page orchestration.WorkItemPage
-		var err error
-		if _, present := r.URL.Query()["state"]; present {
-			page, err = a.store.WorkItemsFiltered(r.Context(), r.PathValue("id"), after, int(limit), r.URL.Query().Get("state"))
-		} else {
-			page, err = a.store.WorkItems(r.Context(), r.PathValue("id"), after, int(limit))
-		}
-		a.respond(w, r, page, err)
-	})
 	register("POST /api/rooms/{id}/work-items", func(w http.ResponseWriter, r *http.Request) {
 		var in orchestration.WorkItemInput
 		if !decode(w, r, &in, 128<<10) {

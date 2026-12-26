@@ -163,7 +163,9 @@ async function fixture(page: Page) {
   });
   await page.route(`**/api/runs/${runId}?view=summary`, (route) => {
     reads.run++;
-    return route.fulfill({ json: { run: timelineFixture(run) } });
+    return route.fulfill({
+      json: { run: { ...timelineFixture(run), workItemId: task.workItemId } },
+    });
   });
   await page.route(`**/api/runs/${runId}/reply`, (route) =>
     route.fulfill({ json: { message: null } }),
@@ -194,11 +196,7 @@ async function fixture(page: Page) {
   await work(page)
     .getByRole('combobox', { name: 'Room', exact: true })
     .selectOption(room.id);
-  await work(page)
-    .locator('.work-item-list')
-    .getByRole('button')
-    .filter({ hasText: goalTitle(goal) })
-    .click();
+  await work(page).locator(`[data-work-row="${item.id}"]`).click();
   await expect(
     detail(page).getByRole('button', { name: 'View progress', exact: true }),
   ).toBeVisible();
@@ -275,6 +273,7 @@ test('current progress opens directly and returns to the matter while task inspe
     }),
   ).toContainText('src/notes.js');
   await expect(inspector(page)).toContainText('Notes Runner');
+  expect(value.reads.task).toBe(0);
   const pausedReads = {
     item: value.reads.item,
     defaults: value.reads.defaults,
@@ -367,7 +366,7 @@ test('opening progress preserves an unsaved decision and waits for draft recover
   await detail(page)
     .getByRole('button', { name: 'View progress', exact: true })
     .click();
-  await expect(inspector(page)).toBeVisible();
+  await expect(inspector(page)).toContainText('Notes Runner');
   await inspector(page)
     .getByRole('button', { name: 'Back to Work Item', exact: true })
     .click();
@@ -425,7 +424,7 @@ test('a newer navigation supersedes progress while its private draft is saving',
   }
 });
 
-test('progress refuses a task belonging to another matter and can retry the matching route', async ({
+test('progress refuses a Run belonging to another matter and can retry the matching route', async ({
   page,
 }) => {
   const value = await fixture(page);
@@ -434,15 +433,16 @@ test('progress refuses a task belonging to another matter and can retry the matc
     .getByRole('button', { name: 'View progress', exact: true })
     .click();
   await expect(work(page).getByRole('alert')).toContainText(
-    'This collaboration belongs to another work item.',
+    'This run does not belong to the selected work.',
   );
-  await expect(inspector(page)).toHaveCount(0);
-  expect(value.reads.run).toBe(0);
+  await expect(inspector(page)).not.toContainText('Notes Runner');
+  expect(value.reads.task).toBe(0);
+  expect(value.reads.run).toBeGreaterThan(0);
   value.task.workItemId = value.item.id;
   await work(page)
     .getByRole('button', { name: 'Retry progress', exact: true })
     .click();
-  await expect(inspector(page)).toBeVisible();
+  await expect(inspector(page)).toContainText('Notes Runner');
   await inspector(page)
     .getByRole('button', { name: 'Back to Work Item', exact: true })
     .click();
@@ -467,6 +467,8 @@ test('progress is offered only for the matter current active execution', async (
     execution: {
       ...value.item.execution!,
       taskId: 'unrelated-task',
+      currentAgentName: 'Unrelated agent',
+      summary: 'An unrelated update',
       activeRunId: value.run.id,
     },
   });
@@ -474,6 +476,8 @@ test('progress is offered only for the matter current active execution', async (
   await expect(
     detail(page).getByRole('button', { name: 'View progress', exact: true }),
   ).toHaveCount(0);
+  await expect(detail(page)).not.toContainText('Unrelated agent');
+  await expect(detail(page)).not.toContainText('An unrelated update');
   expect(value.reads.run).toBe(0);
   expect(value.executionWrites).toEqual([]);
 });

@@ -23,31 +23,40 @@ func (q *Queries) WorkListFrontier(ctx context.Context) (int64, error) {
 const workListPage = `-- name: WorkListPage :many
 WITH attention(seq,id,room_id,owner_user_id,policy_id,status,revision,value,created_at,updated_at,room_name,needs_you,sort_time) AS (
  SELECT w.seq,w.id,w.room_id,w.owner_user_id,w.policy_id,w.status,w.revision,w.value,w.created_at,w.updated_at,r.name AS room_name,
- CAST(EXISTS(SELECT 1 FROM personal_attention a WHERE a.source='work_item' AND a.entity_id=w.id AND a.responsible_user_id=?6) AS INTEGER) AS needs_you,
+ CAST(EXISTS(SELECT 1 FROM personal_attention a WHERE a.source='work_item' AND a.entity_id=w.id AND a.responsible_user_id=?2) AS INTEGER) AS needs_you,
  CAST(CASE WHEN ?1='done' THEN rtrim(w.updated_at,'Z') ELSE '' END AS TEXT) AS sort_time
  FROM work_items w JOIN rooms r ON r.id=w.room_id
  WHERE w.seq<=?7
-  AND (?8='team' OR w.owner_user_id=?6)
+  AND (?8='team' OR w.owner_user_id=?2)
   AND (?9='' OR w.room_id=?9)
   AND (?10='' OR instr(lower(json_extract(w.value,'$.goal')),lower(?10))>0)
 )
 SELECT seq, id, room_id, owner_user_id, policy_id, status, revision, value, created_at, updated_at, room_name, needs_you, sort_time FROM attention
 WHERE (?1='all'
   OR (?1='active' AND status NOT IN ('completed','cancelled'))
+  OR (?1='followable' AND status NOT IN ('completed','cancelled')
+      AND coalesce(json_extract(value,'$.stopRequested'),0)=0
+      AND EXISTS (
+        SELECT 1 FROM collaboration_tasks t
+        WHERE t.id=json_extract(attention.value,'$.activeTaskId') AND t.room_id=attention.room_id
+          AND t.status NOT IN ('completed','cancelled','interrupted','cancelling')
+          AND (t.requested_by_user_id=?2
+            OR EXISTS (SELECT 1 FROM users WHERE id=?2 AND role='admin'))
+      ))
   OR (?1='done' AND status IN ('completed','cancelled'))
   OR (?1='needs_you' AND needs_you=1))
-AND (?2=0 OR (sort_time,needs_you,seq) <
- (rtrim(?3,'Z'),CAST(?4 AS INTEGER),?2))
-ORDER BY sort_time DESC,needs_you DESC,seq DESC LIMIT ?5
+AND (?3=0 OR (sort_time,needs_you,seq) <
+ (rtrim(?4,'Z'),CAST(?5 AS INTEGER),?3))
+ORDER BY sort_time DESC,needs_you DESC,seq DESC LIMIT ?6
 `
 
 type WorkListPageParams struct {
 	View           interface{}
+	ActorID        string
 	BeforeSeq      interface{}
 	BeforeTime     string
 	BeforePriority int64
 	PageLimit      int64
-	ActorID        string
 	ThroughSeq     int64
 	Scope          interface{}
 	RoomID         interface{}
@@ -75,11 +84,11 @@ type WorkListPageRow struct {
 func (q *Queries) WorkListPage(ctx context.Context, arg WorkListPageParams) ([]WorkListPageRow, error) {
 	rows, err := q.db.QueryContext(ctx, workListPage,
 		arg.View,
+		arg.ActorID,
 		arg.BeforeSeq,
 		arg.BeforeTime,
 		arg.BeforePriority,
 		arg.PageLimit,
-		arg.ActorID,
 		arg.ThroughSeq,
 		arg.Scope,
 		arg.RoomID,

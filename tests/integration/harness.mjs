@@ -497,9 +497,7 @@ async function finishCollaboration() {
   const answer = {
     requestId: randomUUID(),
     revision: item.revision,
-    taskId: restored.id,
-    taskRevision: restored.revision,
-    questionId: restored.question.id,
+    questionId: item.currentDecision.id,
     content: 'Internal team',
   };
   const accepted = await api(

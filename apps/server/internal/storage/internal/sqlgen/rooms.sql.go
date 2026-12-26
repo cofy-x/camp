@@ -657,14 +657,22 @@ func (q *Queries) GetRunReply(ctx context.Context, id string) (Message, error) {
 }
 
 const getRunSummary = `-- name: GetRunSummary :one
-SELECT metadata FROM run_summary_metadata r WHERE r.id=?
+SELECT r.metadata, CAST(coalesce(link.work_item_id,'') AS TEXT) AS work_item_id
+FROM run_summary_metadata r
+LEFT JOIN work_item_tasks link ON link.task_id=json_extract(r.metadata,'$.taskId')
+WHERE r.id=?
 `
 
-func (q *Queries) GetRunSummary(ctx context.Context, id string) (string, error) {
+type GetRunSummaryRow struct {
+	Metadata   string
+	WorkItemID string
+}
+
+func (q *Queries) GetRunSummary(ctx context.Context, id string) (GetRunSummaryRow, error) {
 	row := q.db.QueryRowContext(ctx, getRunSummary, id)
-	var metadata string
-	err := row.Scan(&metadata)
-	return metadata, err
+	var i GetRunSummaryRow
+	err := row.Scan(&i.Metadata, &i.WorkItemID)
+	return i, err
 }
 
 const hasRooms = `-- name: HasRooms :one
@@ -1497,6 +1505,33 @@ type SetRoomMessageSequenceParams struct {
 func (q *Queries) SetRoomMessageSequence(ctx context.Context, arg SetRoomMessageSequenceParams) error {
 	_, err := q.db.ExecContext(ctx, setRoomMessageSequence, arg.LastMessageSeq, arg.ID)
 	return err
+}
+
+const suggestedWorkAgent = `-- name: SuggestedWorkAgent :one
+SELECT a.id FROM memberships m
+JOIN rooms r ON r.id=m.room_id
+JOIN agents a ON a.id=m.agent_id
+JOIN users u ON u.id=?1
+WHERE m.room_id=?2 AND a.enabled=1
+ORDER BY CASE
+ WHEN a.owner_user_id=u.id AND coalesce(a.preferred_runner_id,'')<>'' THEN 0
+ WHEN a.id=r.default_agent_id THEN 1
+ ELSE 2 END, m.created_at,a.id
+LIMIT 1
+`
+
+type SuggestedWorkAgentParams struct {
+	ActorID string
+	RoomID  string
+}
+
+// Match the personal Agent first. The Room default and membership order
+// break ties when the caller has no enabled Agent with a preferred Runner.
+func (q *Queries) SuggestedWorkAgent(ctx context.Context, arg SuggestedWorkAgentParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, suggestedWorkAgent, arg.ActorID, arg.RoomID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const taskContextMessages = `-- name: TaskContextMessages :many

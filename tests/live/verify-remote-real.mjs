@@ -372,7 +372,9 @@ async function verify(server, accessPath, runner, output, work) {
         Date.now() + (configuration.budget.timeoutSeconds + 120) * 1000;
       let item;
       while (Date.now() < deadline) {
-        const page = await api(`${roomAPI}/work-items`);
+        const page = await api(
+          `/api/work-items?scope=team&view=all&roomId=${roomId}`,
+        );
         requireValue(page.items.length <= 1, 'A second Work item was created.');
         if (page.items.length) {
           const id = identifier(page.items[0].id);

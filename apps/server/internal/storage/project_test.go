@@ -8,7 +8,7 @@ import (
 )
 
 func TestProjectDefaultsArePersonalAdvisoryAndReplayable(t *testing.T) {
-	s, actor, other, room, writer, _ := taskFixture(t)
+	s, actor, other, room, writer, reviewer := taskFixture(t)
 	input := orchestration.ProjectSettingsInput{RequestID: newID(), ProjectSettings: orchestration.ProjectSettings{RoomID: room.ID, Enabled: true, ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID, Budget: orchestration.WorkBudget{}.WithDefaults(), CompletionMode: "automatic"}}
 	input.Budget.MaxModelRequests = 36
 	first, err := s.SaveProjectSettings(actor, room.ID, input)
@@ -19,12 +19,15 @@ func TestProjectDefaultsArePersonalAdvisoryAndReplayable(t *testing.T) {
 		t.Fatal(replay, err)
 	}
 	defaults, err := s.WorkItemDefaults(actor, room.ID, "")
-	if err != nil || defaults.Project == nil || defaults.Budget.MaxModelRequests != 36 {
+	if err != nil || defaults.Project == nil || defaults.Budget.MaxModelRequests != 36 || defaults.Execution.MaxModelRequests != orchestration.DefaultWorkRequests {
 		t.Fatal(defaults, err)
 	}
 	personal, err := s.WorkItemDefaults(other, room.ID, "")
 	if err != nil || personal.Project != nil || personal.Budget.MaxModelRequests == 36 {
 		t.Fatal("personal defaults leaked", personal, err)
+	}
+	if personal.FirstAgentID != reviewer.ID || len(personal.ParticipantAgentIDs) != 1 || personal.ParticipantAgentIDs[0] != reviewer.ID {
+		t.Fatal("expected the member's own Runner-backed Agent", personal)
 	}
 	tasks, err := s.ListRoomTasks(ctx, room.ID)
 	if err != nil || len(tasks) != 0 {
@@ -65,7 +68,7 @@ func TestProjectRuleDeliveryRequiresExplicitCurrentGrantAndKeepsPolicyAllowance(
 	if err = s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare the first document", CompletionCriteria: "Save a checked document", Reason: "An approved source asked."}); err != nil {
 		t.Fatal(err)
 	}
-	items, err := s.WorkItems(actor, room.ID, 0, 20)
+	items, err := s.ListWorkItems(actor, WorkListOptions{Scope: "team", View: "all", RoomID: room.ID})
 	if err != nil || len(items.Items) != 1 {
 		t.Fatal(items, err)
 	}
@@ -82,11 +85,15 @@ func TestProjectRuleDeliveryRequiresExplicitCurrentGrantAndKeepsPolicyAllowance(
 	if err = s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare a separate second document", CompletionCriteria: "Save the second checked document", Reason: "A distinct approved request."}); err != nil {
 		t.Fatal(err)
 	}
-	items, err = s.WorkItems(actor, room.ID, 0, 20)
+	items, err = s.ListWorkItems(actor, WorkListOptions{Scope: "team", View: "all", RoomID: room.ID})
 	if err != nil || len(items.Items) != 2 {
 		t.Fatal(items, err)
 	}
-	w, err = s.GetWorkItem(actor, items.Items[1].ID)
+	next := items.Items[0].ID
+	if next == w.ID {
+		next = items.Items[1].ID
+	}
+	w, err = s.GetWorkItem(actor, next)
 	if err != nil || w.GitHubDelivery == nil || w.GitHubDelivery.ProjectRevision != 2 || w.Usage.Actions != 3 || w.Budget != policy.ItemBudget.WithDefaults() {
 		t.Fatal(w, err)
 	}
@@ -141,7 +148,7 @@ func TestProjectRuleDeliveryReferencesOnlyAnIssueInItsDestination(t *testing.T) 
 			}); err != nil {
 				t.Fatal(err)
 			}
-			items, err := s.WorkItems(actor, room.ID, 0, 20)
+			items, err := s.ListWorkItems(actor, WorkListOptions{Scope: "team", View: "all", RoomID: room.ID})
 			if err != nil || len(items.Items) != 1 {
 				t.Fatal(items, err)
 			}

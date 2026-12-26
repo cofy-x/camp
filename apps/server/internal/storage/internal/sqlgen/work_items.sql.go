@@ -777,50 +777,6 @@ func (q *Queries) WorkItemForTask(ctx context.Context, taskID string) (WorkItemT
 	return i, err
 }
 
-const workItemsPage = `-- name: WorkItemsPage :many
-SELECT seq, id, room_id, owner_user_id, policy_id, status, revision, value, created_at, updated_at FROM work_items WHERE room_id=? AND seq>? ORDER BY seq LIMIT ?
-`
-
-type WorkItemsPageParams struct {
-	RoomID string
-	Seq    int64
-	Limit  int64
-}
-
-func (q *Queries) WorkItemsPage(ctx context.Context, arg WorkItemsPageParams) ([]WorkItem, error) {
-	rows, err := q.db.QueryContext(ctx, workItemsPage, arg.RoomID, arg.Seq, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []WorkItem{}
-	for rows.Next() {
-		var i WorkItem
-		if err := rows.Scan(
-			&i.Seq,
-			&i.ID,
-			&i.RoomID,
-			&i.OwnerUserID,
-			&i.PolicyID,
-			&i.Status,
-			&i.Revision,
-			&i.Value,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const workObservedConversation = `-- name: WorkObservedConversation :one
 SELECT CAST(EXISTS(SELECT 1 FROM work_item_evidence w JOIN automation_events e ON e.id=w.event_id WHERE w.work_item_id=?1 AND e.source_id=?2 AND e.thread_key=?3) AS INTEGER)
 `

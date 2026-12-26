@@ -25,7 +25,7 @@ func reviewWaitingWork(t *testing.T, s *Store, actor context.Context, room Room,
 	if err := s.CompleteAutomationEvaluation(ctx, c.ID, a); err != nil {
 		t.Fatal(err)
 	}
-	page, err := s.WorkItems(actor, room.ID, 0, 20)
+	page, err := s.ListWorkItems(actor, WorkListOptions{Scope: "team", View: "all", RoomID: room.ID})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatal(page, err)
 	}

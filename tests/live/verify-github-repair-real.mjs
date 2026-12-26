@@ -155,7 +155,8 @@ async function main(args) {
     ledger.execute(kind, { route, method, body: safe }, () =>
       api(route, method, body),
     );
-  const workItems = (roomId) => api(`/api/rooms/${roomId}/work-items?limit=4`);
+  const workItems = (roomId) =>
+    api(`/api/work-items?scope=team&view=all&roomId=${roomId}&limit=4`);
   const roomTasks = (roomId) => api(`/api/rooms/${roomId}/tasks?view=summary`);
   const readWorkflow = (ref) =>
     github(

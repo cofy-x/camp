@@ -77,10 +77,6 @@ func TestWorkCurrentDecisionSharesQuestionAndCompletionAcrossReads(t *testing.T)
 		if err != nil || len(list.Items) != 1 || list.Items[0].Status != current.Status || !reflect.DeepEqual(list.Items[0].CurrentDecision, want) {
 			t.Fatal("Work list disagreed with current", list, err)
 		}
-		roomList, err := s.WorkItems(owner, room.ID, 0, 1)
-		if err != nil || len(roomList.Items) != 1 || !reflect.DeepEqual(roomList.Items[0].CurrentDecision, want) {
-			t.Fatal("Room Work list disagreed with current", roomList, err)
-		}
 		attention := attentionFor(t, s, owner, AttentionOptions{RoomID: room.ID, Kind: "judgment"})
 		if want != nil && (len(attention.Items) != 1 || attention.Items[0].Summary != want.Text || !reflect.DeepEqual(attention.Items[0].CurrentDecision, want)) {
 			t.Fatal("personal attention disagreed with current", attention)
@@ -90,10 +86,21 @@ func TestWorkCurrentDecisionSharesQuestionAndCompletionAcrossReads(t *testing.T)
 		}
 		return current
 	}
+	view, err := s.GetCurrentWorkItem(owner, work.ID)
+	if err != nil || view.CurrentDecision == nil || view.CurrentDecision.ID == "" {
+		t.Fatal("missing question reference", err)
+	}
 	work = assertDecision(&orchestration.WorkCurrentDecision{
-		Kind: "task", ID: task.Question.ID, Text: task.Question.Text, Options: task.Question.Options,
-		TaskID: task.ID, TaskRevision: task.Revision,
+		Kind: "question", ID: view.CurrentDecision.ID, Text: task.Question.Text, Options: task.Question.Options,
 	})
+	wire, err := json.Marshal(work.CurrentDecision)
+	if err != nil || strings.Contains(string(wire), "taskId") || strings.Contains(string(wire), "taskRevision") {
+		t.Fatal("session identity on a Work question", err)
+	}
+	wire, err = json.Marshal(work.Execution)
+	if err != nil || strings.Contains(string(wire), `"question"`) {
+		t.Fatal("duplicate question in progress", err)
+	}
 	if work.Status != "running" {
 		t.Fatal("projection changed the durable Work lifecycle", work.Status)
 	}
@@ -106,8 +113,7 @@ func TestWorkCurrentDecisionSharesQuestionAndCompletionAcrossReads(t *testing.T)
 		t.Fatal("a read projection entered durable Work state", err)
 	}
 	answer := orchestration.WorkItemOperation{
-		Kind: "answer", RequestID: newID(), Revision: work.Revision, TaskID: task.ID, TaskRevision: task.Revision,
-		QuestionID: task.Question.ID, Content: "Choose Small.",
+		Kind: "answer", RequestID: newID(), Revision: work.Revision, QuestionID: work.CurrentDecision.ID, Content: "Choose Small.",
 	}
 	answered, err := s.OperateWorkItem(owner, work.ID, answer, roomBudget)
 	if err != nil || answered.CurrentDecision != nil {
@@ -185,6 +191,10 @@ func TestWorkViewReadsMetadataWithoutFrozenContentAndKeepsExactFacts(t *testing.
 	detail, err := s.GetWorkItem(actor, w.ID)
 	if err != nil || !reflect.DeepEqual(detail.Execution, &want) || detail.Result == nil || detail.Result.Commit != commit || detail.Result.Published || len(detail.Result.Files) != 20 || !detail.Result.FilesLimited || detail.Result.Files[19].Path != "src/19.txt" {
 		t.Fatal("targeted projection changed current facts", detail.Execution, detail.Result, err)
+	}
+	summary, err := s.GetRunSummary(actor, run.ID)
+	if err != nil || summary.WorkItemID != w.ID || summary.TaskID != task.ID {
+		t.Fatal("Run summary lost its owning Work", summary, err)
 	}
 	list, err := s.ListWorkItems(actor, WorkListOptions{Scope: "team", View: "all"})
 	if err != nil || len(list.Items) != 1 || !reflect.DeepEqual(list.Items[0].Execution, detail.Execution) || !reflect.DeepEqual(list.Items[0].Result, detail.Result) {
@@ -320,20 +330,20 @@ func TestWorkListFiltersBeforePagingAndKeepsCurrentTaskQuestions(t *testing.T) {
 		w := createTestWork(t, s, admin, room)
 		decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "stop"})
 	}
-	attention, err := s.WorkItemsFiltered(admin, room.ID, 0, 1, "needs_attention")
-	if err != nil || len(attention.Items) != 1 || attention.HasMore || attention.Items[0].ID != questionWork.ID || attention.Items[0].Execution.Question.Text != "Which audience?" {
+	attention, err := s.ListWorkItems(admin, WorkListOptions{RoomID: room.ID, View: "needs_you", Limit: 1})
+	if err != nil || len(attention.Items) != 1 || attention.HasMore || attention.Items[0].ID != questionWork.ID || attention.Items[0].CurrentDecision == nil || attention.Items[0].CurrentDecision.Text != "Which audience?" {
 		t.Fatal("filter was applied after the page boundary", attention, err)
 	}
-	first, err := s.WorkItemsFiltered(admin, room.ID, 0, 20, "done")
+	first, err := s.ListWorkItems(admin, WorkListOptions{RoomID: room.ID, View: "done"})
 	if err != nil || len(first.Items) != 20 || !first.HasMore {
 		t.Fatal(first, err)
 	}
-	second, err := s.WorkItemsFiltered(admin, room.ID, first.NextAfter, 20, "done")
-	if err != nil || len(second.Items) != 2 || second.HasMore || second.Items[0].Seq >= first.NextAfter {
+	second, err := s.ListWorkItems(admin, WorkListOptions{RoomID: room.ID, View: "done", Cursor: first.NextCursor})
+	if err != nil || len(second.Items) != 2 || second.HasMore || second.Items[0].Seq >= first.Items[19].Seq {
 		t.Fatal(second, err)
 	}
 	for _, invalid := range []string{"unknown", "completed"} {
-		_, err := s.WorkItemsFiltered(admin, room.ID, 0, 20, invalid)
+		_, err := s.ListWorkItems(admin, WorkListOptions{RoomID: room.ID, View: invalid})
 		requireCode(t, err, "invalid_page")
 	}
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 1)

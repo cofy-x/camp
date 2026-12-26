@@ -3,8 +3,7 @@ import { useAccount } from '../../team/AuthContext';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import type { AutomationPolicy } from '../automation/api';
 import type { Agent, WorkspaceStatus } from '../workspace/api';
-import { suggestedParticipants } from './WorkGrant';
-import { utcDateTime } from './workSettings';
+import { utcDateTime, workParticipants } from './workSettings';
 import { useWorkDefaults } from './useWorkDefaults';
 import { useWorkExecution } from './useWorkExecution';
 import type { WorkOperation } from './useWorkItemOperation';
@@ -23,7 +22,6 @@ export function useWorkAction({
   members,
   policies,
   contextReady,
-  defaultAgentId,
   availability,
   operation,
   view,
@@ -36,7 +34,6 @@ export function useWorkAction({
   members: Agent[];
   policies: AutomationPolicy[];
   contextReady: boolean;
-  defaultAgentId?: string;
   availability?: Pick<WorkspaceStatus, 'available' | 'reason'>;
   operation: WorkOperation;
   view: string;
@@ -50,7 +47,7 @@ export function useWorkAction({
   const questionTextId = useId();
   const waitConditionId = useId();
   const question = workItemQuestion(item);
-  const taskQuestion = question?.kind === 'task' ? question : undefined;
+  const questionId = question?.kind === 'question' ? question.id : undefined;
   const hasQuestion = Boolean(question);
   const completionQuestion = question?.kind === 'completion';
   const draft = usePrivateDraft<WorkActionDraft | null>(
@@ -61,9 +58,7 @@ export function useWorkAction({
   const values: WorkActionDraft = draft.value ?? {
     revision: item.revision,
     intent: hasQuestion && !completionQuestion ? 'answer' : '',
-    taskId: taskQuestion?.taskId,
-    taskRevision: taskQuestion?.taskRevision,
-    questionId: taskQuestion?.id,
+    questionId,
   };
   const savedIntent = values.intent ?? '';
   const section =
@@ -92,16 +87,16 @@ export function useWorkAction({
   const comment = values.comment ?? '';
   const newExecution = intent === 'start' || intent === 'answer_continue';
   const settings = useWorkDefaults(
-    item.roomId,
+    item.policyId ? '' : item.roomId,
     '',
     readsActive && !readOnly && newExecution && contextReady,
   );
-  const participants =
-    values.participantAgentIds ??
-    suggestedParticipants(members, settings.defaults, defaultAgentId);
-  const first = participants.includes(values.firstAgentId ?? '')
-    ? values.firstAgentId!
-    : (participants[0] ?? '');
+  const rule = policies.find((policy) => policy.id === item.policyId);
+  const limits = rule ?? settings.defaults?.execution;
+  const { participants, first } = workParticipants(
+    values,
+    rule ?? settings.defaults,
+  );
   const contextDependent = newExecution || intent === 'delegate';
   const invalidParticipants =
     !participants.length ||
@@ -118,12 +113,8 @@ export function useWorkAction({
     operation.blocked ||
     !draft.loaded ||
     Boolean(draft.error);
-  const taskChanged = taskQuestion
-    ? values.taskId !== taskQuestion.taskId ||
-      values.taskRevision !== taskQuestion.taskRevision ||
-      values.questionId !== taskQuestion.id
-    : Boolean(values.taskId);
-  const stale = values.revision !== item.revision || taskChanged;
+  const stale =
+    values.revision !== item.revision || values.questionId !== questionId;
   const active = Boolean(item.activeTaskId);
   const availablePolicies = policies.filter(
     (policy) =>
@@ -141,7 +132,7 @@ export function useWorkAction({
       !readOnly &&
       contextReady &&
       newExecution &&
-      Boolean(settings.defaults) &&
+      Boolean(limits) &&
       !invalidParticipants &&
       !active &&
       availability?.available !== false,
@@ -151,7 +142,7 @@ export function useWorkAction({
     active ||
     expired ||
     exhausted ||
-    !settings.defaults ||
+    !limits ||
     !execution.ready;
   const futureReminder = Date.parse(values.resumeAt ?? '') > Date.now();
 
@@ -184,9 +175,7 @@ export function useWorkAction({
   function current() {
     edit({
       revision: item.revision,
-      taskId: taskQuestion?.taskId,
-      taskRevision: taskQuestion?.taskRevision,
-      questionId: taskQuestion?.id,
+      questionId,
     });
   }
 
@@ -222,8 +211,6 @@ export function useWorkAction({
     if (intent === 'answer' || intent === 'answer_continue') {
       Object.assign(body, {
         content,
-        taskId: values.taskId,
-        taskRevision: values.taskRevision,
         questionId: values.questionId,
       });
     } else if (
@@ -265,7 +252,7 @@ export function useWorkAction({
 
   const labels: Partial<Record<WorkActionName, string>> = {
     start: 'Start work',
-    answer: taskQuestion ? 'Answer and continue' : 'Send answer',
+    answer: questionId ? 'Answer and continue' : 'Send answer',
     answer_continue: 'Answer and start work',
     wait: 'Save reminder',
     complete: 'Mark done',
@@ -279,6 +266,7 @@ export function useWorkAction({
   return {
     canSubmit,
     settings,
+    limits,
     question,
     hasQuestion,
     completionQuestion,

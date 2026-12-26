@@ -83,54 +83,19 @@ func readWorkExecution(ctx context.Context, q *sqlgen.Queries, w orchestration.W
 	if err != nil {
 		return nil, missing(err, "The collaboration")
 	}
-	var execution orchestration.WorkExecution
-	if err = json.Unmarshal([]byte(raw), &execution); err != nil {
-		return nil, err
-	}
-	return &execution, nil
+	return decodeWorkExecution(raw)
 }
 
-// WorkItemsFiltered applies state before pagination. Its cursor walks newest
-// recorded matters first; background refresh can start a new traversal.
-func (s *Store) WorkItemsFiltered(ctx context.Context, room string, after int64, limit int, state string) (out orchestration.WorkItemPage, err error) {
-	if state == "" {
-		return s.WorkItems(ctx, room, after, limit)
+// SQL projects the original question for decision planning. Only the current
+// decision goes to the client, including when the original was answered.
+func decodeWorkExecution(raw string) (*orchestration.WorkExecution, error) {
+	var row struct {
+		orchestration.WorkExecution
+		Question *orchestration.WorkTaskQuestion `json:"question"`
 	}
-	if after < 0 || limit < 0 || limit > 20 || (state != "all" && state != "needs_attention" && state != "active" && state != "done") {
-		return out, problem("invalid_page", "Choose a work state and at most 20 matters per page.")
+	if err := json.Unmarshal([]byte(raw), &row); err != nil {
+		return nil, err
 	}
-	if limit == 0 {
-		limit = 20
-	}
-	out.Items = []orchestration.WorkItem{}
-	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		if err := requireActor(ctx, q, false); err != nil {
-			return err
-		}
-		if _, err := q.GetRoom(ctx, room); err != nil {
-			return missing(err, "The Room")
-		}
-		rows, err := q.WorkItemsStatePage(ctx, sqlgen.WorkItemsStatePageParams{RoomID: room, BeforeSeq: after, State: state, PageLimit: int64(limit + 1)})
-		if err != nil {
-			return err
-		}
-		out.HasMore = len(rows) > limit
-		for index, row := range rows {
-			if index == limit {
-				break
-			}
-			item, err := workItemRow(row)
-			if err != nil {
-				return err
-			}
-			if err := populateWorkView(ctx, q, &item); err != nil {
-				return err
-			}
-			out.Items = append(out.Items, item)
-			out.NextAfter = item.Seq
-		}
-		return nil
-	})
-	return
+	row.WorkExecution.Question = row.Question
+	return &row.WorkExecution, nil
 }

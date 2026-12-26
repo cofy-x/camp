@@ -1,5 +1,6 @@
 import { PixelIcon, type IconName } from '@cofy-x/camp-platinum';
 import {
+  currentExecution,
   workItemQuestion,
   workItemRecovery,
   workItemStatus,
@@ -14,7 +15,7 @@ interface ListProps {
 }
 
 const decisionLabels = {
-  task: { mine: 'Answer…', waiting: 'Awaiting answer' },
+  question: { mine: 'Answer…', waiting: 'Awaiting answer' },
   judgment: { mine: 'Answer…', waiting: 'Awaiting decision' },
   completion: { mine: 'Review…', waiting: 'Awaiting confirmation' },
 };
@@ -59,10 +60,7 @@ function Rows({ items, hideRoom, onSelect }: ListProps) {
         const due = item.dueAt
           ? `Due ${item.dueAt.length === 10 ? item.dueAt : new Date(item.dueAt).toLocaleDateString()}`
           : '';
-        const agent =
-          item.activeTaskId && item.execution?.taskId === item.activeTaskId
-            ? item.execution.currentAgentName
-            : '';
+        const agent = currentExecution(item)?.currentAgentName;
         const details = [room, agent, due].filter(Boolean).join(' · ');
         const id = `work-row-${item.id}`;
         return (

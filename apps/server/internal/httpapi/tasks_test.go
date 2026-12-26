@@ -106,7 +106,12 @@ func TestTaskHTTPAdmissionReplayAndMemberOperations(t *testing.T) {
 		t.Fatal("missing owning Work", err)
 	}
 	requireHTTP(t, teamRequest(t, f, f.memberCookie, "POST", "/api/work-items/"+work.ID+"/actions/stop", map[string]any{"requestId": "cancel", "revision": work.Revision}), 200)
-	requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", route, nil), 200)
+	list := teamRequest(t, f, f.adminCookie, "GET", "/api/work-items?scope=team&view=all&roomId="+f.room.ID, nil)
+	requireHTTP(t, list, http.StatusOK)
+	var page storage.WorkListPage
+	if err := json.Unmarshal(list.Body.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != work.ID {
+		t.Fatal("stopping a session lost its owning Work", page, err)
+	}
 }
 func TestTaskSummaryAndBoundedHistoryHTTP(t *testing.T) {
 	f, runner := remoteTeamFixture(t)

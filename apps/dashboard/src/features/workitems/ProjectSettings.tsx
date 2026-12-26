@@ -235,7 +235,7 @@ export function ProjectSettings({
                       </span>
                       <span className="project-setting-context">
                         {defaults &&
-                          `Up to ${defaults.execution.maxTurns} turns per collaboration · `}
+                          `Up to ${defaults.execution.maxTurns} turns per session · `}
                         Team-visible draft
                       </span>
                     </>

@@ -92,7 +92,7 @@ func TestWorkItemTaskResultIsEvidenceAndNewExecutionHasNewFiniteGrant(t *testing
 	if e := s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare release document", CompletionCriteria: "Document reviewed and ready.", Reason: "A new request."}); e != nil {
 		t.Fatal(e)
 	}
-	page, e := s.WorkItems(admin, room.ID, 0, 20)
+	page, e := s.ListWorkItems(admin, WorkListOptions{Scope: "team", View: "all", RoomID: room.ID})
 	if e != nil || len(page.Items) != 1 {
 		t.Fatal(page, e)
 	}
@@ -253,7 +253,7 @@ func TestWorkItemFailedDecisionRollsBackTentativeTaskAndRetainsAssessment(t *tes
 	if e != nil || r.Status != "needs_attention" {
 		t.Fatal(r, e)
 	}
-	page, e := s.WorkItems(admin, room.ID, 0, 20)
+	page, e := s.ListWorkItems(admin, WorkListOptions{Scope: "team", View: "all", RoomID: room.ID})
 	if e != nil || len(page.Items) != 1 || page.Items[0].Status != "needs_attention" {
 		t.Fatal("a partial proposed matter escaped its savepoint", page, e)
 	}

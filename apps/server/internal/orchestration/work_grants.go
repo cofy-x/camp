@@ -97,20 +97,30 @@ type SessionInput struct {
 	References          []ReferenceInput
 }
 
+// Per-session limits are independent of the editable cumulative Work budget.
+// TaskAllowance caps them against the balance when the grant is reserved.
+func (p Policy) sessionLimits() WorkExecutionAllowance {
+	if p.ID != "" {
+		return WorkExecutionAllowance{MaxTurns: p.MaxTurns, MaxModelRequests: p.MaxModelRequests}
+	}
+	return WorkExecutionAllowance{MaxTurns: DefaultWorkTurns, MaxModelRequests: DefaultWorkRequests}
+}
+
 // PlanSession resolves personal defaults and the limits of a delegated policy.
 // The transaction still reserves the available Work budget before dispatch.
 func (w WorkItem) PlanSession(in SessionInput, p Policy) (SessionInput, WorkExecutionAllowance, error) {
 	in.Goal = w.Goal
-	grant := WorkExecutionAllowance{MaxTurns: DefaultWorkTurns, MaxModelRequests: DefaultWorkRequests}
-	if w.PolicyID != "" {
+	if w.PolicyID == "" {
+		p = Policy{}
+	} else {
 		if p.ID != w.PolicyID || p.OwnerUserID != w.OwnerUserID || p.RoomID != w.RoomID {
 			return SessionInput{}, WorkExecutionAllowance{}, rejection.New("forbidden", "The saved policy delegation changed.")
 		}
-		grant.MaxTurns, grant.MaxModelRequests = p.MaxTurns, p.MaxModelRequests
 		if len(in.ParticipantAgentIDs) == 0 {
 			in.ParticipantAgentIDs, in.FirstAgentID = p.ParticipantAgentIDs, p.FirstAgentID
 		}
 	}
+	grant := p.sessionLimits()
 	if in.MaxTurns > 0 {
 		grant.MaxTurns = min(grant.MaxTurns, in.MaxTurns)
 	}

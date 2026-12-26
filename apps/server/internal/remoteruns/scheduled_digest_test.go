@@ -175,7 +175,7 @@ func TestScheduledRoomFeedbackDigestPublishesOncePerPeriod(t *testing.T) {
 			}
 		}
 	}
-	items, err := h.store.WorkItems(h.actor, room.ID, 0, 20)
+	items, err := h.store.ListWorkItems(h.actor, storage.WorkListOptions{Scope: "team", View: "all", RoomID: room.ID})
 	if err != nil || len(items.Items) != 2 || assessments.Load() != 2 {
 		t.Fatal("there must be one completed matter and one assessment per scheduled period", items, assessments.Load(), err)
 	}

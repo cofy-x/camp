@@ -110,6 +110,12 @@ func (s *Store) OperateWorkItem(ctx context.Context, id string, in orchestration
 		if e = workManager(ctx, q, w); e != nil {
 			return e
 		}
+		// A delivery can require reconciliation without changing the Work revision.
+		if in.IsAnswer() {
+			if e = populateGitHubDelivery(ctx, q, &w); e != nil {
+				return e
+			}
+		}
 		change, e := w.PlanOperation(actorID(ctx), in, time.Now())
 		if e != nil {
 			return e
@@ -178,16 +184,15 @@ func applyWorkChange(ctx context.Context, q *sqlgen.Queries, change *orchestrati
 		return retryGitHubDelivery(ctx, q, w, in.DeliveryRevision)
 	case "repair_delivery":
 		return repairGitHubDelivery(ctx, q, w, in.DeliveryRevision, b)
-	}
-	if change.AnswerTask {
-		return answerWorkExecution(ctx, q, w, in, hash)
-	}
-	if change.AnswerWork {
-		if err := recordWorkHumanAnswer(ctx, q, w, in.Content, !change.StartTask); err != nil {
+	case "answer", "answer_continue":
+		if d.TaskID != "" {
+			return answerWorkExecution(ctx, q, w, in, hash)
+		}
+		if err := recordWorkHumanAnswer(ctx, q, w, in.Content, !in.RequiresNewTask()); err != nil {
 			return err
 		}
 	}
-	if change.StartTask {
+	if in.RequiresNewTask() {
 		taskID, err := startWorkExecution(ctx, q, w, orchestration.SessionInput{ParticipantAgentIDs: in.ParticipantAgentIDs, FirstAgentID: in.FirstAgentID}, in.Comment, in.RequestID, hash, b)
 		d.TaskID = taskID
 		return err

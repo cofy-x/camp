@@ -12,8 +12,12 @@ func TestCurrentDecisionRequiresTheExactUnansweredQuestion(t *testing.T) {
 		Question: &WorkTaskQuestion{ID: "question", Text: "Which variant?", Options: []string{"A", "B"}},
 	}
 	decision := w.Decision()
-	if decision == nil || decision.Kind != "task" || decision.ID != "question" || decision.TaskID != "task" || decision.TaskRevision != 9 {
+	if decision == nil || decision.Kind != "question" || decision.ID != workQuestionID("question", 9) {
 		t.Fatal(decision)
+	}
+	w.Execution.Revision++
+	if w.Decision().ID == decision.ID {
+		t.Fatal("changed session kept a stale answer target")
 	}
 	decision.Options[0] = "changed"
 	if w.Execution.Question.Options[0] != "A" {

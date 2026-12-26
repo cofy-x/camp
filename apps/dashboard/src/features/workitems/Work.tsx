@@ -13,7 +13,6 @@ import { RunInspector } from '../workspace/RunInspector';
 import { useWorkController, type WorkView } from './useWorkController';
 import { WorkList } from './WorkList';
 import { WorkSearch } from './WorkSearch';
-import { useAccount } from '../../team/AuthContext';
 import '../../shared/content/record-layout.css';
 import './workitems.css';
 import './work-list.css';
@@ -31,24 +30,12 @@ export function Work(props: AppWindowProps) {
   const editingDefaults = selection.kind === 'project';
   const sources =
     creating && Boolean(selection.sourceMessage || selection.sourceEvent);
-  const { user } = useAccount();
   const recent =
     work.home && !work.listing?.hasMore
       ? work.finished?.items.filter((item) =>
           ['completed', 'cancelled'].includes(item.status),
         )
       : undefined;
-  const defaultAgentId =
-    context?.members.find(
-      (agent) =>
-        agent.enabled &&
-        agent.ownerUserId === user.id &&
-        agent.preferredRunnerId,
-    )?.id ||
-    work.room?.defaultAgentId ||
-    (context?.members.filter((member) => member.enabled).length === 1
-      ? context.members.find((member) => member.enabled)?.id
-      : undefined);
   const showRooms = !!work.roomFilter || work.rooms.length > 1;
   const hideRoom = !showRooms || !!work.roomFilter;
   const openRoom = () => void work.team.navigate({ roomId: work.activeRoomId });
@@ -174,7 +161,6 @@ export function Work(props: AppWindowProps) {
                   contextReady={Boolean(context)}
                   members={context?.members ?? []}
                   policies={context?.policies ?? []}
-                  defaultAgentId={defaultAgentId}
                   availability={work.availability}
                   onCreated={(item, fromRoom) =>
                     work.created(item, 'manual', fromRoom)
@@ -274,7 +260,6 @@ export function Work(props: AppWindowProps) {
                 contextReady={Boolean(context)}
                 members={context?.members ?? []}
                 policies={context?.policies ?? []}
-                defaultAgentId={defaultAgentId}
                 availability={work.availability}
                 sourceMessage={selection.sourceMessage}
                 sourceEvent={selection.sourceEvent}
@@ -318,7 +303,6 @@ export function Work(props: AppWindowProps) {
                   members={context?.members ?? []}
                   policies={context?.policies ?? []}
                   contextReady={Boolean(context)}
-                  defaultAgentId={defaultAgentId}
                   availability={work.availability}
                   onBack={work.back}
                   backLabel={work.backLabel}
@@ -349,25 +333,6 @@ export function Work(props: AppWindowProps) {
               <Button onClick={work.retryContext}>Retry Room settings</Button>
             </p>
           )}
-          {inspection.runId && !work.inspectionReady && (
-            <div className="work-item-detail">
-              <div className="workspace-panel-heading">
-                <Button onClick={work.closeTask}>
-                  {selection.kind === 'item'
-                    ? 'Back to Work Item'
-                    : 'Back to Work'}
-                </Button>
-              </div>
-              {work.taskError ? (
-                <p className="app-error" role="alert">
-                  {work.taskError}{' '}
-                  <Button onClick={work.refresh}>Retry progress</Button>
-                </p>
-              ) : (
-                <p role="status">Loading progress…</p>
-              )}
-            </div>
-          )}
           {inspection.taskId &&
             selection.kind === 'item' &&
             !inspection.fromItem && (
@@ -383,10 +348,15 @@ export function Work(props: AppWindowProps) {
                 />
               </div>
             )}
-          {inspection.runId && work.inspectionReady && (
+          {inspection.runId && selection.kind === 'item' && (
             <RunInspector
               key={inspection.runId}
               id={inspection.runId}
+              owner={{
+                workItemId: selection.id,
+                roomId: selection.roomId,
+                taskId: inspection.taskId,
+              }}
               backLabel={
                 inspection.fromItem ? 'Back to Work Item' : 'Back to session'
               }

@@ -21,6 +21,7 @@ import { workItemDetailPath, type WorkItem } from './api';
 import { confirmedWorkAction, type Pending } from './workRequestRecovery';
 import {
   canReplaceWorkSnapshot,
+  currentExecution,
   workItemOverviewFallback,
   workItemStatus,
 } from './presentation';
@@ -38,7 +39,6 @@ export function WorkItemDetail({
   members,
   policies,
   contextReady,
-  defaultAgentId,
   availability,
   onBack,
   returnTo,
@@ -58,7 +58,6 @@ export function WorkItemDetail({
   members: Agent[];
   policies: AutomationPolicy[];
   contextReady: boolean;
-  defaultAgentId?: string;
   availability?: Pick<WorkspaceStatus, 'available' | 'reason'>;
   onBack: () => void;
   returnTo?: WorkReturn;
@@ -193,21 +192,16 @@ export function WorkItemDetail({
   const waitingTimer = item?.waitCondition
     ? item.timers.find((timer) => timer.status === 'pending')
     : undefined;
-  const execution = item?.execution;
+  const activeSession = item && currentExecution(item);
+  const execution = item?.activeTaskId ? activeSession : item?.execution;
   const earlierResult = Boolean(
     item?.result &&
     item.activeTaskId &&
     item.result.taskId !== item.activeTaskId,
   );
   const progress =
-    !question &&
-    item?.activeTaskId &&
-    item.execution?.activeRunId &&
-    item.execution.taskId === item.activeTaskId
-      ? item.execution
-      : null;
-  const workAgent =
-    showStatus && item?.activeTaskId ? execution?.currentAgentName : '';
+    !question && activeSession?.activeRunId ? activeSession : null;
+  const workAgent = showStatus ? activeSession?.currentAgentName : '';
   const overviewFallback = item
     ? workItemOverviewFallback(item, editable)
     : null;
@@ -262,7 +256,6 @@ export function WorkItemDetail({
       members={members}
       policies={policies}
       contextReady={contextReady}
-      defaultAgentId={defaultAgentId}
       availability={availability}
       operation={operation}
       view={selectedView}

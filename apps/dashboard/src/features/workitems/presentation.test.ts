@@ -214,24 +214,20 @@ describe('current work question', () => {
       status: 'waiting_for_person',
     },
     currentDecision: {
-      kind: 'task',
+      kind: 'question',
       id: 'q',
       text: 'Which date?',
       options: [],
-      taskId: 'latest-task',
-      taskRevision: ready.execution!.revision,
     },
   };
 
   it('shows the unanswered question from the matching current task', () => {
     expect(workItemStatus(waiting)).toBe('Needs your answer');
     expect(workItemQuestion(waiting)).toEqual({
-      kind: 'task',
+      kind: 'question',
       id: 'q',
       text: 'Which date?',
       options: [],
-      taskId: 'latest-task',
-      taskRevision: ready.execution!.revision,
     });
   });
 
@@ -265,10 +261,9 @@ describe('current work question', () => {
     };
     const after = {
       ...before,
+      execution: { ...waiting.execution!, revision: 11 },
       currentDecision: {
-        kind: 'task' as const,
-        taskId: 'latest-task',
-        taskRevision: 11,
+        kind: 'question' as const,
         id: 'q',
         text: 'Which date?',
         options: [],
@@ -358,10 +353,8 @@ describe('current Work recovery', () => {
           status: 'waiting_for_person',
         },
         currentDecision: {
-          kind: 'task',
+          kind: 'question',
           id: 'q',
-          taskId: 'latest-task',
-          taskRevision: ready.execution!.revision,
           text: 'Which customer?',
           options: [],
         },

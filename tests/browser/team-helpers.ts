@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readBrowserManifest, writeBrowserManifest } from './browser-fixture';
+import type { WorkListPage } from '../../apps/dashboard/src/features/workitems/api';
 import type { User } from '../../apps/dashboard/src/team/api';
 import {
   expect,
@@ -20,6 +21,16 @@ export const workspace = (page: Page) =>
 
 export const work = (page: Page) =>
   page.locator('[data-window-id="work:main"]');
+
+export async function roomWorkPage(
+  page: Page,
+  roomId: string,
+): Promise<WorkListPage> {
+  const query = new URLSearchParams({ scope: 'team', view: 'all', roomId });
+  const response = await page.request.get(`/api/work-items?${query}`);
+  expect(response.ok()).toBe(true);
+  return response.json();
+}
 
 export const library = (page: Page) =>
   page.locator('[data-window-id="library:main"]');

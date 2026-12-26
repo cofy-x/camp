@@ -6,6 +6,7 @@ import {
   openApp,
   openWorkAction,
   signIn,
+  roomWorkPage,
   work,
   workspace,
 } from './team-helpers';
@@ -215,14 +216,12 @@ test('global creation preserves the goal and isolates Room settings without repl
     expect(
       (await (await page.request.get(scopedUrl)).json()).draft.value,
     ).toEqual(scoped);
-    const { items } = await (
-      await page.request.get(`/api/rooms/${first.id}/work-items`)
-    ).json();
+    const { items } = await roomWorkPage(page, first.id);
     expect(items).toHaveLength(1);
-    expect(items[0].budget.maxModelRequests).toBe(7);
     const { item: recorded } = await (
       await page.request.get(`/api/work-items/${items[0].id}`)
     ).json();
+    expect(recorded.budget.maxModelRequests).toBe(7);
     expect(recorded.tasks).toHaveLength(0);
     expect(errors.errors).toEqual([]);
   } finally {

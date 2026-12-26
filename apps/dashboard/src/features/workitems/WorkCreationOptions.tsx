@@ -5,7 +5,7 @@ import { GitHubDeliveryChooser } from '../github-delivery/GitHubDeliveryChooser'
 import { WorkBudgetEditor } from './WorkBudgetEditor';
 import { EvidenceChooser } from '../source-events/EvidenceChooser';
 import type { WorkItemDefaults, WorkItemInput } from './api';
-import { initialWorkBudget, localDateTime } from './workSettings';
+import { localDateTime } from './workSettings';
 
 export type WorkCreationOptionValues = Pick<
   WorkItemInput,
@@ -51,7 +51,7 @@ export function WorkCreationOptions({
   const group = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const completion = values.completionMode ?? 'human';
-  const budget = values.budget ?? defaults?.budget ?? initialWorkBudget;
+  const budget = values.budget ?? defaults?.budget;
   const expiresAt = values.expiryEdited
     ? (values.expiresAt ?? '')
     : localDateTime(values.expiresAt ?? defaults?.expiresAt ?? '');
@@ -61,7 +61,7 @@ export function WorkCreationOptions({
       aria-label="Work options"
       disabled={disabled}
     >
-      {delegating && custom && (
+      {delegating && custom && budget && (
         <>
           <details name={group} className="work-creation-option-section">
             <summary>
@@ -115,7 +115,7 @@ export function WorkCreationOptions({
               <span>Allowance</span>
               <span className="work-creation-option-current">
                 {budget.maxTasks}{' '}
-                {budget.maxTasks === 1 ? 'collaboration' : 'collaborations'} ·{' '}
+                {budget.maxTasks === 1 ? 'session' : 'sessions'} ·{' '}
                 {budget.maxModelRequests}{' '}
                 {budget.maxModelRequests === 1 ? 'request' : 'requests'}
                 {expiresAt && ` · Expires ${expiresAt.replace('T', ' ')}`}

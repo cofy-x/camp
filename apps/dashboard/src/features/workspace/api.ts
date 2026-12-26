@@ -161,6 +161,7 @@ export type RunTimeline = Pick<
   | 'sessionMode'
   | 'sessionGeneration'
 > & {
+  workItemId?: string;
   agentSnapshot: Pick<AgentSnapshot, 'id' | 'name' | 'avatar' | 'access'>;
   environment: { checks?: Pick<EnvironmentCheck, 'name'>[] | null } | null;
   checks: Pick<CheckResult, 'name' | 'status' | 'exitCode'>[] | null;

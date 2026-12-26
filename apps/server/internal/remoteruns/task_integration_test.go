@@ -117,7 +117,7 @@ func TestRemoteCollaborationHandoffQuestionRestartAndOnePublication(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer := orchestration.WorkItemOperation{Kind: "answer", RequestID: "answer-once", Revision: owner.Revision, TaskID: task.ID, TaskRevision: restored.Revision, QuestionID: restored.Question.ID, Content: "Internal team"}
+	answer := orchestration.WorkItemOperation{Kind: "answer", RequestID: "answer-once", Revision: owner.Revision, QuestionID: owner.CurrentDecision.ID, Content: "Internal team"}
 	accepted, err := h.manager.Load().OperateWorkItem(h.actor, owner.ID, answer)
 	if err != nil {
 		t.Fatal(err)

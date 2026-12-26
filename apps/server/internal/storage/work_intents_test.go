@@ -169,13 +169,23 @@ func TestWorkIntentAnswerTargetsExactActiveQuestionWithoutGrantExpansion(t *test
 	if w.Execution == nil || w.Execution.Question == nil {
 		t.Fatal("matter did not expose actual Task question", w)
 	}
-	input := orchestration.WorkItemOperation{RequestID: "answer-active", Revision: w.Revision, Kind: "answer", TaskID: task.ID, TaskRevision: task.Revision - 1, QuestionID: task.Question.ID, Content: "The engineering team"}
+	input := orchestration.WorkItemOperation{RequestID: "answer-active", Revision: w.Revision, Kind: "answer", QuestionID: w.CurrentDecision.ID, Content: "The engineering team"}
+	if _, e = s.OperateTask(actor, task.ID, "inputs", orchestration.TaskOperation{RequestID: newID(), Content: "A new constraint arrived while the answer was being written."}); e != nil {
+		t.Fatal(e)
+	}
 	_, e = s.OperateWorkItem(actor, w.ID, input, orchestration.ExecutionBudget{})
 	requireCode(t, e, "revision_conflict")
-	input.TaskRevision = task.Revision
+	updated, e := s.GetCurrentWorkItem(actor, w.ID)
+	if e != nil || updated.Revision != w.Revision || updated.CurrentDecision == nil || updated.CurrentDecision.ID == input.QuestionID {
+		t.Fatal("question must track changes within one Work revision", e)
+	}
+	input.QuestionID = updated.CurrentDecision.ID
 	answered, e := s.OperateWorkItem(actor, w.ID, input, orchestration.ExecutionBudget{})
 	if e != nil || answered.Execution == nil || answered.Execution.Status != "queued" {
 		t.Fatal(answered, e)
+	}
+	if len(answered.Decisions) == 0 || answered.Decisions[0].Kind != "answer" || answered.Decisions[0].TaskID != task.ID {
+		t.Fatal("the answer lost its session in Work history", answered.Decisions)
 	}
 	current, e := s.GetTask(ctx, task.ID)
 	if e != nil || current.Question.Answer != input.Content || current.MaxTurns != task.MaxTurns || current.MaxModelRequests != task.MaxModelRequests || answered.Usage.Tasks != 1 || answered.Usage.ReservedModelRequests != task.MaxModelRequests {
@@ -392,7 +402,7 @@ func TestWorkIntentStaleTaskAnswerCannotBecomeMatterJudgment(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	_, e = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "stale-task-answer", Revision: w.Revision, Kind: "answer", TaskID: "ended-task", TaskRevision: 3, QuestionID: "old-question", Content: "Yes"}, orchestration.ExecutionBudget{})
+	_, e = s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{RequestID: "stale-task-answer", Revision: w.Revision, Kind: "answer", QuestionID: "old-question", Content: "Yes"}, orchestration.ExecutionBudget{})
 	requireCode(t, e, "question_answered")
 	current, e := s.GetWorkItem(actor, w.ID)
 	if e != nil || current.Question != w.Question || current.Status != "waiting_for_person" {

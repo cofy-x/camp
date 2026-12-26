@@ -86,10 +86,10 @@ export function WorkActionFields({
             value={content}
             onChange={(event) => edit({ content: event.target.value })}
           />
-          {question?.kind === 'task' && (
+          {question?.kind === 'question' && (
             <p>Uses the current session’s remaining allowance.</p>
           )}
-          {question?.kind !== 'task' &&
+          {question?.kind !== 'question' &&
             intent === 'answer' &&
             item.policyId && (
               <p>The automatic rule may continue work after your answer.</p>

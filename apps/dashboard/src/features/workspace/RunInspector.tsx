@@ -4,7 +4,7 @@ import { useTeam } from '../../team/TeamContext';
 import { isActiveRun, runStatusLabel } from '../../shared/api/runStatus';
 import { workspaceApi } from './api';
 import type { Message, Reference, RunTimeline } from './api';
-import { useRunInspector } from './useRunInspector';
+import { useRunInspector, type RunOwner } from './useRunInspector';
 import { summarizeActivity } from './activity';
 import { fileURL } from '../../shared/content/fileVersion';
 import { MarkdownContent } from '../../shared/content/MarkdownContent';
@@ -26,7 +26,9 @@ export function RunInspector({
   onAsk,
   onSource,
   onOpenTask,
+  owner,
 }: {
+  owner?: RunOwner;
   id: string;
   onClose: () => void;
   backLabel?: string;
@@ -36,7 +38,7 @@ export function RunInspector({
   onOpenTask?: (taskId: string) => void;
 }) {
   const team = useTeam();
-  const inspector = useRunInspector(id);
+  const inspector = useRunInspector(id, owner);
   const root = useRef<HTMLElement>(null);
   const {
     run,
@@ -163,7 +165,9 @@ export function RunInspector({
           <p className="app-error" role="alert">
             {error}
             {run && ' Existing output is preserved.'}{' '}
-            <Button onClick={() => void inspector.retry()}>Retry</Button>
+            <Button onClick={() => void inspector.retry()}>
+              {owner ? 'Retry progress' : 'Retry'}
+            </Button>
           </p>
         )}
         {run ? (
@@ -184,6 +188,7 @@ export function RunInspector({
                           app: 'workspace',
                           roomId: run.roomId,
                           taskId: run.taskId,
+                          workItemId: run.workItemId,
                         });
                     }}
                   >

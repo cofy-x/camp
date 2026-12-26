@@ -19,6 +19,7 @@ Read [AGENTS.md](../AGENTS.md) and [CONTRIBUTING.md](../CONTRIBUTING.md), then t
 
 | Contract | Owns |
 | --- | --- |
+| [Work and Run decision](decisions/work-and-run.md) | Personal workflow, retained execution boundaries and reasons to reconsider them |
 | [Architecture](architecture.md) | Module/state ownership, durable authority and current implementation limits |
 | [Local testing](testing.md) | Reproducible scenarios and explicit live checks |
 | [Lifecycle map](lifecycles.md) | State owners and interactions across business workflows, execution and browser recovery |

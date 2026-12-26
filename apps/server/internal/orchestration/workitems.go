@@ -203,8 +203,6 @@ type WorkItemOperation struct {
 	CompletionCriteria  string      `json:"completionCriteria,omitempty"`
 	Comment             string      `json:"comment,omitempty"`
 	Content             string      `json:"content,omitempty"`
-	TaskID              string      `json:"taskId,omitempty"`
-	TaskRevision        int64       `json:"taskRevision,omitempty"`
 	QuestionID          string      `json:"questionId,omitempty"`
 	ExpiresAt           string      `json:"expiresAt,omitempty"`
 	PolicyID            string      `json:"policyId,omitempty"`
@@ -224,12 +222,6 @@ type WorkItemOperation struct {
 	ThreadKey           string      `json:"threadKey,omitempty"`
 	ParticipantAgentIDs []string    `json:"participantAgentIds,omitempty"`
 	FirstAgentID        string      `json:"firstAgentId,omitempty"`
-}
-
-type WorkItemPage struct {
-	Items     []WorkItem `json:"items"`
-	NextAfter int64      `json:"nextAfter"`
-	HasMore   bool       `json:"hasMore"`
 }
 
 type WorkItemSummary struct {

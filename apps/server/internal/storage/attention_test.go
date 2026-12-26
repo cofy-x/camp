@@ -83,7 +83,7 @@ func TestAttentionWorkReadIsNotResolutionAndReadsHaveNoEffects(t *testing.T) {
 	if first.Total != 1 || first.Counts.Judgment != 1 || len(first.Items) != 1 || first.Items[0].ID != "work:"+w.ID || first.Items[0].Target.WorkItemID != w.ID || first.Items[0].Target.App != "work" {
 		t.Fatal(first)
 	}
-	if decision := first.Items[0].CurrentDecision; decision == nil || decision.Kind != "judgment" || decision.Text != w.Question || decision.TaskID != "" {
+	if decision := first.Items[0].CurrentDecision; decision == nil || decision.Kind != "judgment" || decision.Text != w.Question || decision.ID != "" {
 		t.Fatal("Needs me lost the Work-owned judgment", decision)
 	}
 	if other := attentionFor(t, s, teammate); other.Total != 0 {
@@ -236,7 +236,7 @@ func TestAttentionTaskQuestionsDeduplicateOntoWorkAndLeaveOnAnswer(t *testing.T)
 		t.Fatal("answer permission assigned another person's task", other)
 	}
 	w, _ = s.GetWorkItem(owner, w.ID)
-	decideTestWork(t, s, owner, w, orchestration.WorkItemOperation{Kind: "answer", TaskID: linked.ID, TaskRevision: linked.Revision, QuestionID: linked.Question.ID, Content: "Use the customer audience."})
+	decideTestWork(t, s, owner, w, orchestration.WorkItemOperation{Kind: "answer", QuestionID: w.CurrentDecision.ID, Content: "Use the customer audience."})
 	if page = attentionFor(t, s, owner); page.Total != 1 || page.Items[0].ID != "work:"+first.WorkItemID {
 		t.Fatal("answered linked question remained pending", page)
 	}

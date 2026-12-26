@@ -11,6 +11,7 @@ import {
   openInboxActivity,
   settings,
   signIn,
+  roomWorkPage,
   work,
   openWorkAction,
   workspace,
@@ -882,9 +883,7 @@ test('message follow-up opens Work with exact source context and returns to the 
     .getByRole('button', { name: 'Keep track', exact: true })
     .click();
   await expect(detail(page)).toContainText(content);
-  const { items } = await (
-    await page.request.get(`/api/rooms/${room.id}/work-items`)
-  ).json();
+  const { items } = await roomWorkPage(page, room.id);
   const { item } = (await (
     await page.request.get(`/api/work-items/${items[0].id}`)
   ).json()) as { item: WorkItem };
@@ -1064,10 +1063,8 @@ test('recording work waits for private draft deletion before leaving and reopens
     await newMatterInRoom(page, room.id);
     await expect(input).toHaveValue('');
     await expect(input).toBeEditable();
-    const { items } = await (
-      await page.request.get(`/api/rooms/${room.id}/work-items`)
-    ).json();
-    expect(items.map((value: WorkItem) => value.id)).toEqual([item.id]);
+    const { items } = await roomWorkPage(page, room.id);
+    expect(items.map((value) => value.id)).toEqual([item.id]);
     expect(creates).toBe(1);
     expect(errors.errors).toEqual([]);
   } finally {
@@ -1192,10 +1189,8 @@ for (const global of [false, true]) {
     await newMatterInRoom(page, room.id, global);
     await expect(input).toHaveValue('');
     await expect(input).toBeEditable();
-    const { items } = await (
-      await page.request.get(`/api/rooms/${room.id}/work-items`)
-    ).json();
-    expect(items.map((value: WorkItem) => value.id)).toEqual([item.id]);
+    const { items } = await roomWorkPage(page, room.id);
+    expect(items.map((value) => value.id)).toEqual([item.id]);
     expect(creates).toBe(1);
     expect(errors.errors).toEqual([]);
   });
@@ -1305,10 +1300,8 @@ test('confirming recorded work preserves a different private draft explicitly se
   await newMatterInRoom(page, room.id);
   await expect(input).toHaveValue(newer.goal);
   await expect(input).toBeEditable();
-  const { items } = await (
-    await page.request.get(`/api/rooms/${room.id}/work-items`)
-  ).json();
-  expect(items.map((value: WorkItem) => value.id)).toEqual([item.id]);
+  const { items } = await roomWorkPage(page, room.id);
+  expect(items.map((value) => value.id)).toEqual([item.id]);
   expect(creates).toBe(1);
   expect(errors.errors).toEqual([]);
 });

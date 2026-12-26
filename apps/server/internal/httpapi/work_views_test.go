@@ -76,20 +76,21 @@ func TestWorkFilteredHTTPAndConcreteInbox(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &notifications); err != nil || len(notifications.Items) != 1 || notifications.Items[0].Title != "Release 2" || notifications.Items[0].Question != "Include the preview feature?" {
 		t.Fatal(response.Body.String(), err)
 	}
-	var first orchestration.WorkItemPage
-	response = teamRequest(t, f, f.adminCookie, "GET", path+"?state=needs_attention&limit=2", nil)
+	list := "/api/work-items?roomId=" + f.room.ID + "&view=active&limit=2"
+	var first storage.WorkListPage
+	response = teamRequest(t, f, f.adminCookie, "GET", list, nil)
 	requireHTTP(t, response, http.StatusOK)
 	if err := json.Unmarshal(response.Body.Bytes(), &first); err != nil || len(first.Items) != 2 || !first.HasMore || first.Items[0].Goal != "Release 2" {
 		t.Fatal(response.Body.String(), err)
 	}
-	var second orchestration.WorkItemPage
-	response = teamRequest(t, f, f.adminCookie, "GET", fmt.Sprintf("%s?state=needs_attention&limit=2&after=%d", path, first.NextAfter), nil)
+	var second storage.WorkListPage
+	response = teamRequest(t, f, f.adminCookie, "GET", list+"&cursor="+first.NextCursor, nil)
 	requireHTTP(t, response, http.StatusOK)
 	if err := json.Unmarshal(response.Body.Bytes(), &second); err != nil || len(second.Items) != 1 || second.HasMore || second.Items[0].Goal != "Release 0" {
 		t.Fatal(response.Body.String(), err)
 	}
-	for _, query := range []string{"state=unknown", "state=all&state=done"} {
-		requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", path+"?"+query, nil), http.StatusBadRequest)
+	for _, query := range []string{"view=unknown", "view=all&view=done"} {
+		requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", "/api/work-items?"+query, nil), http.StatusBadRequest)
 	}
-	requireHTTP(t, teamRequest(t, f, nil, "GET", path+"?state=all", nil), http.StatusUnauthorized)
+	requireHTTP(t, teamRequest(t, f, nil, "GET", list, nil), http.StatusUnauthorized)
 }

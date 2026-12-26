@@ -21,7 +21,13 @@ function newerRun<T extends Pick<Run, 'status' | 'updatedAt'>>(
   return incoming;
 }
 
-export function useRunInspector(id: string) {
+export interface RunOwner {
+  workItemId: string;
+  roomId: string;
+  taskId: string;
+}
+
+export function useRunInspector(id: string, owner?: RunOwner) {
   const [acceptedRun, setRun] = useState<RunTimeline | null>(null);
   const [tab, setTab] = useState('');
   const [requestOpen, setRequestOpen] = useState(false);
@@ -30,7 +36,16 @@ export function useRunInspector(id: string) {
   const summary = useRead<{ run: RunTimeline }>(
     `/runs/${encodeURIComponent(id)}?view=summary`,
   );
-  const run = summary.data ? acceptedRun : null;
+  const incoming = summary.data?.run;
+  const mismatch = Boolean(
+    incoming &&
+    (incoming.id !== id ||
+      (owner &&
+        (incoming.workItemId !== owner.workItemId ||
+          incoming.roomId !== owner.roomId ||
+          incoming.taskId !== owner.taskId))),
+  );
+  const run = incoming && !mismatch ? acceptedRun : null;
   const terminal = run !== null && isRunnerResultStatus(run.status);
   const wantsDetails =
     Boolean(run) &&
@@ -46,18 +61,17 @@ export function useRunInspector(id: string) {
     { enabled: Boolean(run) && tab === 'activity' },
   );
   useEffect(() => {
-    if (!summary.data) {
-      if (summary.accessDenied) setRun(null);
+    if (!incoming || mismatch) {
+      if (summary.accessDenied || mismatch) setRun(null);
       return;
     }
-    const incoming = summary.data.run;
     setRun((current) => newerRun(current, incoming));
     setTab(
       (current) =>
         current ||
         (isRunnerResultStatus(incoming.status) ? 'overview' : 'activity'),
     );
-  }, [summary.data, summary.accessDenied]);
+  }, [incoming, mismatch, summary.accessDenied]);
   useEffect(() => {
     const incoming = full.data?.run;
     if (incoming) setDetails((current) => newerRun(current, incoming));
@@ -92,7 +106,9 @@ export function useRunInspector(id: string) {
     stopped(next: RunTimeline) {
       setRun((current) => current && newerRun(current, next));
     },
-    error: summary.error,
+    error: mismatch
+      ? 'This run does not belong to the selected work.'
+      : summary.error,
     tab,
     setTab,
     requestOpen,

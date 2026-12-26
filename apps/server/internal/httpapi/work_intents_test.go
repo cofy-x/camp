@@ -47,7 +47,7 @@ func TestWorkExecutionReadUsesCurrentRouteAndGrant(t *testing.T) {
 	create := map[string]any{"requestId": "start-after-revocation", "goal": "Summarize the plan.", "start": true, "participantAgentIds": []string{agent}, "firstAgentId": agent, "completionMode": "human"}
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "POST", room+"/work-items", create), 403)
 	requireHTTP(t, teamRequest(t, f, f.adminCookie, "GET", "/api/work-item-requests/start-after-revocation", nil), 404)
-	for _, path := range []string{room + "/work-items", room + "/tasks", room + "/runs"} {
+	for _, path := range []string{"/api/work-items?scope=team&view=all&roomId=" + f.room.ID, room + "/tasks", room + "/runs"} {
 		response := teamRequest(t, f, f.adminCookie, "GET", path, nil)
 		requireHTTP(t, response, 200)
 		var lists map[string]json.RawMessage

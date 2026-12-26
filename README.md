@@ -43,6 +43,7 @@ See the [installation guide](docs/install.md) for prerequisites, pairing, servic
 ## More information
 
 - [Daily workflow](docs/workflow.md) covers discussion, Agent work, shared files and human review.
+- [Work and Run](docs/decisions/work-and-run.md) explains the design for personal use and recovery.
 - [Documentation](docs/README.md) maps product and runtime behavior.
 - [Contributing](CONTRIBUTING.md) describes local development and checks.
 - [Security](SECURITY.md) describes trust boundaries and private vulnerability reporting.

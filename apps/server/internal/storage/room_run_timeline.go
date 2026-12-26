@@ -46,6 +46,7 @@ type RunTimeline struct {
 	AgentID           string                  `json:"agentId"`
 	ResourceID        string                  `json:"resourceId"`
 	TaskID            string                  `json:"taskId,omitempty"`
+	WorkItemID        string                  `json:"workItemId,omitempty"`
 	RunnerID          string                  `json:"runnerId"`
 	RunnerName        string                  `json:"runnerName"`
 	Status            string                  `json:"status"`
@@ -197,15 +198,15 @@ func BoundRunSummary(item RunTimeline) (RunTimeline, error) {
 // GetRunSummary reads whitelisted display facts without materializing original
 // output, file bytes, Agent instructions or frozen execution configuration.
 func (s *Store) GetRunSummary(ctx context.Context, id string) (RunTimeline, error) {
-	raw, err := s.queries().GetRunSummary(ctx, id)
+	row, err := s.queries().GetRunSummary(ctx, id)
 	if err != nil {
 		return RunTimeline{}, missing(err, "The run")
 	}
-	return decodeRunSummary(raw)
+	return decodeRunSummary(row.Metadata, row.WorkItemID)
 }
 
-func decodeRunSummary(raw string) (RunTimeline, error) {
-	var item RunTimeline
+func decodeRunSummary(raw, owner string) (RunTimeline, error) {
+	item := RunTimeline{WorkItemID: owner}
 	if err := json.Unmarshal([]byte(raw), &item); err != nil {
 		return item, err
 	}

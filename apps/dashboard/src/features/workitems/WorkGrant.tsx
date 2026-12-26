@@ -6,27 +6,6 @@ import type { Agent, WorkspaceStatus } from '../workspace/api';
 import type { WorkItemDefaults } from './api';
 import type { useWorkExecution } from './useWorkExecution';
 
-export function suggestedParticipants(
-  members: Agent[],
-  defaults: WorkItemDefaults | null,
-  defaultAgentId?: string,
-) {
-  if (
-    defaultAgentId &&
-    members.some((agent) => agent.id === defaultAgentId && agent.enabled)
-  )
-    return [defaultAgentId];
-  const available = (defaults?.participantAgentIds ?? []).filter((id) =>
-    members.some((agent) => agent.id === id && agent.enabled),
-  );
-  return available.length
-    ? available
-    : members
-        .filter((agent) => agent.enabled)
-        .slice(0, 1)
-        .map((agent) => agent.id);
-}
-
 interface WorkParticipantsProps {
   members: Agent[];
   selected: string[];
@@ -98,23 +77,21 @@ export function WorkSetupNotice({
 export function WorkGrant({
   members,
   selected,
-  defaults,
+  limits,
   maxRequests,
   firstAgentId,
   onChange,
   onFirstChange,
   disabled = false,
   editable = true,
-  policyScoped = false,
   showTotalAllowance = false,
   completionMode,
   execution,
   executionNoticeId,
 }: WorkParticipantsProps & {
-  defaults: WorkItemDefaults | null;
-  maxRequests?: number;
+  limits: WorkItemDefaults['execution'];
+  maxRequests: number;
   editable?: boolean;
-  policyScoped?: boolean;
   showTotalAllowance?: boolean;
   completionMode: 'automatic' | 'human' | undefined;
   execution?: ReturnType<typeof useWorkExecution>;
@@ -125,14 +102,7 @@ export function WorkGrant({
     const agent = members.find((agent) => agent.id === id);
     return agent ? [agent] : [];
   });
-  const requests = maxRequests ?? defaults?.budget.maxModelRequests;
-  const perCollaboration = defaults?.execution.maxModelRequests;
-  const showRequestCap =
-    perCollaboration !== undefined &&
-    requests !== undefined &&
-    perCollaboration < requests &&
-    (policyScoped || !defaults?.project?.enabled);
-  const requestLimit = Math.min(perCollaboration ?? 24, requests ?? 24);
+  const requests = Math.min(limits.maxModelRequests, maxRequests);
   return (
     <div className="work-grant">
       {editable ? (
@@ -156,22 +126,13 @@ export function WorkGrant({
         <div className="work-grant-summary">{workAgentSummary(agents)}</div>
       )}
       <p className="work-grant-limits">
-        {defaults &&
-          (showTotalAllowance ? (
-            <span>
-              Up to {defaults.execution.maxTurns} turns
-              {showRequestCap && ` · ${perCollaboration} model requests`} per
-              collaboration
-            </span>
-          ) : (
-            <span>
-              Up to {defaults.execution.maxTurns} turns · {requestLimit} model
-              requests
-            </span>
-          ))}
-        {showTotalAllowance && requests !== undefined && (
-          <span>{requests} model requests total</span>
-        )}
+        <span>
+          Up to {limits.maxTurns} turns
+          {(!showTotalAllowance || requests < maxRequests) &&
+            ` · ${requests} model requests`}
+          {showTotalAllowance && ' per session'}
+        </span>
+        {showTotalAllowance && <span>{maxRequests} model requests total</span>}
       </p>
       <p className="work-grant-effects">
         <span>Team-visible draft</span>

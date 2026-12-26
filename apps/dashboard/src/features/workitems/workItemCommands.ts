@@ -2,6 +2,7 @@ import type { MenuItem } from '@cofy-x/camp-platinum';
 import type { AutomationPolicy } from '../automation/api';
 import type { WorkItem } from './api';
 import {
+  currentExecution,
   workItemExecutionError,
   workItemQuestion,
   workItemRecovery,
@@ -68,11 +69,9 @@ export function workItemCommands({
   const question = item && workItemQuestion(item);
   const recovery = item && workItemRecovery(item);
   const executionError = item && workItemExecutionError(item);
-  const execution = item?.execution;
+  const execution = item && currentExecution(item);
   const pausedTaskId =
-    !closing &&
     execution &&
-    execution.taskId === item?.activeTaskId &&
     !execution.activeRunId &&
     ['needs_attention', 'interrupted'].includes(execution.status)
       ? execution.taskId
@@ -123,7 +122,7 @@ export function workItemCommands({
           };
         return;
       case 'review_execution':
-        if (recovery.taskId && recovery.taskId === execution?.taskId) {
+        if (recovery.taskId && recovery.taskId === item?.execution?.taskId) {
           const taskId = recovery.taskId;
           return {
             label:

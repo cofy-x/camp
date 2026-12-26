@@ -18,7 +18,6 @@ export function WorkItemActions({
   members,
   policies,
   contextReady,
-  defaultAgentId,
   availability,
   operation,
   view,
@@ -34,7 +33,6 @@ export function WorkItemActions({
   members: Agent[];
   policies: AutomationPolicy[];
   contextReady: boolean;
-  defaultAgentId?: string;
   availability?: Pick<WorkspaceStatus, 'available' | 'reason'>;
   operation: WorkOperation;
   view: string;
@@ -54,7 +52,6 @@ export function WorkItemActions({
     members,
     policies,
     contextReady,
-    defaultAgentId,
     availability,
     operation,
     view,
@@ -139,7 +136,9 @@ export function WorkItemActions({
               )}
             </div>
           )}
-          {!readOnly && question.kind === 'task' && question.options.length ? (
+          {!readOnly &&
+          question.kind === 'question' &&
+          question.options.length ? (
             <div className="app-actions">
               {question.options.map((option) => (
                 <Button

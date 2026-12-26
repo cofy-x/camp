@@ -184,7 +184,9 @@ func attentionWorkDecision(row sqlgen.AttentionPageRow) (*orchestration.WorkCurr
 		Status: row.Status, Question: row.DecisionQuestion, QuestionKind: orchestration.WorkQuestionKind(row.DecisionQuestionKind), ActiveTaskID: row.DecisionActiveTaskID,
 	}}
 	if row.DecisionExecution != "" {
-		if err := json.Unmarshal([]byte(row.DecisionExecution), &w.Execution); err != nil {
+		var err error
+		w.Execution, err = decodeWorkExecution(row.DecisionExecution)
+		if err != nil {
 			return nil, err
 		}
 	}

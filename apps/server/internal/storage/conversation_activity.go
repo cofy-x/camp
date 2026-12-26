@@ -59,7 +59,7 @@ func (s *Store) ConversationRuns(ctx context.Context, room string, messageIDs []
 			if row == "" {
 				return out, missing(sql.ErrNoRows, "The run")
 			}
-			item, err := decodeRunSummary(row)
+			item, err := decodeRunSummary(row, "")
 			if err != nil {
 				return out, err
 			}

@@ -42,65 +42,6 @@ func (q *Queries) WorkExecutionView(ctx context.Context, arg WorkExecutionViewPa
 	return metadata, err
 }
 
-const workItemsStatePage = `-- name: WorkItemsStatePage :many
-SELECT w.seq, w.id, w.room_id, w.owner_user_id, w.policy_id, w.status, w.revision, w.value, w.created_at, w.updated_at FROM work_items w
-LEFT JOIN collaboration_tasks t ON t.id=json_extract(w.value,'$.activeTaskId')
-WHERE w.room_id=?1 AND (?2=0 OR w.seq<?2)
-AND (?3='all' OR CASE
- WHEN EXISTS(SELECT 1 FROM personal_attention a WHERE a.source='work_item' AND a.entity_id=w.id) THEN 'needs_attention'
- WHEN w.status IN ('completed','cancelled') THEN 'done'
- WHEN w.status='stopping' OR coalesce(json_extract(w.value,'$.stopRequested'),0)=1 THEN 'active'
- WHEN w.status IN ('open','needs_attention','waiting_for_person') OR t.status IN ('waiting_for_person','needs_attention','interrupted') THEN 'needs_attention'
- ELSE 'active' END=?3)
-ORDER BY w.seq DESC LIMIT ?4
-`
-
-type WorkItemsStatePageParams struct {
-	RoomID    string
-	BeforeSeq interface{}
-	State     interface{}
-	PageLimit int64
-}
-
-func (q *Queries) WorkItemsStatePage(ctx context.Context, arg WorkItemsStatePageParams) ([]WorkItem, error) {
-	rows, err := q.db.QueryContext(ctx, workItemsStatePage,
-		arg.RoomID,
-		arg.BeforeSeq,
-		arg.State,
-		arg.PageLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []WorkItem{}
-	for rows.Next() {
-		var i WorkItem
-		if err := rows.Scan(
-			&i.Seq,
-			&i.ID,
-			&i.RoomID,
-			&i.OwnerUserID,
-			&i.PolicyID,
-			&i.Status,
-			&i.Revision,
-			&i.Value,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const workResultView = `-- name: WorkResultView :one
 WITH candidate AS (
  SELECT t.id,t.snapshot FROM work_item_tasks w JOIN collaboration_tasks t ON t.id=w.task_id

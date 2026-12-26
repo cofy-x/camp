@@ -248,17 +248,14 @@ func startWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration
 }
 
 func answerWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, in orchestration.WorkItemOperation, hash string) error {
-	t, e := getTask(ctx, q, in.TaskID)
+	t, e := getTask(ctx, q, w.ActiveTaskID)
 	if e != nil {
 		return e
 	}
-	if t.Revision != in.TaskRevision {
-		return problem("revision_conflict", "The collaboration changed. Review its current question.")
-	}
-	if t.WorkItemID != w.ID {
+	if t.WorkItemID != w.ID || t.RoomID != w.RoomID {
 		return problem("forbidden", "The question does not belong to this work item.")
 	}
-	plan, e := t.PlanAnswer(orchestration.TaskReply{Source: orchestration.WorkMemberReply, QuestionID: in.QuestionID, Content: in.Content, UserID: actorID(ctx)})
+	plan, e := t.PlanWorkAnswer(in, actorID(ctx))
 	if e != nil {
 		return e
 	}

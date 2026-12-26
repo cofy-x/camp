@@ -7,21 +7,22 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/rejection"
 )
 
-// A task answer resumes an existing grant. A Work answer can explicitly
-// request a new one. The transaction must still match all three identities.
+// Only an explicit start, repair or answer-and-start can request a fresh grant.
+// An answer to a running session always uses its remaining allowance.
 func (in WorkItemOperation) RequiresNewTask() bool {
-	return in.Kind == "execute" || in.Kind == "repair_delivery" || (in.Kind == "answer_continue" && in.TaskID == "")
+	return in.Kind == "execute" || in.Kind == "repair_delivery" || in.Kind == "answer_continue"
+}
+
+func (in WorkItemOperation) IsAnswer() bool {
+	return in.Kind == "answer" || in.Kind == "answer_continue"
 }
 
 // WorkChange describes an accepted human decision and its required effects.
 // The caller commits these with the revision and the actor's request receipt.
 type WorkChange struct {
-	Item       WorkItem
-	Decision   WorkDecision
-	TimerDue   string
-	StartTask  bool
-	AnswerTask bool
-	AnswerWork bool
+	Item     WorkItem
+	Decision WorkDecision
+	TimerDue string
 }
 
 func (w *WorkItemState) enter(status string) {
@@ -90,8 +91,6 @@ func (w WorkItem) PlanOperation(actor string, in WorkItemOperation, now time.Tim
 		} else {
 			w.enter("stopping")
 		}
-	case "execute":
-		change.StartTask = true
 	case "wait":
 		condition := in.WaitCondition
 		if condition == "" && in.ResumeAt != "" {
@@ -115,30 +114,25 @@ func (w WorkItem) PlanOperation(actor string, in WorkItemOperation, now time.Tim
 			return WorkChange{}, rejection.New("work_budget_exhausted", "Renew the finite authorization before resuming an expired matter.")
 		}
 		if w.ActiveTaskID != "" {
-			if in.TaskID != w.ActiveTaskID {
-				return WorkChange{}, rejection.New("revision_conflict", "The visible collaboration is no longer this matter's active work.")
+			if in.Kind != "answer" || in.QuestionID == "" {
+				return WorkChange{}, rejection.New("revision_conflict", "Review the current question before answering.")
 			}
-			change.AnswerTask = true
+			if !w.canDecide() {
+				return WorkChange{}, rejection.New("question_answered", "Review the current Work before answering.")
+			}
+			d.TaskID = w.ActiveTaskID
 			w.enter("running")
 		} else {
-			if in.TaskID != "" || in.QuestionID != "" || in.TaskRevision != 0 {
-				return WorkChange{}, rejection.New("question_answered", "The visible collaboration question no longer belongs to active work.")
+			if in.QuestionID != "" || w.Decision() == nil {
+				return WorkChange{}, rejection.New("question_answered", "This question is no longer active.")
 			}
-			if w.CurrentRecovery(now) != nil {
-				return WorkChange{}, rejection.New("question_answered", "This Work needs a recovery action. Review its current state.")
-			}
-			if w.Status != "waiting_for_person" && w.Status != "needs_attention" {
-				return WorkChange{}, rejection.New("invalid_work_item", "This matter is not waiting for a judgment.")
-			}
-			change.AnswerWork = true
-			change.StartTask = in.RequiresNewTask()
 			w.enter("open")
 		}
 	case "complete":
 		if w.ActiveTaskID != "" {
 			return WorkChange{}, rejection.New("task_busy", "Finish or cancel the active collaboration first.")
 		}
-	case "retry_delivery", "repair_delivery", "ignore":
+	case "execute", "retry_delivery", "repair_delivery", "ignore":
 	default:
 		return WorkChange{}, rejection.New("invalid_work_item", "Choose a supported work item decision.")
 	}
@@ -177,7 +171,7 @@ func (in WorkItemOperation) auditReason() (string, string, error) {
 	if !validText(in.Comment, 8192, true) {
 		return "", "", rejection.New("invalid_work_item", "Use a comment of at most 8192 UTF-8 bytes.")
 	}
-	if in.Kind == "answer" || in.Kind == "answer_continue" {
+	if in.IsAnswer() {
 		if !validText(in.Content, 8192, false) {
 			return "", "", rejection.New("invalid_work_item", "Provide your answer.")
 		}

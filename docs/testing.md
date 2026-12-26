@@ -23,11 +23,14 @@ Run `make install` once with the [source toolchain](../CONTRIBUTING.md). Pick th
 go test ./apps/server/internal/orchestration
 go test ./apps/server/internal/{storage,httpapi,remoteruns} -run 'Work|Task|Automation' -count=1
 pnpm exec vitest run apps/dashboard/src/features/workitems
+make test-ui UI_ARGS='--project=chromium tests/browser/discussion-agent.spec.ts tests/browser/work-progress.spec.ts'
 make test-ui UI_ARGS='--project=chromium --project=touch tests/browser/remote-runners.spec.ts'
 make test-native GO_ARGS='-run TestRuntimeNativeLifecycle'
 ```
 
 The [orchestration tests](../apps/server/internal/orchestration) exercise Work grants, Task transitions and Automation plans directly with fixed clocks and explicit facts. The [storage tests](../apps/server/internal/storage) cover frozen inputs, authority changes, replay, publication conflicts and schema migrations. [Remote execution tests](../apps/server/internal/remoteruns) exercise the same admission, model proxy, cancellation and delivery paths over the machine protocol. [Linux lifecycle tests](../apps/server/internal/layerfs/runtime_native_test.go) exercise real Docker and FUSE with isolated Runner homes. Mac-specific tests need Apple Silicon and the local login session.
+
+For the [Work and Run decision](decisions/work-and-run.md), [Discussion](../tests/browser/discussion-agent.spec.ts) exercises a direct conversation, an explicit delegation, an Agent handoff and an Inbox answer through to saved files. [Progress](../tests/browser/work-progress.spec.ts) covers navigation, wrong owners and private drafts. [Work lists](../apps/server/internal/storage/work_list_test.go) exercise scope and filtering before pagination.
 
 Browser failure screenshots and traces go to `test-results/`. Open `pnpm exec playwright show-report` for the HTML report. The default project is Chromium. Add `--project=touch` for the 390 × 844 viewport. Individual tests also resize the browser to cover short windows.
 

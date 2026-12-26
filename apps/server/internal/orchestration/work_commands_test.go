@@ -44,6 +44,28 @@ func TestWorkDelegationDoesNotInferCompletion(t *testing.T) {
 	}
 }
 
+func TestSessionProposalSeparatesRuleLimitsFromRemainingWork(t *testing.T) {
+	w, now := commandFixture(t)
+	p := Policy{
+		ID: "rule", OwnerUserID: w.OwnerUserID, RoomID: w.RoomID,
+		ParticipantAgentIDs: []string{"writer", "reviewer"}, FirstAgentID: "reviewer",
+		MaxTurns: 4, MaxModelRequests: 12, ItemBudget: WorkBudget{}.WithDefaults(),
+	}
+	p.ItemBudget.MaxModelRequests = 8
+	project := &ProjectSettings{Enabled: true, FirstAgentID: "personal", ParticipantAgentIDs: []string{"personal"}}
+	proposal := ProposedWork(now, project, p, "default")
+	w.PolicyID, w.Budget = p.ID, proposal.Budget
+	session, limits, err := w.PlanSession(SessionInput{}, p)
+	if err != nil || proposal.FirstAgentID != "reviewer" || proposal.FirstAgentID != session.FirstAgentID || proposal.Execution != limits || limits.MaxModelRequests != 12 {
+		t.Fatal(proposal, session, limits, err)
+	}
+	w.Usage.ReservedModelRequests = 3
+	grant, err := w.TaskAllowance(limits.MaxTurns, limits.MaxModelRequests, now)
+	if err != nil || grant.MaxModelRequests != 5 || grant.MaxTurns != 4 {
+		t.Fatal("per-session limits bypassed the Work balance", grant, err)
+	}
+}
+
 func TestWorkGrantsAreBoundedAcrossTasksAndStop(t *testing.T) {
 	w, now := commandFixture(t)
 	w.Budget.MaxModelRequests = 7
@@ -96,18 +118,31 @@ func TestWorkAnswerSelectsExactlyOneExecutionPath(t *testing.T) {
 	w.RequestJudgment("Continue?")
 	answer := WorkItemOperation{Kind: "answer_continue", Revision: w.Revision, Content: "Yes"}
 	change, err := w.PlanOperation("owner", answer, now)
-	if err != nil || !change.AnswerWork || !change.StartTask || change.AnswerTask || !answer.RequiresNewTask() {
+	if err != nil || change.Decision.TaskID != "" || change.Item.Status != "open" || !answer.RequiresNewTask() {
 		t.Fatal(change, err)
 	}
-	answer.TaskID, answer.QuestionID, answer.TaskRevision = "task", "question", 7
+	withoutPrompt := w
+	withoutPrompt.Question = ""
+	if _, err := withoutPrompt.PlanOperation("owner", answer, now); err == nil {
+		t.Fatal("an absent question started a new session")
+	}
+	answer.QuestionID = "question.7"
 	var r *rejection.Error
 	if _, err := w.PlanOperation("owner", answer, now); !errors.As(err, &r) || r.Code != "question_answered" {
 		t.Fatal("stale task answer became a work decision", err)
 	}
 	w.ActiveTaskID, w.Status = "task", "running"
+	if _, err := w.PlanOperation("owner", answer, now); err == nil {
+		t.Fatal("answer-and-start reused an active grant")
+	}
+	answer.Kind = "answer"
 	change, err = w.PlanOperation("owner", answer, now)
-	if err != nil || change.StartTask || !change.AnswerTask || change.AnswerWork || answer.RequiresNewTask() {
+	if err != nil || change.Decision.TaskID != w.ActiveTaskID || change.Item.Status != "running" || answer.RequiresNewTask() {
 		t.Fatal("answering an active task requested a new grant", change, err)
+	}
+	w.GitHubDelivery = &GitHubDelivery{Reconcile: true}
+	if _, err := w.PlanOperation("owner", answer, now); err == nil {
+		t.Fatal("delivery reconciliation must take precedence over replies")
 	}
 }
 

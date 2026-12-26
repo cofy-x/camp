@@ -11,6 +11,7 @@ import {
   openRoomMore,
   post,
   signIn,
+  roomWorkPage,
   work,
   openWorkAction,
   workspace,
@@ -18,7 +19,6 @@ import {
 import { watchPageErrors } from './page-errors';
 import { fixtureNotifications } from './fixture-notifications';
 import { timelineFixture } from './run-timeline-fixture';
-import { goalTitle } from '../../apps/dashboard/src/shared/content/goal-title';
 import type {
   WorkItem,
   WorkItemInput,
@@ -240,11 +240,6 @@ async function presentation(
   await page.route(`**/api/rooms/${room.id}/work-execution?*`, (route) =>
     route.fulfill({ json: {} }),
   );
-  await page.route(`**/api/rooms/${room.id}/work-items?*`, (route) =>
-    route.request().method() === 'GET'
-      ? route.fulfill({ json: { items: [item], nextAfter: 1, hasMore: false } })
-      : route.fallback(),
-  );
   await page.route('**/api/work-items?*', (route) =>
     route.fulfill({
       json: {
@@ -287,10 +282,7 @@ async function presentation(
     },
     async open() {
       await openItems(page, room.id);
-      await work(page)
-        .getByRole('button')
-        .filter({ hasText: goalTitle(item.goal) })
-        .click();
+      await work(page).locator(`[data-work-row="${item.id}"]`).click();
       await expect(detail(page)).toBeVisible();
     },
   };
@@ -427,7 +419,7 @@ test('Work scheduling shows the linked rule’s authority @work-loop', async ({
   const policy = { enabled: true, mode: 'auto' };
   const value = await presentation(
     page,
-    async (item) => {
+    async (item, agent) => {
       await page.route(
         `**/api/rooms/${item.roomId}/automation-policies`,
         (route) =>
@@ -436,6 +428,10 @@ test('Work scheduling shows the linked rule’s authority @work-loop', async ({
               policies: [
                 {
                   ...policy,
+                  participantAgentIds: [agent.id],
+                  firstAgentId: agent.id,
+                  maxTurns: 4,
+                  maxModelRequests: 12,
                   id: item.policyId,
                   roomId: item.roomId,
                   sourceId: 'room',
@@ -452,6 +448,17 @@ test('Work scheduling shows the linked rule’s authority @work-loop', async ({
       policyId: 'feedback-follow-up',
     },
   );
+  await value.open();
+  await detail(page)
+    .getByRole('button', { name: 'Start work…', exact: true })
+    .click();
+  await expect(
+    detail(page).getByText('Up to 4 turns · 12 model requests', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.reload();
+
   const openFollowUp = async () => {
     await value.open();
     await openWorkAction(page, 'Schedule follow-up…');
@@ -639,15 +646,14 @@ test('a recorded matter recovers uncertain writes, answers judgment and closes w
     .click();
   await expect(detail(page)).toBeVisible();
   expect(creates).toBe(1);
-  const { items } = (await (
-    await page.request.get(`/api/rooms/${room.id}/work-items`)
-  ).json()) as { items: WorkItem[] };
+  const { items } = await roomWorkPage(page, room.id);
   expect(items).toHaveLength(1);
   const id = items[0].id;
-  expect(items[0].completionMode).toBe('human');
-  expect(
-    (await (await page.request.get(`/api/work-items/${id}`)).json()).item.tasks,
-  ).toHaveLength(0);
+  const { item: recorded } = await (
+    await page.request.get(`/api/work-items/${id}`)
+  ).json();
+  expect(recorded.completionMode).toBe('human');
+  expect(recorded.tasks).toHaveLength(0);
   const asked = await mutate(
     page,
     `/work-items/${id}/actions/request_judgment`,
@@ -884,9 +890,7 @@ test('message follow-up links the original and future replies in one recorded ma
     .getByRole('button', { name: 'Keep track', exact: true })
     .click();
   await expect(detail(page)).toBeVisible();
-  const list = (await (
-    await page.request.get(`/api/rooms/${room.id}/work-items`)
-  ).json()) as { items: WorkItem[] };
+  const list = await roomWorkPage(page, room.id);
   const { item } = (await (
     await page.request.get(`/api/work-items/${list.items[0].id}`)
   ).json()) as { item: WorkItem };
@@ -954,7 +958,7 @@ test('message follow-up links the original and future replies in one recorded ma
       json: { error: 'The allowance draft could not be saved.' },
     });
   });
-  await allowance.getByLabel('Collaborations', { exact: true }).fill('5');
+  await allowance.getByLabel('Sessions', { exact: true }).fill('5');
   await expect(
     detail(page).getByText('The allowance draft could not be saved.', {
       exact: true,
@@ -981,9 +985,9 @@ test('message follow-up links the original and future replies in one recorded ma
   await expect(
     detail(page).getByRole('form', { name: 'Work allowance', exact: true }),
   ).toBeVisible();
-  await expect(
-    allowance.getByLabel('Collaborations', { exact: true }),
-  ).toHaveValue('5');
+  await expect(allowance.getByLabel('Sessions', { exact: true })).toHaveValue(
+    '5',
+  );
   await detail(page)
     .getByRole('button', { name: 'Compare Private Drafts', exact: true })
     .click();
@@ -1016,9 +1020,9 @@ test('message follow-up links the original and future replies in one recorded ma
     await allowance
       .getByRole('button', { name: 'Use current limits version', exact: true })
       .click();
-    await expect(
-      allowance.getByLabel('Collaborations', { exact: true }),
-    ).toHaveValue('5');
+    await expect(allowance.getByLabel('Sessions', { exact: true })).toHaveValue(
+      '5',
+    );
     await allowance
       .getByRole('button', { name: 'Save allowance', exact: true })
       .click();
@@ -1357,12 +1361,9 @@ test('starting work freezes the actual finite grant and recovers the same reques
     work(page).getByText('Writer · May edit Room files', { exact: true }),
   ).toBeVisible();
   await expect(
-    work(page).getByText(
-      'Up to 6 turns · 24 model requests per collaboration',
-      {
-        exact: true,
-      },
-    ),
+    work(page).getByText('Up to 6 turns · 24 model requests per session', {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     work(page).getByText('Team-visible draft', {
@@ -1374,12 +1375,9 @@ test('starting work freezes the actual finite grant and recovers the same reques
     .getByLabel('Future follow-up', { exact: true })
     .selectOption(policyId);
   await expect(
-    work(page).getByText(
-      'Up to 6 turns · 24 model requests per collaboration',
-      {
-        exact: true,
-      },
-    ),
+    work(page).getByText('Up to 6 turns · 24 model requests per session', {
+      exact: true,
+    }),
   ).toHaveCount(0);
   await expect(
     work(page).getByRole('button', { name: 'Start work', exact: true }),
@@ -1433,7 +1431,7 @@ test('starting work freezes the actual finite grant and recovers the same reques
   expect(errors.errors).toEqual([]);
 });
 
-test('the current task question answers in place with task revision and an exact uncertain receipt', async ({
+test('the current question answers in place with an opaque reference and an exact uncertain receipt', async ({
   page,
   browserName,
 }) => {
@@ -1451,11 +1449,9 @@ test('the current task question answers in place with task revision and an exact
     .getByLabel('Your answer', { exact: true })
     .fill('New customers');
   // A task can ask a new question without changing the matter revision.
-  // The earlier matter answer has no saved Task target to continue yet.
+  // An earlier draft must be reviewed before it can answer this question.
   const taskDecision = {
-    kind: 'task' as const,
-    taskId: 'question-task',
-    taskRevision: 3,
+    kind: 'question' as const,
     id: 'question-one',
     text: 'Which audience should the proposal address?',
     options: ['New customers', 'Existing customers'],
@@ -1575,7 +1571,7 @@ test('the current task question answers in place with task revision and an exact
   await capture(page, 'question');
   value.setItem({
     revision: 2,
-    currentDecision: { ...taskDecision, taskRevision: 4 },
+    currentDecision: { ...taskDecision, id: 'question-one-updated' },
     execution: { ...value.item.execution!, revision: 4 },
   });
   await openWorkAction(page, 'Refresh');
@@ -1632,11 +1628,11 @@ test('the current task question answers in place with task revision and an exact
     detail(page).getByLabel('Your answer', { exact: true }),
   ).toHaveCount(0);
   expect(bodies).toHaveLength(1);
+  expect(bodies[0]).not.toHaveProperty('taskId');
+  expect(bodies[0]).not.toHaveProperty('taskRevision');
   expect(bodies[0]).toMatchObject({
     revision: 2,
-    taskId: 'question-task',
-    taskRevision: 4,
-    questionId: 'question-one',
+    questionId: 'question-one-updated',
     content: 'New customers',
   });
   expect(bodies[0].participantAgentIds).toBeUndefined();
@@ -1654,9 +1650,7 @@ test('a stopped task retains its files and private reply without asking an old q
     status: 'running',
     activeTaskId: 'proposal-task',
     currentDecision: {
-      kind: 'task',
-      taskId: 'proposal-task',
-      taskRevision: 2,
+      kind: 'question',
       id: 'proposal-question',
       text: question,
       options: [],
@@ -1734,12 +1728,10 @@ test('a projected human decision leads the Work list and result while retaining 
       updatedAt: '2026-11-17T08:00:00Z',
     },
     currentDecision: {
-      kind: 'task',
+      kind: 'question',
       id: 'current-question',
       text: question,
       options: [],
-      taskId: 'decision-task',
-      taskRevision: 3,
     },
   });
   await openItems(page, value.room.id);
@@ -3051,7 +3043,9 @@ test('linked task and run inspection stay inside Work and return to the same mat
     route.fulfill({ json: { task } }),
   );
   await page.route(`**/api/runs/${runId}?view=summary`, (route) =>
-    route.fulfill({ json: { run: timelineFixture(run) } }),
+    route.fulfill({
+      json: { run: { ...timelineFixture(run), workItemId: task.workItemId } },
+    }),
   );
   await page.route(`**/api/runs/${runId}/reply`, (route) =>
     route.fulfill({ json: { message: null } }),
@@ -3315,10 +3309,7 @@ test('memory is room-scoped, versioned and recoverable without granting work', a
     .getByRole('button', { name: 'Remove note', exact: true })
     .click();
   await expect(memory.locator('pre')).toHaveCount(0);
-  expect(
-    (await (await page.request.get(`/api/rooms/${room.id}/work-items`)).json())
-      .items,
-  ).toHaveLength(0);
+  expect((await roomWorkPage(page, room.id)).items).toHaveLength(0);
   await errors.reload();
   await openApp(page, 'Discussion');
   await openRoomMore(page, 'Team notes…');
@@ -3829,9 +3820,7 @@ test('tracking a goal keeps context and drops hidden AI permissions after review
   ])
     expect(sent).not.toHaveProperty(field);
   await expect(detail(page)).toContainText(goal);
-  const { items } = await (
-    await page.request.get(`/api/rooms/${room.id}/work-items`)
-  ).json();
+  const { items } = await roomWorkPage(page, room.id);
   expect(
     (await (await page.request.get(`/api/work-items/${items[0].id}`)).json())
       .item,

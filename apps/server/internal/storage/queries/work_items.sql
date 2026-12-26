@@ -4,8 +4,6 @@ SELECT * FROM work_items WHERE id=?;
 INSERT INTO work_items(id,room_id,owner_user_id,policy_id,status,revision,value,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?,?) RETURNING seq;
 -- name: SaveWorkItem :execrows
 UPDATE work_items SET policy_id=?,status=?,revision=revision+1,value=?,updated_at=? WHERE id=? AND revision=?;
--- name: WorkItemsPage :many
-SELECT * FROM work_items WHERE room_id=? AND seq>? ORDER BY seq LIMIT ?;
 -- name: InsertWorkEvidence :execrows
 INSERT INTO work_item_evidence(work_item_id,event_id,kind,created_at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING;
 -- name: WorkEvidence :many

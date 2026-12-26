@@ -11,6 +11,7 @@ import {
   mutate,
   workspace,
   openInboxActivity,
+  roomWorkPage,
   work,
 } from './team-helpers';
 
@@ -171,8 +172,7 @@ test('Discussion routes selected agents and threaded mentions but leaves Post on
   await capture('discussion-thread.png');
 
   const path = `/rooms/${room.id}/work-items`;
-  const list = async () =>
-    (await (await page.request.get('/api' + path)).json()).items;
+  const list = async () => (await roomWorkPage(page, room.id)).items;
   expect(await list()).toHaveLength(0);
   const writer = await mutate(page, `/rooms/${room.id}/agents`, {
     name: '撰稿助手',
@@ -204,6 +204,10 @@ test('Discussion routes selected agents and threaded mentions but leaves Post on
   await expect
     .poll(async () => (await read()).execution?.status, { timeout: 20000 })
     .toBe('waiting_for_person');
+  const pending = await read();
+  expect(pending.currentDecision.kind).toBe('question');
+  expect(pending.currentDecision).not.toHaveProperty('taskId');
+  expect(pending.execution).not.toHaveProperty('question');
   const inbox = await openInboxActivity(page);
   await inbox
     .getByRole('list', { name: 'Activity' })
@@ -227,6 +231,10 @@ test('Discussion routes selected agents and threaded mentions but leaves Post on
   ).json();
   expect(items).toHaveLength(3);
   for (const run of items) {
+    const { run: summary } = await (
+      await page.request.get('/api/runs/' + run.id + '?view=summary')
+    ).json();
+    expect(summary.workItemId).toBe(item.id);
     const response = await (
       await page.request.get('/api/runs/' + run.id)
     ).json();

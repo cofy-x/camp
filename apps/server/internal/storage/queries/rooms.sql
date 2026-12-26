@@ -45,6 +45,19 @@ UPDATE rooms SET activity_seq=?,updated_at=? WHERE id=?;
 UPDATE rooms SET default_agent_id=NULL WHERE id=? AND default_agent_id=?;
 -- name: ListMembers :many
 SELECT a.* FROM agents a JOIN memberships m ON m.agent_id=a.id WHERE m.room_id=? ORDER BY m.created_at,a.id;
+-- name: SuggestedWorkAgent :one
+-- Match the personal Agent first. The Room default and membership order
+-- break ties when the caller has no enabled Agent with a preferred Runner.
+SELECT a.id FROM memberships m
+JOIN rooms r ON r.id=m.room_id
+JOIN agents a ON a.id=m.agent_id
+JOIN users u ON u.id=sqlc.arg(actor_id)
+WHERE m.room_id=sqlc.arg(room_id) AND a.enabled=1
+ORDER BY CASE
+ WHEN a.owner_user_id=u.id AND coalesce(a.preferred_runner_id,'')<>'' THEN 0
+ WHEN a.id=r.default_agent_id THEN 1
+ ELSE 2 END, m.created_at,a.id
+LIMIT 1;
 -- name: ListAgentRooms :many
 SELECT r.id FROM rooms r JOIN memberships m ON m.room_id=r.id WHERE m.agent_id=? ORDER BY r.created_at,r.id;
 -- name: GetMembership :one
@@ -152,7 +165,10 @@ SELECT metadata FROM run_summary_metadata r WHERE r.room_id=sqlc.arg(room_id)
 ORDER BY r.created_at,r.id LIMIT sqlc.arg(page_limit);
 
 -- name: GetRunSummary :one
-SELECT metadata FROM run_summary_metadata r WHERE r.id=?;
+SELECT r.metadata, CAST(coalesce(link.work_item_id,'') AS TEXT) AS work_item_id
+FROM run_summary_metadata r
+LEFT JOIN work_item_tasks link ON link.task_id=json_extract(r.metadata,'$.taskId')
+WHERE r.id=?;
 
 -- name: GetRunIdentity :one
 SELECT id,room_id FROM runs WHERE id=?;

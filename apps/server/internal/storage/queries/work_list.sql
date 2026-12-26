@@ -17,6 +17,15 @@ WITH attention(seq,id,room_id,owner_user_id,policy_id,status,revision,value,crea
 SELECT * FROM attention
 WHERE (sqlc.arg(view)='all'
   OR (sqlc.arg(view)='active' AND status NOT IN ('completed','cancelled'))
+  OR (sqlc.arg(view)='followable' AND status NOT IN ('completed','cancelled')
+      AND coalesce(json_extract(value,'$.stopRequested'),0)=0
+      AND EXISTS (
+        SELECT 1 FROM collaboration_tasks t
+        WHERE t.id=json_extract(attention.value,'$.activeTaskId') AND t.room_id=attention.room_id
+          AND t.status NOT IN ('completed','cancelled','interrupted','cancelling')
+          AND (t.requested_by_user_id=sqlc.arg(actor_id)
+            OR EXISTS (SELECT 1 FROM users WHERE id=sqlc.arg(actor_id) AND role='admin'))
+      ))
   OR (sqlc.arg(view)='done' AND status IN ('completed','cancelled'))
   OR (sqlc.arg(view)='needs_you' AND needs_you=1))
 AND (sqlc.arg(before_seq)=0 OR (sort_time,needs_you,seq) <
