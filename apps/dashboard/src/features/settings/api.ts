@@ -53,9 +53,24 @@ export interface StorageSettings {
   importRoots: string[];
 }
 
+export interface ModelConnectionDiagnostic {
+  status: 'ready' | 'missing' | 'error' | 'unknown';
+  detail: string;
+  checkedAt?: string;
+  lastSuccessAt?: string;
+  lastFailureAt?: string;
+  lastSuccess?: string;
+  lastFailure?: string;
+}
+
 export const modelSettingsPath = '/settings/models';
 
 export const settingsApi = {
+  testModelConnection: () =>
+    request<ModelConnectionDiagnostic>(`${modelSettingsPath}/test`, {
+      method: 'POST',
+      json: {},
+    }),
   saveModel: async (
     value: Partial<
       Pick<

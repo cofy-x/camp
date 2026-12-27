@@ -8,6 +8,7 @@ import {
 import { AttentionList } from '../features/attention/AttentionList';
 import { runnerStatus } from '../features/runners/presentation';
 import { useRunners } from '../features/runners/useRunners';
+import { useReadiness } from '../features/settings/useReadiness';
 import { useGlobalWorkDraft } from '../features/workitems/GlobalWorkDraft';
 import { goalTitle } from '../shared/content/goal-title';
 import { CampMark } from '../shared/desktop/CampMark';
@@ -90,11 +91,18 @@ function FirstSetup() {
   const { user } = useAccount();
   const team = useTeam();
   const { loading, error, runners } = useRunners();
-  if (user.role !== 'admin' || loading || error || runners.length) return null;
+  const active = user.role === 'admin' && !loading && !error && !runners.length;
+  const { readiness } = useReadiness(active);
+  if (!active) return null;
+  const modelReady =
+    readiness?.components.find((item) => item.id === 'model')?.status ===
+    'ready';
   return (
     <div className="desk-setup">
       <span>
-        Connect a model and a Runner to delegate work. Your goal stays here.
+        {modelReady
+          ? 'Connect a Runner to delegate work. Your goal stays here.'
+          : 'Connect a model and a Runner to delegate work. Your goal stays here.'}
       </span>
       <Button
         onClick={() =>

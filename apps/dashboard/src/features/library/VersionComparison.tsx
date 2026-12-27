@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
 import { libraryApi, type Publication } from './api';
 import { readBoundedText } from './textFile';
+import { publicationAuthorLabel } from './versionPresentation';
 
 export function VersionComparison({
   resourceId,
@@ -49,7 +50,7 @@ export function VersionComparison({
         <Button onClick={onClose}>Back to History</Button>
       </div>
       <p>
-        {publication.authorName || 'Agent'} ·{' '}
+        {publicationAuthorLabel(publication)} ·{' '}
         {new Date(publication.createdAt).toLocaleString()} · Compared with the
         preceding shared version.
       </p>

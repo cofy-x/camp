@@ -19,7 +19,7 @@ export function Report({
 }) {
   const long = compact
     ? content.length > 240 || /\r?\n\s*\r?\n/.test(content)
-    : content.length > 800 || content.split('\n', 13).length > 12;
+    : content.length > 1200 || content.split('\n', 19).length > 18;
   const report = <MarkdownContent content={content} />;
   if (!long)
     return (
@@ -28,16 +28,12 @@ export function Report({
         {details}
       </>
     );
-  const lead =
-    kind === 'report'
-      ? content
-          .trim()
-          .split(/\r?\n\s*\r?\n/, 2)
-          .find(
-            (paragraph) =>
-              paragraph.length <= 320 && !/^\s*#{1,6}\s/.test(paragraph),
-          )
-      : undefined;
+  const lead = content
+    .trim()
+    .split(/\r?\n\s*\r?\n/, 2)
+    .find(
+      (paragraph) => paragraph.length <= 320 && !/^\s*#{1,6}\s/.test(paragraph),
+    );
   const preview = lead && (
     <div
       className={`workspace-agent-reply-inline${compact ? ' workspace-agent-reply-preview' : ''}`}

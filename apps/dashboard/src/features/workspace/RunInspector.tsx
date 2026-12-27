@@ -64,6 +64,17 @@ export function RunInspector({
   const acceptedReply = useRef<{ key: string; messageId?: string } | null>(
     null,
   );
+  const fileCount = run ? (run.fileCount ?? run.files?.length ?? 0) : 0;
+  const plainReply = Boolean(
+    terminal &&
+    run?.status === 'succeeded' &&
+    !run.taskId &&
+    !fileCount &&
+    !run.checksDeferred &&
+    !run.environment?.checks?.length &&
+    !run.checks?.length &&
+    run.testExitCode === null,
+  );
   const finishedAt = terminal ? run?.finishedAt : undefined;
   const roomId = run?.roomId;
   const threadRootId = run?.threadRootId;
@@ -83,14 +94,15 @@ export function RunInspector({
       .then((message) => {
         if (controller.signal.aborted) return;
         setReply(message);
-        if (acceptedReply.current?.messageId !== message?.id)
-          setReplyExpanded(
-            Boolean(
-              message &&
-              message.content.length <= 800 &&
-              message.content.split('\n').length <= 12,
-            ),
+        if (acceptedReply.current?.messageId !== message?.id) {
+          const shouldExpand = Boolean(
+            message &&
+            message.content.length <= 1200 &&
+            message.content.split('\n').length <= 18,
           );
+          setReplyExpanded(shouldExpand);
+          if (shouldExpand) setReplyOpened(true);
+        }
         acceptedReply.current = { key, messageId: message?.id };
         setReplyError('');
       })
@@ -267,27 +279,6 @@ export function RunInspector({
               {tab === 'overview' && (
                 <div className="workspace-run-overview">
                   <ResultFiles run={run} onReference={onReference} />
-                  {!(run.fileCount ?? run.files?.length) && (
-                    <p>
-                      {!terminal
-                        ? 'Files will appear here after work finishes.'
-                        : 'No file changes were collected.'}
-                    </p>
-                  )}
-                  {(run.fileCount ?? run.files?.length) > 0 &&
-                    !run.resultCommit && (
-                      <p>
-                        File changes were reported, but no captured version is
-                        available.
-                      </p>
-                    )}
-                  {(run.fileCount ?? run.files?.length) > 0 &&
-                    !run.filesLimited &&
-                    run.files.every((file) => file.status === 'deleted') && (
-                      <p>
-                        Files were removed. Open Files to inspect the removals.
-                      </p>
-                    )}
                   {replyLoading && <p role="status">Loading Agent reply…</p>}
                   {replyError && (
                     <p className="app-error" role="alert">
@@ -314,6 +305,26 @@ export function RunInspector({
                       )}
                     </details>
                   )}
+                  {!fileCount && !(plainReply && reply) && (
+                    <p>
+                      {!terminal
+                        ? 'Files will appear here after work finishes.'
+                        : 'No file changes were collected.'}
+                    </p>
+                  )}
+                  {fileCount > 0 && !run.resultCommit && (
+                    <p>
+                      File changes were reported, but no captured version is
+                      available.
+                    </p>
+                  )}
+                  {fileCount > 0 &&
+                    !run.filesLimited &&
+                    run.files.every((file) => file.status === 'deleted') && (
+                      <p>
+                        Files were removed. Open Files to inspect the removals.
+                      </p>
+                    )}
                   <details
                     className="workspace-run-request"
                     open={inspector.requestOpen}

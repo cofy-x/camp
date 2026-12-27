@@ -299,6 +299,9 @@
 .automation-settings-scroll > :not(.automation-policy-footer) {
   margin-inline: 4px;
 }
+.automation-settings-scroll > .automation-policy-form {
+  margin-block-end: 16px;
+}
 .automation-policy-footer {
   position: sticky;
   inset-block-end: 0;

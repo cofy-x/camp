@@ -517,6 +517,8 @@ The model PATCH rechecks the current administrator before saving a private revis
 
 GET `/api/settings/readiness` refreshes model configuration, revision-specific prior provider observations, connected ready Runner reports and recorded native task success. The top-level `checkedAt` is the refresh time; component timestamps retain the actual observation/self-test time. An unavailable `execution` component provides `issue` as `runner_not_connected` or `runner_unavailable` for navigation to the appropriate recovery. A refresh performs no dependency probe, model request or admission pause. See [readiness reporting](architecture.md#readiness-reporting). Host Terminal, executable previews and retired VFS endpoints remain absent.
 
+Admin POST `/api/settings/models/test` sends one bounded non-streaming Messages probe (at most 16 output tokens and 15 seconds, no redirects or retries) using the current private Server model configuration. It records and returns the safe revision-specific `connection` diagnostic without exposing credentials or raw upstream error bodies. Unconfigured keys return `model_unconfigured` (400).
+
 ## Runners and source snapshots
 
 Members list Runners and create their own enrollment credentials. Owner/admin controls personal machine changes, grants and source import. Team defaults and Room routes require an administrator. Metadata exposes no machine/model secrets; enrollment tokens are returned once, with revocable metadata retained. Creating, consuming or revoking an enrollment atomically emits `runner_enrollment.updated` with its identity, never its token or token hash.

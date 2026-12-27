@@ -580,13 +580,20 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     const controller = new AbortController();
     editorController.current = controller;
     try {
-      const content = await readTextFile(
-        resource.id,
-        file,
-        baseline,
-        newFile,
-        controller.signal,
-      );
+      const knownMissing =
+        newFile &&
+        Boolean(filesRead.data) &&
+        baseline === filesRead.data!.commit &&
+        !files.includes(file);
+      const content = knownMissing
+        ? ''
+        : await readTextFile(
+            resource.id,
+            file,
+            baseline,
+            newFile,
+            controller.signal,
+          );
       if (
         request !== editorRequest.current ||
         teamRequest !== team.getNavigationRevision() ||

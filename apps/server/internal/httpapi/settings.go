@@ -14,6 +14,7 @@ type SettingsService interface {
 	EnvironmentSettings() configuration.EnvironmentSettings
 	StorageSettings() configuration.StorageSettings
 	Readiness(context.Context) (configuration.Readiness, error)
+	TestModelConnection(context.Context) (configuration.Diagnostic, error)
 }
 
 func (a *API) EnableSettings(service SettingsService, policy configuration.ImportPolicy) {
@@ -50,6 +51,10 @@ func (a *API) settingsRoutes(mux *http.ServeMux) {
 	})
 	register("GET /api/settings/readiness", func(w http.ResponseWriter, r *http.Request) {
 		value, err := a.settings.Readiness(r.Context())
+		a.settingsRespond(w, r, value, err)
+	})
+	register("POST /api/settings/models/test", func(w http.ResponseWriter, r *http.Request) {
+		value, err := a.settings.TestModelConnection(r.Context())
 		a.settingsRespond(w, r, value, err)
 	})
 }

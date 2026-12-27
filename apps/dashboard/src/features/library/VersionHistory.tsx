@@ -2,6 +2,7 @@ import { Button, type DesktopAPI, type MenuItem } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
 import type { LibraryResource, Publication } from './api';
 import {
+  publicationAuthorLabel,
   versionChecksLabel,
   visibleVersionChecks,
 } from './versionPresentation';
@@ -66,7 +67,7 @@ export function VersionHistory({
               <dt>Source</dt>
               <dd>{source.name}</dd>
               <dt>Author</dt>
-              <dd>{selected.authorName || 'Agent'}</dd>
+              <dd>{publicationAuthorLabel(selected)}</dd>
               <dt>Saved</dt>
               <dd>{new Date(selected.createdAt).toLocaleString()}</dd>
               <dt>Checks</dt>
@@ -132,7 +133,7 @@ export function VersionHistory({
                   )}
                 </div>
                 <p className="camp-library-version-meta">
-                  {publication.authorName || 'Agent'} ·{' '}
+                  {publicationAuthorLabel(publication)} ·{' '}
                   <time dateTime={publication.createdAt}>
                     {new Date(publication.createdAt).toLocaleString()}
                   </time>

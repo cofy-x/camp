@@ -16,3 +16,16 @@ export function visibleVersionChecks(status: string) {
     ? null
     : versionChecksLabel(status);
 }
+
+export function publicationAuthorLabel(publication: {
+  kind: string;
+  agentName?: string;
+  authorName: string;
+}) {
+  if (publication.kind === 'agent' && publication.agentName) {
+    return publication.authorName
+      ? `${publication.agentName} (requested by ${publication.authorName})`
+      : publication.agentName;
+  }
+  return publication.authorName || 'Agent';
+}

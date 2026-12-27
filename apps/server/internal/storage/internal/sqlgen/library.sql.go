@@ -188,8 +188,12 @@ func (q *Queries) ListLibraryResources(ctx context.Context) ([]ListLibraryResour
 }
 
 const listResourcePublications = `-- name: ListResourcePublications :many
-SELECT p.seq, p.id, p.resource_id, p.previous_commit, p.commit_id, p.author_user_id, p.run_id, p.kind, p.path, p.checks_status, p.request_id, p.request_hash, p.created_at, p.task_id,COALESCE(u.name,'') AS author_name FROM resource_publications p
+SELECT p.seq, p.id, p.resource_id, p.previous_commit, p.commit_id, p.author_user_id, p.run_id, p.kind, p.path, p.checks_status, p.request_id, p.request_hash, p.created_at, p.task_id,
+ COALESCE(u.name,'') AS author_name,
+ CAST(COALESCE(json_extract(r.snapshot,'$.agentSnapshot.name'),'') AS TEXT) AS agent_name
+FROM resource_publications p
 LEFT JOIN users u ON u.id=p.author_user_id
+LEFT JOIN runs r ON r.id=p.run_id
 WHERE p.resource_id=?1 AND (?2=0 OR p.seq<?2)
 ORDER BY p.seq DESC LIMIT 100
 `
@@ -215,6 +219,7 @@ type ListResourcePublicationsRow struct {
 	CreatedAt      string
 	TaskID         string
 	AuthorName     string
+	AgentName      string
 }
 
 func (q *Queries) ListResourcePublications(ctx context.Context, arg ListResourcePublicationsParams) ([]ListResourcePublicationsRow, error) {
@@ -242,6 +247,7 @@ func (q *Queries) ListResourcePublications(ctx context.Context, arg ListResource
 			&i.CreatedAt,
 			&i.TaskID,
 			&i.AuthorName,
+			&i.AgentName,
 		); err != nil {
 			return nil, err
 		}

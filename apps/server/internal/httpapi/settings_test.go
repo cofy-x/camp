@@ -181,3 +181,19 @@ func TestPrivateModelUpdateRequiresCurrentAuthorityAndReportsPartialSave(t *test
 		t.Fatalf("unexpected management events: %d, %v", count, err)
 	}
 }
+
+func TestModelConnectionProbeHTTPGuards(t *testing.T) {
+	f := newTeamFixture(t)
+	manager, err := remoteruns.New(context.Background(), f.store, remoteruns.Config{DataDir: f.directory}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
+	f.api.EnableSettings(manager, configuration.ImportPolicy{})
+	requireHTTP(t, teamRequest(t, f, f.memberCookie, "POST", "/api/settings/models/test", map[string]any{}), http.StatusForbidden)
+	resp := teamRequest(t, f, f.adminCookie, "POST", "/api/settings/models/test", map[string]any{})
+	requireHTTP(t, resp, http.StatusBadRequest)
+	if !strings.Contains(resp.Body.String(), "model_unconfigured") {
+		t.Fatalf("expected model_unconfigured, got %s", resp.Body.String())
+	}
+}

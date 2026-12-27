@@ -20,6 +20,10 @@ export function GettingReady({
   loading,
   error,
   onRefresh,
+  onTestModel,
+  testingModel,
+  testModelMessage,
+  testModelError,
   onSection,
   onRunners,
   roomId,
@@ -31,6 +35,10 @@ export function GettingReady({
   loading: boolean;
   error: string;
   onRefresh: () => void;
+  onTestModel?: () => void;
+  testingModel?: boolean;
+  testModelMessage?: string;
+  testModelError?: string;
   onSection: (section: 'models') => void;
   onRunners: (connect?: boolean) => void;
   roomId: string;
@@ -128,6 +136,12 @@ export function GettingReady({
                 ['missing', 'error'].includes(connection.status) && (
                   <p>{connection.detail}</p>
                 )}
+              {testModelError && (
+                <p className="app-error" role="alert">
+                  {testModelError}
+                </p>
+              )}
+              {testModelMessage && <p role="status">{testModelMessage}</p>}
             </dd>
           </div>
           <div>
@@ -161,6 +175,11 @@ export function GettingReady({
           <Button onClick={onDiscussion}>Back to Discussion</Button>
         )}
         <Button onClick={onWork}>Open Work</Button>
+        {onTestModel && model?.status === 'ready' && (
+          <Button disabled={Boolean(testingModel)} onClick={onTestModel}>
+            {testingModel ? 'Testing Model…' : 'Test Model'}
+          </Button>
+        )}
         <Button disabled={loading} onClick={onRefresh}>
           {loading
             ? 'Refreshing Status…'

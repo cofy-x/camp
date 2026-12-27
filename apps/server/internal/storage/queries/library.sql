@@ -26,8 +26,12 @@ SELECT * FROM resource_publications WHERE id=?;
 SELECT * FROM resource_publications WHERE resource_id=? AND author_user_id=? AND request_id=?;
 
 -- name: ListResourcePublications :many
-SELECT p.*,COALESCE(u.name,'') AS author_name FROM resource_publications p
+SELECT p.*,
+ COALESCE(u.name,'') AS author_name,
+ CAST(COALESCE(json_extract(r.snapshot,'$.agentSnapshot.name'),'') AS TEXT) AS agent_name
+FROM resource_publications p
 LEFT JOIN users u ON u.id=p.author_user_id
+LEFT JOIN runs r ON r.id=p.run_id
 WHERE p.resource_id=@resource_id AND (@before_seq=0 OR p.seq<@before_seq)
 ORDER BY p.seq DESC LIMIT 100;
 

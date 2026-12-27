@@ -32,6 +32,7 @@ export interface Publication {
   commit: string;
   authorUserId: string;
   authorName: string;
+  agentName?: string;
   runId: string;
   kind: 'edit' | 'restore' | 'agent';
   path: string;

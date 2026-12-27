@@ -18,6 +18,7 @@ type Publication struct {
 	Commit         string `json:"commit"`
 	AuthorUserID   string `json:"authorUserId"`
 	AuthorName     string `json:"authorName"`
+	AgentName      string `json:"agentName,omitempty"`
 	RunID          string `json:"runId"`
 	Kind           string `json:"kind"`
 	Path           string `json:"path"`
@@ -68,7 +69,7 @@ func (s *Store) ListPublications(ctx context.Context, id string, before int64) (
 	rows, err := s.queries().ListResourcePublications(ctx, sqlgen.ListResourcePublicationsParams{ResourceID: id, BeforeSeq: before})
 	out := make([]Publication, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Publication{TaskID: r.TaskID, Seq: r.Seq, ID: r.ID, ResourceID: r.ResourceID, PreviousCommit: r.PreviousCommit, Commit: r.CommitID, AuthorUserID: r.AuthorUserID.String, AuthorName: r.AuthorName, RunID: r.RunID.String, Kind: r.Kind, Path: r.Path, ChecksStatus: r.ChecksStatus, CreatedAt: r.CreatedAt})
+		out = append(out, Publication{TaskID: r.TaskID, Seq: r.Seq, ID: r.ID, ResourceID: r.ResourceID, PreviousCommit: r.PreviousCommit, Commit: r.CommitID, AuthorUserID: r.AuthorUserID.String, AuthorName: r.AuthorName, AgentName: r.AgentName, RunID: r.RunID.String, Kind: r.Kind, Path: r.Path, ChecksStatus: r.ChecksStatus, CreatedAt: r.CreatedAt})
 	}
 	return out, err
 }

@@ -19,6 +19,7 @@ import { GitHubRepositories } from '../github-delivery/GitHubRepositories';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
 import { AccountAvatar } from '../identity/AccountAvatar';
 import { GettingReady } from './GettingReady';
+import { settingsApi } from './api';
 import { useReadiness } from './useReadiness';
 import {
   ModelPanel,
@@ -74,6 +75,40 @@ export function Settings(props: AppWindowProps) {
       !props.window.shaded,
   );
   const [error, setError] = useState('');
+  const [testingModel, setTestingModel] = useState(false);
+  const [testModelMessage, setTestModelMessage] = useState('');
+  const [testModelError, setTestModelError] = useState('');
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  async function testModelConnection() {
+    if (testingModel) return;
+    setTestingModel(true);
+    setTestModelMessage('');
+    setTestModelError('');
+    try {
+      const result = await settingsApi.testModelConnection();
+      if (!mounted.current) return;
+      if (result.status === 'ready') setTestModelMessage(result.detail);
+      else setTestModelError(result.detail);
+      team.refresh();
+    } catch (error) {
+      if (!mounted.current) return;
+      setTestModelError(
+        error instanceof Error
+          ? error.message
+          : 'Could not test the model connection.',
+      );
+    } finally {
+      if (mounted.current) setTestingModel(false);
+    }
+  }
+
   const exitBlock =
     section === 'models'
       ? modelBlock
@@ -175,6 +210,10 @@ export function Settings(props: AppWindowProps) {
             <GettingReady
               {...readiness}
               onRefresh={team.refresh}
+              onTestModel={() => void testModelConnection()}
+              testingModel={testingModel}
+              testModelMessage={testModelMessage}
+              testModelError={testModelError}
               onSection={selectSection}
               onRunners={(connect) =>
                 void team.navigate({ app: 'runners', connect })

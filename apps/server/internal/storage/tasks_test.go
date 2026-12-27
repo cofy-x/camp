@@ -107,6 +107,9 @@ func TestTaskHandoffDraftAndIndependentPublication(t *testing.T) {
 	if len(publications) != 1 {
 		t.Fatal("duplicate publication", publications)
 	}
+	if publications[0].Kind != "agent" || publications[0].AgentName != writer.Name {
+		t.Fatalf("expected agent publication attributed to %q, got %+v", writer.Name, publications[0])
+	}
 }
 func TestTaskWaitingQuestionFirstAnswerAndFiniteBudget(t *testing.T) {
 	s, admin, member, room, writer, reviewer := taskFixture(t)

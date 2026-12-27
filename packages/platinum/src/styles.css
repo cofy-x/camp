@@ -622,7 +622,7 @@ a {
   border-left: 1px solid #262626;
 }
 .p9-strip-face span {
-  max-width: 140px;
+  max-width: 210px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
