@@ -7,6 +7,7 @@ import type { Message, Reference, RunTimeline } from './api';
 import { useRunInspector, type RunOwner } from './useRunInspector';
 import { summarizeActivity } from './activity';
 import { fileURL } from '../../shared/content/fileVersion';
+import { formatTokenUsage } from '../../shared/content/tokenUsage';
 import { MarkdownContent } from '../../shared/content/MarkdownContent';
 import { References } from './References';
 import { ResultFiles } from './ResultFiles';
@@ -236,6 +237,9 @@ export function RunInspector({
               </span>
               {run.agentSnapshot.access === 'read' && (
                 <span>Read-only access</span>
+              )}
+              {formatTokenUsage(run.tokenUsage) && (
+                <span>Tokens: {formatTokenUsage(run.tokenUsage)}</span>
               )}
             </div>
             {run.waitingReason && isActiveRun(run) && (

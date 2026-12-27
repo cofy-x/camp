@@ -101,13 +101,43 @@ type WorkBudget struct {
 	MaxFollowUps     int `json:"maxFollowUps"`
 }
 
+type TokenUsage struct {
+	InputTokens         int64 `json:"inputTokens,omitempty"`
+	OutputTokens        int64 `json:"outputTokens,omitempty"`
+	CacheReadTokens     int64 `json:"cacheReadTokens,omitempty"`
+	CacheCreationTokens int64 `json:"cacheCreationTokens,omitempty"`
+}
+
+func (u TokenUsage) NonZero() bool {
+	return u.InputTokens > 0 || u.OutputTokens > 0 || u.CacheReadTokens > 0 || u.CacheCreationTokens > 0
+}
+
+func (u *TokenUsage) Add(delta TokenUsage) {
+	if delta.InputTokens > 0 {
+		u.InputTokens += delta.InputTokens
+	}
+	if delta.OutputTokens > 0 {
+		u.OutputTokens += delta.OutputTokens
+	}
+	if delta.CacheReadTokens > 0 {
+		u.CacheReadTokens += delta.CacheReadTokens
+	}
+	if delta.CacheCreationTokens > 0 {
+		u.CacheCreationTokens += delta.CacheCreationTokens
+	}
+}
+
 type WorkUsage struct {
-	Evaluations           int `json:"evaluations"`
-	Tasks                 int `json:"tasks"`
-	ModelRequests         int `json:"modelRequests"`
-	ReservedModelRequests int `json:"reservedModelRequests"`
-	Actions               int `json:"actions"`
-	FollowUps             int `json:"followUps"`
+	Evaluations           int   `json:"evaluations"`
+	Tasks                 int   `json:"tasks"`
+	ModelRequests         int   `json:"modelRequests"`
+	ReservedModelRequests int   `json:"reservedModelRequests"`
+	Actions               int   `json:"actions"`
+	FollowUps             int   `json:"followUps"`
+	InputTokens           int64 `json:"inputTokens,omitempty"`
+	OutputTokens          int64 `json:"outputTokens,omitempty"`
+	CacheReadTokens       int64 `json:"cacheReadTokens,omitempty"`
+	CacheCreationTokens   int64 `json:"cacheCreationTokens,omitempty"`
 }
 
 type WorkEvidence struct {

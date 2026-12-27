@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
@@ -390,6 +391,56 @@ func (s *Store) BeginAttemptModel(ctx context.Context, id, runnerID string) erro
 }
 func (s *Store) EndAttemptModel(ctx context.Context, id string) error {
 	return s.queries().SetAttemptModelInFlight(ctx, sqlgen.SetAttemptModelInFlightParams{ID: id, ModelInFlight: 0})
+}
+
+// EndAttemptModelWithUsage clears the attempt's active model slot and records
+// observed provider token usage without touching run output chunks or bumping
+// the owning WorkItem revision.
+func (s *Store) EndAttemptModelWithUsage(ctx context.Context, id string, usage orchestration.TokenUsage) error {
+	if !usage.NonZero() {
+		return s.EndAttemptModel(ctx, id)
+	}
+	return s.transaction(ctx, func(tx *sql.Tx) error {
+		q := sqlgen.New(tx)
+		if err := q.SetAttemptModelInFlight(ctx, sqlgen.SetAttemptModelInFlightParams{ID: id, ModelInFlight: 0}); err != nil {
+			return err
+		}
+		a, err := getAttempt(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		r, err := getRun(ctx, q, a.RunID)
+		if err != nil {
+			return err
+		}
+		if r.TokenUsage == nil {
+			r.TokenUsage = &orchestration.TokenUsage{}
+		}
+		r.TokenUsage.Add(usage)
+		raw, err := coldRunJSON(r)
+		if err != nil {
+			return err
+		}
+		if err = q.SaveRun(ctx, sqlgen.SaveRunParams{ID: r.ID, Status: r.Status, Snapshot: string(raw), UpdatedAt: r.UpdatedAt}); err != nil {
+			return err
+		}
+		if r.TaskID != "" {
+			t, err := getTask(ctx, q, r.TaskID)
+			if err != nil {
+				return err
+			}
+			if t.WorkItemID != "" {
+				return q.AddWorkItemTokens(ctx, sqlgen.AddWorkItemTokensParams{
+					ID:                  t.WorkItemID,
+					InputTokens:         max(int64(0), usage.InputTokens),
+					OutputTokens:        max(int64(0), usage.OutputTokens),
+					CacheReadTokens:     max(int64(0), usage.CacheReadTokens),
+					CacheCreationTokens: max(int64(0), usage.CacheCreationTokens),
+				})
+			}
+		}
+		return nil
+	})
 }
 
 // InterruptAttemptModel closes model authority before clearing uncertainty.

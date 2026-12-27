@@ -4,6 +4,16 @@ SELECT * FROM work_items WHERE id=?;
 INSERT INTO work_items(id,room_id,owner_user_id,policy_id,status,revision,value,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?,?) RETURNING seq;
 -- name: SaveWorkItem :execrows
 UPDATE work_items SET policy_id=?,status=?,revision=revision+1,value=?,updated_at=? WHERE id=? AND revision=?;
+-- name: AddWorkItemTokens :exec
+UPDATE work_items
+SET value=json_set(
+ value,
+ '$.usage.inputTokens', COALESCE(CAST(json_extract(value,'$.usage.inputTokens') AS INTEGER),0)+CAST(sqlc.arg(input_tokens) AS INTEGER),
+ '$.usage.outputTokens', COALESCE(CAST(json_extract(value,'$.usage.outputTokens') AS INTEGER),0)+CAST(sqlc.arg(output_tokens) AS INTEGER),
+ '$.usage.cacheReadTokens', COALESCE(CAST(json_extract(value,'$.usage.cacheReadTokens') AS INTEGER),0)+CAST(sqlc.arg(cache_read_tokens) AS INTEGER),
+ '$.usage.cacheCreationTokens', COALESCE(CAST(json_extract(value,'$.usage.cacheCreationTokens') AS INTEGER),0)+CAST(sqlc.arg(cache_creation_tokens) AS INTEGER)
+)
+WHERE id=sqlc.arg(id);
 -- name: InsertWorkEvidence :execrows
 INSERT INTO work_item_evidence(work_item_id,event_id,kind,created_at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING;
 -- name: WorkEvidence :many

@@ -15,6 +15,7 @@ import { taskSummaryPath, type TaskSummary } from '../collaboration/api';
 import type { Agent, WorkspaceStatus } from '../workspace/api';
 import type { AutomationPolicy } from '../automation/api';
 import { Report } from '../../shared/content/Report';
+import { formatTokenUsage } from '../../shared/content/tokenUsage';
 import { useElapsedLabel } from '../../shared/content/useElapsed';
 import { WorkItemActivity } from './WorkItemActivity';
 import { WorkItemRecords } from './WorkItemRecords';
@@ -306,6 +307,7 @@ export function WorkItemDetail({
     item?.execution?.updatedAt,
     Boolean(item?.activeTaskId && item.execution?.activeRunId),
   );
+  const tokenLabel = formatTokenUsage(item?.usage);
   const requestCountLabel =
     item?.activeTaskId && item.usage.modelRequests > 0
       ? item.budget.maxModelRequests > 0
@@ -375,6 +377,7 @@ export function WorkItemDetail({
                     {displayStatus}
                     {workAgent && ` · ${workAgent}`}
                     {requestCountLabel && ` · ${requestCountLabel}`}
+                    {tokenLabel && ` · ${tokenLabel}`}
                     {elapsed && ` · ${elapsed}`}
                   </span>
                 )}

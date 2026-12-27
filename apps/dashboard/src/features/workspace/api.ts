@@ -1,4 +1,5 @@
 import type { RunStatus } from '../../shared/api/runStatus';
+import type { TokenUsage } from '../../shared/content/tokenUsage';
 import { request } from '../../shared/api/http';
 import type { Environment, EnvironmentCheck } from '../library/resource';
 
@@ -133,6 +134,7 @@ export interface Run {
   timeoutSeconds: number;
   sessionGeneration: number;
   published: boolean;
+  tokenUsage?: TokenUsage;
 }
 
 // Discussion uses metadata only. Execution output, frozen inputs and complete
@@ -158,6 +160,7 @@ export type RunTimeline = Pick<
   | 'published'
   | 'checksDeferred'
   | 'testExitCode'
+  | 'tokenUsage'
   | 'sessionMode'
   | 'sessionGeneration'
 > & {

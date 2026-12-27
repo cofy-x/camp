@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
@@ -39,34 +40,35 @@ type RunTimelineEnvironment struct {
 // RunTimeline contains only display facts. Execution inputs and original file
 // bytes remain with the full Run and immutable resource readers.
 type RunTimeline struct {
-	ID                string                  `json:"id"`
-	RoomID            string                  `json:"roomId"`
-	ThreadRootID      string                  `json:"threadRootId"`
-	OriginMessageID   string                  `json:"originMessageId"`
-	AgentID           string                  `json:"agentId"`
-	ResourceID        string                  `json:"resourceId"`
-	TaskID            string                  `json:"taskId,omitempty"`
-	WorkItemID        string                  `json:"workItemId,omitempty"`
-	RunnerID          string                  `json:"runnerId"`
-	RunnerName        string                  `json:"runnerName"`
-	Status            string                  `json:"status"`
-	CreatedAt         string                  `json:"createdAt"`
-	UpdatedAt         string                  `json:"updatedAt"`
-	FinishedAt        string                  `json:"finishedAt"`
-	SessionMode       string                  `json:"sessionMode"`
-	SessionGeneration int64                   `json:"sessionGeneration"`
-	WaitingReason     string                  `json:"waitingReason,omitempty"`
-	Error             string                  `json:"error"`
-	ResultCommit      string                  `json:"resultCommit"`
-	Published         bool                    `json:"published"`
-	ChecksDeferred    bool                    `json:"checksDeferred"`
-	TestExitCode      *int                    `json:"testExitCode"`
-	AgentSnapshot     RunTimelineAgent        `json:"agentSnapshot"`
-	Environment       *RunTimelineEnvironment `json:"environment"`
-	Checks            []RunTimelineCheck      `json:"checks"`
-	Files             []RunTimelineFile       `json:"files"`
-	FileCount         int                     `json:"fileCount"`
-	FilesLimited      bool                    `json:"filesLimited"`
+	ID                string                    `json:"id"`
+	RoomID            string                    `json:"roomId"`
+	ThreadRootID      string                    `json:"threadRootId"`
+	OriginMessageID   string                    `json:"originMessageId"`
+	AgentID           string                    `json:"agentId"`
+	ResourceID        string                    `json:"resourceId"`
+	TaskID            string                    `json:"taskId,omitempty"`
+	WorkItemID        string                    `json:"workItemId,omitempty"`
+	RunnerID          string                    `json:"runnerId"`
+	RunnerName        string                    `json:"runnerName"`
+	Status            string                    `json:"status"`
+	CreatedAt         string                    `json:"createdAt"`
+	UpdatedAt         string                    `json:"updatedAt"`
+	FinishedAt        string                    `json:"finishedAt"`
+	SessionMode       string                    `json:"sessionMode"`
+	SessionGeneration int64                     `json:"sessionGeneration"`
+	WaitingReason     string                    `json:"waitingReason,omitempty"`
+	Error             string                    `json:"error"`
+	ResultCommit      string                    `json:"resultCommit"`
+	Published         bool                      `json:"published"`
+	ChecksDeferred    bool                      `json:"checksDeferred"`
+	TestExitCode      *int                      `json:"testExitCode"`
+	AgentSnapshot     RunTimelineAgent          `json:"agentSnapshot"`
+	Environment       *RunTimelineEnvironment   `json:"environment"`
+	Checks            []RunTimelineCheck        `json:"checks"`
+	Files             []RunTimelineFile         `json:"files"`
+	FileCount         int                       `json:"fileCount"`
+	FilesLimited      bool                      `json:"filesLimited"`
+	TokenUsage        *orchestration.TokenUsage `json:"tokenUsage,omitempty"`
 }
 type roomRunTimelineCursor struct {
 	Room      string `json:"room"`
@@ -202,7 +204,17 @@ func (s *Store) GetRunSummary(ctx context.Context, id string) (RunTimeline, erro
 	if err != nil {
 		return RunTimeline{}, missing(err, "The run")
 	}
-	return decodeRunSummary(row.Metadata, row.WorkItemID)
+	item, err := decodeRunSummary(row.Metadata, row.WorkItemID)
+	if err != nil {
+		return item, err
+	}
+	if row.TokenUsage != "" {
+		var usage orchestration.TokenUsage
+		if json.Unmarshal([]byte(row.TokenUsage), &usage) == nil && usage.NonZero() {
+			item.TokenUsage = &usage
+		}
+	}
+	return item, nil
 }
 
 func decodeRunSummary(raw, owner string) (RunTimeline, error) {

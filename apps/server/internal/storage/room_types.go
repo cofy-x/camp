@@ -157,6 +157,7 @@ type Run struct {
 	MaxSteps            int                               `json:"maxSteps"`
 	TimeoutSeconds      int                               `json:"timeoutSeconds"`
 	Published           bool                              `json:"published"`
+	TokenUsage          *orchestration.TokenUsage         `json:"tokenUsage,omitempty"`
 }
 type RunEvent struct {
 	RunID     string `json:"runId"`

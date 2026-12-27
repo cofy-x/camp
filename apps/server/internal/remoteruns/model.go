@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 )
 
 // modelProxy streams the Messages API without following redirects or retrying
@@ -126,14 +128,27 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	m.proxyCalls[id][callID] = cancel
 	m.mu.Unlock()
-	release := func() error {
+	var stream modelStreamCompletion
+	var nonStreamBuf []byte
+	streaming := false
+	nonStreamOverflow := false
+	currentUsage := func() orchestration.TokenUsage {
+		if streaming {
+			return stream.Usage()
+		}
+		if len(nonStreamBuf) == 0 || nonStreamOverflow {
+			return orchestration.TokenUsage{}
+		}
+		return parseMessagesUsage(nonStreamBuf)
+	}
+	release := func(usage orchestration.TokenUsage) error {
 		if released {
 			return nil
 		}
 		var err error
 		if modelStarted {
 			cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			err = m.store.EndAttemptModel(cleanup, id)
+			err = m.store.EndAttemptModelWithUsage(cleanup, id, usage)
 			stop()
 		}
 		m.mu.Lock()
@@ -146,7 +161,7 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 		return err
 	}
 	defer func() {
-		if err := release(); err != nil {
+		if err := release(currentUsage()); err != nil {
 			interrupt("release", "persistence_error", "The model response state could not be saved; the request was not retried.")
 		}
 	}()
@@ -191,7 +206,7 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	defer response.Body.Close()
 	contentType := response.Header.Get("Content-Type")
-	streaming := strings.Contains(contentType, "text/event-stream")
+	streaming = strings.Contains(contentType, "text/event-stream")
 	if streaming {
 		w.Header().Set("Content-Type", "text/event-stream")
 	} else {
@@ -208,7 +223,6 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(response.StatusCode)
 	_ = m.diagnostics.Record("connection:"+run.RuntimeKey, "ready", "A real model request reached the configured provider.")
 	buffer := make([]byte, 16<<10)
-	var stream modelStreamCompletion
 	for {
 		n, readErr := response.Body.Read(buffer)
 		if n > 0 {
@@ -219,10 +233,17 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 					// DSH can stop reading and issue its next request as soon as
 					// message_stop arrives. Persist completion and release the
 					// request slot before making that frame visible to it.
-					if err = release(); err != nil {
+					if err = release(stream.Usage()); err != nil {
 						interrupt("release", "persistence_error", "The model response state could not be saved; the request was not retried.")
 						return
 					}
+				}
+			} else if !nonStreamOverflow {
+				if len(nonStreamBuf)+n > 64<<10 {
+					nonStreamBuf = nil
+					nonStreamOverflow = true
+				} else {
+					nonStreamBuf = append(nonStreamBuf, buffer[:n]...)
 				}
 			}
 			output := buffer[:n]
@@ -320,6 +341,54 @@ type modelStreamCompletion struct {
 	event    string
 	overflow bool
 	lastCR   bool
+	usage    orchestration.TokenUsage
+}
+
+func (s *modelStreamCompletion) Usage() orchestration.TokenUsage { return s.usage }
+
+type anthropicUsage struct {
+	InputTokens              int64 `json:"input_tokens"`
+	OutputTokens             int64 `json:"output_tokens"`
+	CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
+}
+
+func (s *modelStreamCompletion) mergeUsage(u anthropicUsage) {
+	if u.InputTokens > s.usage.InputTokens {
+		s.usage.InputTokens = u.InputTokens
+	}
+	if u.OutputTokens > s.usage.OutputTokens {
+		s.usage.OutputTokens = u.OutputTokens
+	}
+	if u.CacheReadInputTokens > s.usage.CacheReadTokens {
+		s.usage.CacheReadTokens = u.CacheReadInputTokens
+	}
+	if u.CacheCreationInputTokens > s.usage.CacheCreationTokens {
+		s.usage.CacheCreationTokens = u.CacheCreationInputTokens
+	}
+}
+
+func parseMessagesUsage(raw []byte) orchestration.TokenUsage {
+	var body struct {
+		Usage anthropicUsage `json:"usage"`
+	}
+	if json.Unmarshal(raw, &body) != nil {
+		return orchestration.TokenUsage{}
+	}
+	var out orchestration.TokenUsage
+	if body.Usage.InputTokens > 0 {
+		out.InputTokens = body.Usage.InputTokens
+	}
+	if body.Usage.OutputTokens > 0 {
+		out.OutputTokens = body.Usage.OutputTokens
+	}
+	if body.Usage.CacheReadInputTokens > 0 {
+		out.CacheReadTokens = body.Usage.CacheReadInputTokens
+	}
+	if body.Usage.CacheCreationInputTokens > 0 {
+		out.CacheCreationTokens = body.Usage.CacheCreationInputTokens
+	}
+	return out
 }
 
 func (s *modelStreamCompletion) feed(chunk []byte) (int, bool) {
@@ -341,10 +410,26 @@ func (s *modelStreamCompletion) feed(chunk []byte) (int, bool) {
 		line := string(s.line)
 		s.line = s.line[:0]
 		if line == "" {
-			var event struct {
-				Type string `json:"type"`
+			complete := false
+			if !s.overflow && len(s.data) > 0 {
+				var event struct {
+					Type    string         `json:"type"`
+					Usage   anthropicUsage `json:"usage"`
+					Message struct {
+						Usage anthropicUsage `json:"usage"`
+					} `json:"message"`
+				}
+				if json.Unmarshal(s.data, &event) == nil {
+					switch event.Type {
+					case "message_start":
+						s.mergeUsage(event.Message.Usage)
+					case "message_delta":
+						s.mergeUsage(event.Usage)
+					case "message_stop":
+						complete = s.event == "" || s.event == "message_stop"
+					}
+				}
 			}
-			complete := !s.overflow && (s.event == "" || s.event == "message_stop") && json.Unmarshal(s.data, &event) == nil && event.Type == "message_stop"
 			s.data, s.event, s.overflow = s.data[:0], "", false
 			if complete {
 				end := offset + 1

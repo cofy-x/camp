@@ -147,6 +147,10 @@ export interface WorkItem extends WorkFilePage {
     reservedModelRequests: number;
     actions: number;
     followUps: number;
+    inputTokens?: number;
+    outputTokens?: number;
+    cacheReadTokens?: number;
+    cacheCreationTokens?: number;
   };
   evidence: { eventId: string; kind: string; createdAt: string }[];
   decisions: {

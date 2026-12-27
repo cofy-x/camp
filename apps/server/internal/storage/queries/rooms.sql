@@ -182,8 +182,11 @@ SELECT metadata FROM run_summary_metadata r WHERE r.room_id=sqlc.arg(room_id)
 ORDER BY r.created_at,r.id LIMIT sqlc.arg(page_limit);
 
 -- name: GetRunSummary :one
-SELECT r.metadata, CAST(coalesce(link.work_item_id,'') AS TEXT) AS work_item_id
+SELECT r.metadata,
+ CAST(coalesce(link.work_item_id,'') AS TEXT) AS work_item_id,
+ CAST(coalesce(json_extract(base.snapshot,'$.tokenUsage'),'') AS TEXT) AS token_usage
 FROM run_summary_metadata r
+JOIN runs base ON base.id=r.id
 LEFT JOIN work_item_tasks link ON link.task_id=json_extract(r.metadata,'$.taskId')
 WHERE r.id=?;
 

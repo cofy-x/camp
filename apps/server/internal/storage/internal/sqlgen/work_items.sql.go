@@ -9,6 +9,37 @@ import (
 	"context"
 )
 
+const addWorkItemTokens = `-- name: AddWorkItemTokens :exec
+UPDATE work_items
+SET value=json_set(
+ value,
+ '$.usage.inputTokens', COALESCE(CAST(json_extract(value,'$.usage.inputTokens') AS INTEGER),0)+CAST(?1 AS INTEGER),
+ '$.usage.outputTokens', COALESCE(CAST(json_extract(value,'$.usage.outputTokens') AS INTEGER),0)+CAST(?2 AS INTEGER),
+ '$.usage.cacheReadTokens', COALESCE(CAST(json_extract(value,'$.usage.cacheReadTokens') AS INTEGER),0)+CAST(?3 AS INTEGER),
+ '$.usage.cacheCreationTokens', COALESCE(CAST(json_extract(value,'$.usage.cacheCreationTokens') AS INTEGER),0)+CAST(?4 AS INTEGER)
+)
+WHERE id=?5
+`
+
+type AddWorkItemTokensParams struct {
+	InputTokens         int64
+	OutputTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+	ID                  string
+}
+
+func (q *Queries) AddWorkItemTokens(ctx context.Context, arg AddWorkItemTokensParams) error {
+	_, err := q.db.ExecContext(ctx, addWorkItemTokens,
+		arg.InputTokens,
+		arg.OutputTokens,
+		arg.CacheReadTokens,
+		arg.CacheCreationTokens,
+		arg.ID,
+	)
+	return err
+}
+
 const cancelWorkTimers = `-- name: CancelWorkTimers :exec
 UPDATE work_item_timers SET status='cancelled' WHERE work_item_id=? AND status='pending'
 `

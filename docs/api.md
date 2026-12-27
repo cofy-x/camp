@@ -519,6 +519,8 @@ GET `/api/settings/readiness` refreshes model configuration, revision-specific p
 
 Admin POST `/api/settings/models/test` sends one bounded non-streaming Messages probe (at most 16 output tokens and 15 seconds, no redirects or retries) using the current private Server model configuration. It records and returns the safe revision-specific `connection` diagnostic without exposing credentials or raw upstream error bodies. Unconfigured keys return `model_unconfigured` (400).
 
+Run responses (`GET /api/runs/{id}` and `?view=summary`) and Work item `usage` include optional `tokenUsage` / token counters (`inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheCreationTokens`) observed from provider Messages responses. Zero-value historical records omit those fields. Token accounting does not increment the Work item revision and is informational rather than a billing cap.
+
 ## Runners and source snapshots
 
 Members list Runners and create their own enrollment credentials. Owner/admin controls personal machine changes, grants and source import. Team defaults and Room routes require an administrator. Metadata exposes no machine/model secrets; enrollment tokens are returned once, with revocable metadata retained. Creating, consuming or revoking an enrollment atomically emits `runner_enrollment.updated` with its identity, never its token or token hash.
