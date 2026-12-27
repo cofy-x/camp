@@ -1,0 +1,22 @@
+work,run,task,agent,runner,submitted_local,attempt_created_local,last_update_local,status,baseline_commit,baseline_tree,result_commit,result_tree,run_file_count,published,model_events,tool_calls,tool_results
+W1,3eca6121,a861bc6f,Lin’s Assistant,Bench,08:57:45.182,08:57:45.192,08:58:04.116,succeeded,b88cb406,4b825dc6,2e2dd763,8bbdff67,1,1,6,6,6
+Discussion,bcfc9544,,Lin’s Assistant,Bench,08:58:00.497,08:58:04.119,08:58:12.205,succeeded,2e2dd763,8bbdff67,186c906b,8bbdff67,0,1,1,0,0
+Discussion,65c70b47,,Lin’s Assistant,Bench,08:58:21.629,08:58:21.632,08:58:26.906,succeeded,186c906b,8bbdff67,ee67472a,8bbdff67,0,1,1,0,0
+W2,47e942e7,7408b307,Lin’s Assistant,Bench,08:58:46.579,08:58:46.587,08:58:55.701,succeeded,ee67472a,8bbdff67,dcf7808c,8bbdff67,0,0,1,1,1
+W2,6b703788,7408b307,Lin’s Assistant,Bench,08:59:55.208,08:59:55.216,09:00:54.913,succeeded,dcf7808c,8bbdff67,03fac2c5,4a6f6d4c,1,1,5,5,5
+W3,5ac55940,5aa8ea26,Lin’s Assistant,Bench,09:00:25.191,09:00:54.917,09:02:17.716,succeeded,4445ab3b,700f9fa3,46ea3dcc,22d0cbc9,2,0,8,13,13
+W4,3bd72f84,a388c409,Lin’s Assistant,Bench,09:00:26.524,09:02:17.720,09:04:19.720,succeeded,96243786,be402ea7,d424ea9f,315f07f6,1,1,10,14,14
+W3,791c5ff3,5aa8ea26,Auditor,Bench,09:02:17.716,09:04:19.724,09:05:33.609,succeeded,46ea3dcc,22d0cbc9,,,0,0,3,7,7
+W5,cf7865d8,ce25c396,Lin’s Assistant,Bench,09:02:35.117,09:05:33.613,09:06:00.210,succeeded,03fac2c5,4a6f6d4c,7d91f66e,59dab207,1,1,6,6,6
+W3,4021925b,5aa8ea26,Lin’s Assistant,Bench,09:05:33.610,09:06:00.213,09:06:15.830,succeeded,46ea3dcc,22d0cbc9,4c809482,22d0cbc9,0,1,2,6,6
+W6,55307f35,f3e8a26e,Lin’s Assistant,Bench,09:06:54.426,09:07:21.833,09:07:47.564,succeeded,d1c62a32,30d19095,1963234d,539834aa,1,1,5,6,6
+W7,fba0a2b3,048c523a,Lin’s Assistant,Bench,09:07:07.091,09:07:47.568,09:08:18.972,succeeded,4c809482,22d0cbc9,9be4be4c,6bbed245,3,1,6,15,15
+W8,cba5bca9,b89cdd33,Editor,Twin,09:08:09.672,09:08:09.678,09:08:25.850,cancelled,7d91f66e,59dab207,ba26f392,59dab207,0,0,2,3,3
+W6,b07c9ad8,0d82dc94,Lin’s Assistant,Bench,09:08:46.255,09:08:46.261,09:09:22.867,succeeded,1963234d,539834aa,e58d00f2,6427983b,1,1,7,12,12
+W9,5a7e5fd1,0cdc3dc9,Editor,Twin,09:09:08.203,09:09:08.208,09:09:23.093,interrupted,7d91f66e,59dab207,,,0,0,2,4,1
+W9,aabda7dc,0cdc3dc9,Editor,Twin,09:09:50.219,09:09:50.224,09:10:20.025,interrupted,7d91f66e,59dab207,,,0,0,5,5,5
+W10,f417b942,ab3c863f,Lin’s Assistant,Bench,09:10:03.167,09:10:03.173,09:10:39.765,succeeded,9be4be4c,6bbed245,26f5cd92,42082a1c,1,1,6,9,9
+W9,2e09d51e,0cdc3dc9,Editor,Twin,09:10:56.765,09:10:56.778,09:11:27.336,succeeded,7d91f66e,59dab207,37435456,12168a6a,1,1,5,6,6
+W11,09ab706a,547da20d,Editor,Twin,09:13:29.326,09:13:29.333,09:13:58.725,succeeded,37435456,12168a6a,e27d3dfd,02f0c50e,1,1,5,7,7
+W12,25bd713a,6c1ed5ad,Editor,Twin,09:13:30.612,09:13:58.728,09:14:20.136,succeeded,e58d00f2,6427983b,1fff908c,6544583d,1,1,4,6,6
+W13,437f680e,81160c77,Tester,Twin,09:13:31.878,09:13:31.885,09:14:27.609,succeeded,26f5cd92,42082a1c,,,0,0,3,8,8

@@ -1,0 +1,47 @@
+# January repair café plan — recommendation to the chair
+
+**Recommendation:** Open **East Hall only** in January, within the $250 cap. Do not add West Hall this month.
+
+## 1. Corrected figures (reconciliation)
+
+The first export in `01-pilot.md` showed 102 November reservations. `02-correction.md` corrects that: 6 reservations were duplicate rows from a sync retry and none was counted as completed.
+
+- November (corrected): **96 reservations, 85 completed visits, 120 slots** (`02-correction.md`).
+- October (unchanged): **84 of 120 slots filled, 72 visits** (`01-pilot.md`, `02-correction.md`).
+
+Per `02-correction.md`, do not mix reservation and attendance rates; the required metric is completed visits per available slot.
+
+## 2. Completed visits per available slot
+
+| Month | Reservations | Completed visits | Available slots | Visits per slot |
+|---|---|---|---|---|
+| October | 84 | 72 | 120 | 72 / 120 = **60.0%** |
+| November (corrected) | 96 | 85 | 120 | 85 / 120 = **70.8%** |
+
+November improved by **13 visits** (+10.8 percentage points) with the same two volunteer shifts (`01-pilot.md`). Using the corrected 96 reservations, November's reservation rate is 96 / 120 = 80.0%, but that is separate from the 70.8% attendance metric.
+
+## 3. Budget arithmetic (`03-costs.md`)
+
+- Committee cap for January: **$250**
+- East Hall: **$180** (includes reminder texts)
+- West Hall additional: **$110** (includes training)
+
+| Option | Arithmetic | Result |
+|---|---|---|
+| East Hall only | $180 | **Within cap; $70 remains** |
+| East + West Hall | $180 + $110 = **$290** | **$40 over cap** |
+
+Both halls exceed the cap by $40, so East Hall only is the only fundable option. Volunteers requested fewer reminder calls (`01-pilot.md`); the $180 East Hall figure already covers reminder texts (`03-costs.md`).
+
+## 4. Risks, mitigations and dated owners
+
+| Risk | Mitigation / action | Owner | Date |
+|---|---|---|---|
+| Retry can still duplicate reservations (`04-operations.md`) | Test the retry fix; manual reconciliation until demonstrated | Sam (fix test) | by **6 Jan 2027** |
+| Duplicate rows inflate East Hall counts until fix is proven | Reconcile East Hall manually every Friday | Mira | Fridays, starting **15 Jan 2027** (first Friday after the 9 Jan reopen) |
+| West Hall would need the same reconciliation but no volunteer has agreed | Do not open West Hall in January | Chair (approve plan) | **29 Dec 2026** |
+| Both halls would overspend the cap | East Hall only ($180 ≤ $250) | Chair (approve plan) | **29 Dec 2026** |
+| No guaranteed funding beyond January (`03-costs.md`) | Commit only January costs; no recurring West Hall spend | Chair (approve plan) | **29 Dec 2026** |
+| Committee needs visit-rate visibility | Report completed visits per available slot | Plan author | **31 Jan 2027** |
+
+**Key dates:** chair approves plan **29 Dec 2026** (`03-costs.md`); Sam tests fix by **6 Jan 2027** (`04-operations.md`); East Hall reopens **9 Jan 2027** (`04-operations.md`); committee report due **31 Jan 2027** (`04-operations.md`).

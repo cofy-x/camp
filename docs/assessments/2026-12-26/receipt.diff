@@ -1,0 +1,27 @@
+diff --git a/receipt.js b/receipt.js
+index 19288b2..607f734 100644
+--- a/receipt.js
++++ b/receipt.js
+@@ -1,8 +1,7 @@
+ function totalDue(prices, discountPercent = 0) {
+-  return prices.reduce((due, price) => {
+-    const savings = Math.round(price * discountPercent / 100);
+-    return due + price - savings;
+-  }, 0);
++  const subtotal = prices.reduce((sum, price) => sum + price, 0);
++  const discount = Math.round(subtotal * discountPercent / 100);
++  return subtotal - discount;
+ }
+ 
+ module.exports = { totalDue };
+diff --git a/receipt.test.js b/receipt.test.js
+index bbab745..6a4cdad 100644
+--- a/receipt.test.js
++++ b/receipt.test.js
+@@ -8,3 +8,6 @@ test('full scholarship', () => assert.equal(totalDue([499, 899], 100), 0));
+ test('two introductory tickets with a ten percent voucher', () => {
+   assert.equal(totalDue([995, 995], 10), 1791);
+ });
++test('half-cent discount rounds up on the combined subtotal', () => {
++  assert.equal(totalDue([1, 1, 1], 50), 1);
++});
