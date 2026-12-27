@@ -59,6 +59,7 @@ export type NavigationTarget =
       path?: string;
       contextRoomId?: string;
       commit?: string;
+      compareCommit?: string;
       requestReview?: true;
       fromWorkId?: string;
       createDocument?: true;

@@ -78,7 +78,6 @@ export function useDesktopGestures({
   const [marquee, setMarquee] = useState<Bounds | null>(null);
   const [trashHover, setTrashHover] = useState(false);
   const desktopRef = useRef<HTMLDivElement>(null);
-  const lastTouch = useRef<{ id: string; time: number } | null>(null);
   const lastTouchActivation = useRef<{ id: string; time: number } | null>(null);
   const positions = useMemo(
     () =>
@@ -296,14 +295,8 @@ export function useDesktopGestures({
         } else {
           if (!additive) setSelection([icon.id]);
           if (event.pointerType === 'touch') {
-            if (
-              lastTouch.current?.id === icon.id &&
-              Date.now() - lastTouch.current.time < 450
-            ) {
-              lastTouchActivation.current = { id: icon.id, time: Date.now() };
-              openIcon(icon);
-              lastTouch.current = null;
-            } else lastTouch.current = { id: icon.id, time: Date.now() };
+            lastTouchActivation.current = { id: icon.id, time: Date.now() };
+            openIcon(icon);
           }
         }
       },

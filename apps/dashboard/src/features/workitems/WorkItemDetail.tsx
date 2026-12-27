@@ -15,6 +15,7 @@ import { taskSummaryPath, type TaskSummary } from '../collaboration/api';
 import type { Agent, WorkspaceStatus } from '../workspace/api';
 import type { AutomationPolicy } from '../automation/api';
 import { Report } from '../../shared/content/Report';
+import { useElapsedLabel } from '../../shared/content/useElapsed';
 import { WorkItemActivity } from './WorkItemActivity';
 import { WorkItemRecords } from './WorkItemRecords';
 import { RelatedWork } from './RelatedWork';
@@ -301,6 +302,17 @@ export function WorkItemDetail({
     selectedView === 'overview',
   );
 
+  const elapsed = useElapsedLabel(
+    item?.execution?.updatedAt,
+    Boolean(item?.activeTaskId && item.execution?.activeRunId),
+  );
+  const requestCountLabel =
+    item?.activeTaskId && item.usage.modelRequests > 0
+      ? item.budget.maxModelRequests > 0
+        ? `${item.usage.modelRequests}/${item.budget.maxModelRequests} requests`
+        : `${item.usage.modelRequests} requests`
+      : '';
+
   return (
     <section aria-label="Work item detail" className="work-item-detail">
       <div className="workspace-panel-heading">
@@ -362,6 +374,8 @@ export function WorkItemDetail({
                   >
                     {displayStatus}
                     {workAgent && ` · ${workAgent}`}
+                    {requestCountLabel && ` · ${requestCountLabel}`}
+                    {elapsed && ` · ${elapsed}`}
                   </span>
                 )}
               </div>
@@ -389,6 +403,7 @@ export function WorkItemDetail({
                       )
                     )}
                     <Button
+                      variant="text"
                       disabled={operation.blocked}
                       onClick={() =>
                         void operation.act(

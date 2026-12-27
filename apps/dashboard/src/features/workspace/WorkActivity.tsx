@@ -1,5 +1,6 @@
 import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { isActiveRun } from '../../shared/api/runStatus';
+import { useElapsedLabel } from '../../shared/content/useElapsed';
 import { useRead } from '../../shared/reads/useRead';
 import type { Run, RunActivityWindow } from './api';
 import { summarizeActivity } from './activity';
@@ -7,10 +8,11 @@ import { summarizeActivity } from './activity';
 export function WorkActivity({
   run,
 }: {
-  run: Pick<Run, 'id' | 'status' | 'waitingReason'>;
+  run: Pick<Run, 'id' | 'status' | 'waitingReason'> & { createdAt?: string };
 }) {
   const queued = run.status === 'queued';
   const active = isActiveRun(run);
+  const elapsed = useElapsedLabel(run.createdAt, active);
   const activity = useRead<RunActivityWindow>(
     `/runs/${encodeURIComponent(run.id)}/activity?limit=6`,
     { enabled: !queued && active },
@@ -26,17 +28,18 @@ export function WorkActivity({
         : run.status === 'cancelling'
           ? 'Stopping work and cleaning up'
           : '';
+  const statusText = isRunnerResultStatus(run.status)
+    ? 'Work ended.'
+    : stage ||
+      latest?.label ||
+      (queued
+        ? run.waitingReason || 'Waiting for the Server to schedule this turn…'
+        : 'Waiting for Agent activity…');
   return (
     <div className="workspace-work-activity">
       <p>
-        {isRunnerResultStatus(run.status)
-          ? 'Work ended.'
-          : stage ||
-            latest?.label ||
-            (queued
-              ? run.waitingReason ||
-                'Waiting for the Server to schedule this turn…'
-              : 'Waiting for Agent activity…')}
+        {statusText}
+        {elapsed && ` · ${elapsed}`}
       </p>
       {active && !stage && latest?.detail && <code>{latest.detail}</code>}
       {recent.length > 0 && (

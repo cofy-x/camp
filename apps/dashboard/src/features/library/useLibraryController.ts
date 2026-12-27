@@ -118,6 +118,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     resourceId: string;
     path: string;
   } | null>(null);
+  const [pendingCompareCommit, setPendingCompareCommit] = useState('');
   const [error, setError] = useState('');
   const libraryRead = useRead<LibraryListing>('/library');
   const { resources, rooms } = libraryRead.data ?? emptyListing;
@@ -361,7 +362,10 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     if (intent.resourceId) {
       setResourceId(intent.resourceId);
       setEditor(null);
-      setHistory(false);
+      setHistory(Boolean(intent.compareCommit));
+      setPendingCompareCommit(intent.compareCommit ?? '');
+    } else {
+      setPendingCompareCommit('');
     }
     if (intent.path) setPath(intent.path);
     if (
@@ -423,6 +427,28 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     requestReview,
     environmentOpen,
   ]);
+  useEffect(() => {
+    if (!pendingCompareCommit || !history || comparison) return;
+    if (!historyRead.data) return;
+    const match = historyRead.data.publications.find(
+      (item) =>
+        item.resourceId === resourceId &&
+        item.commit === pendingCompareCommit &&
+        item.previousCommit,
+    );
+    setPendingCompareCommit('');
+    if (match) setComparison(match);
+  }, [
+    pendingCompareCommit,
+    history,
+    comparison,
+    historyRead.data,
+    resourceId,
+    setComparison,
+  ]);
+  useEffect(() => {
+    if (!history) setPendingCompareCommit('');
+  }, [history]);
   useEffect(() => {
     selectedResource.current = resourceId;
   }, [resourceId]);
@@ -489,6 +515,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     setEnvironmentOpen(false);
     setVersion(null);
     setComparison(null);
+    setPendingCompareCommit('');
     if (id === resourceId) {
       setEditor(null);
       setHistory(false);
@@ -773,6 +800,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     setRequestReview(null);
     setVersion(null);
     setComparison(null);
+    setPendingCompareCommit('');
     setResourceId(resource.id);
     setHistory(false);
     setEditor({

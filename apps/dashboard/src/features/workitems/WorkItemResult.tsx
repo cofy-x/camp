@@ -49,13 +49,14 @@ export function WorkItemResult({
   const directFile =
     onlyFile && !deleted(onlyFile.status) && !result.filesLimited;
 
-  function open(path?: string, requestReview?: true) {
+  function open(path?: string, requestReview?: true, compareCommit?: string) {
     if (!result) return;
     void team.navigate({
       app: 'library',
       fromWorkId: item.id,
       resourceId: result.resourceId,
       commit: result.commit,
+      compareCommit,
       path,
       contextRoomId: item.roomId,
       requestReview,
@@ -122,6 +123,14 @@ export function WorkItemResult({
                     : 'Human review…'}
                 </Button>
               )}
+            {changes > 0 && result.published && (
+              <Button
+                variant="text"
+                onClick={() => open(undefined, undefined, result.commit)}
+              >
+                View diff
+              </Button>
+            )}
             {!directFile && (
               <Button variant="text" onClick={() => open()}>
                 Open files

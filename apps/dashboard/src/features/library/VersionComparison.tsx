@@ -1,8 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
 import { libraryApi, type Publication } from './api';
+import { parseUnifiedDiff, type DiffFile } from './diffParser';
 import { readBoundedText } from './textFile';
 import { publicationAuthorLabel } from './versionPresentation';
+
+const statusLabels: Record<DiffFile['status'], string> = {
+  added: 'Added',
+  deleted: 'Deleted',
+  modified: 'Changed',
+  renamed: 'Renamed',
+};
 
 export function VersionComparison({
   resourceId,
@@ -42,7 +50,22 @@ export function VersionComparison({
       });
     return () => controller.abort();
   }, [url]);
-  const lines = text?.split('\n') ?? [];
+  const lines = useMemo(() => text?.split('\n') ?? [], [text]);
+  const files = useMemo(
+    () => (text && lines.length <= 10000 ? parseUnifiedDiff(text) : []),
+    [text, lines.length],
+  );
+  const totals = useMemo(
+    () =>
+      files.reduce(
+        (acc, file) => ({
+          additions: acc.additions + file.additions,
+          deletions: acc.deletions + file.deletions,
+        }),
+        { additions: 0, deletions: 0 },
+      ),
+    [files],
+  );
   return (
     <section className="camp-version-comparison">
       <div className="camp-section-heading">
@@ -58,7 +81,11 @@ export function VersionComparison({
         <a className="camp-link" href={url} download>
           Download Patch
         </a>
-        <span>Git diff · .patch</span>
+        <span>
+          {files.length > 0
+            ? `${files.length} ${files.length === 1 ? 'file' : 'files'} changed · +${totals.additions} −${totals.deletions}`
+            : 'Git diff · .patch'}
+        </span>
       </div>
       {error && (
         <p className="app-error" role="alert">
@@ -74,24 +101,79 @@ export function VersionComparison({
           Showing the first 10,000 lines. Download the patch for all changes.
         </p>
       )}
-      {text && (
-        <pre aria-label="Version differences">
-          {lines.slice(0, 10000).map((line, index) => (
-            <span
-              key={index}
-              className={
-                line.startsWith('+') && !line.startsWith('+++')
-                  ? 'is-addition'
-                  : line.startsWith('-') && !line.startsWith('---')
-                    ? 'is-deletion'
-                    : ''
-              }
+      {files.length > 0 ? (
+        <div className="camp-diff-files" aria-label="Version differences">
+          {files.map((file) => (
+            <details
+              key={`${file.status}:${file.oldPath ?? ''}:${file.path}`}
+              className="camp-diff-file"
+              open
             >
-              {line}
-              {'\n'}
-            </span>
+              <summary>
+                <span className="camp-diff-file-path">
+                  {file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
+                </span>
+                <span className="camp-diff-file-meta">
+                  <span className={`camp-diff-badge is-${file.status}`}>
+                    {statusLabels[file.status]}
+                  </span>
+                  {!file.binary &&
+                    (file.additions > 0 || file.deletions > 0) && (
+                      <span className="camp-diff-counts">
+                        {file.additions > 0 && (
+                          <span className="is-add">+{file.additions}</span>
+                        )}
+                        {file.deletions > 0 && (
+                          <span className="is-del">−{file.deletions}</span>
+                        )}
+                      </span>
+                    )}
+                </span>
+              </summary>
+              {file.binary ? (
+                <p className="camp-diff-note">
+                  Binary file changed. Download the patch or open the file to
+                  inspect it.
+                </p>
+              ) : file.hunks.length === 0 ? (
+                <p className="camp-diff-note">No text line changes.</p>
+              ) : (
+                <div className="camp-diff-scroll">
+                  <table className="camp-diff-table">
+                    <tbody>
+                      {file.hunks.map((hunk, hunkIndex) => (
+                        <HunkRows
+                          key={`${hunkIndex}:${hunk.header}`}
+                          hunk={hunk}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </details>
           ))}
-        </pre>
+        </div>
+      ) : (
+        text && (
+          <pre aria-label="Version differences">
+            {lines.slice(0, 10000).map((line, index) => (
+              <span
+                key={index}
+                className={
+                  line.startsWith('+') && !line.startsWith('+++')
+                    ? 'is-addition'
+                    : line.startsWith('-') && !line.startsWith('---')
+                      ? 'is-deletion'
+                      : ''
+                }
+              >
+                {line}
+                {'\n'}
+              </span>
+            ))}
+          </pre>
+        )
       )}
       <details>
         <summary>Exact versions</summary>
@@ -107,5 +189,46 @@ export function VersionComparison({
         </dl>
       </details>
     </section>
+  );
+}
+
+function HunkRows({ hunk }: { hunk: DiffFile['hunks'][number] }) {
+  return (
+    <>
+      <tr className="camp-diff-hunk">
+        <td colSpan={3}>{hunk.header}</td>
+      </tr>
+      {hunk.lines.map((line, index) => (
+        <tr
+          key={index}
+          className={
+            line.kind === 'addition'
+              ? 'is-addition'
+              : line.kind === 'deletion'
+                ? 'is-deletion'
+                : line.kind === 'meta'
+                  ? 'is-meta'
+                  : undefined
+          }
+        >
+          <td className="camp-diff-ln" aria-hidden="true">
+            {line.oldLine ?? ''}
+          </td>
+          <td className="camp-diff-ln" aria-hidden="true">
+            {line.newLine ?? ''}
+          </td>
+          <td className="camp-diff-code">
+            <span className="camp-diff-sigil" aria-hidden="true">
+              {line.kind === 'addition'
+                ? '+'
+                : line.kind === 'deletion'
+                  ? '-'
+                  : ' '}
+            </span>
+            {line.text}
+          </td>
+        </tr>
+      ))}
+    </>
   );
 }

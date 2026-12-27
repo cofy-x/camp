@@ -117,7 +117,17 @@ function WorkFields({
         }
       : {}),
     goal:
-      draft.value?.goal ?? sourceMessage?.content ?? sourceEvent?.preview ?? '',
+      draft.value?.goal ??
+      (sourceMessage?.content
+        ? sourceMessage.content
+            .replace(/^\s*#{1,6}\s+/gm, '')
+            .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+            .replace(/`([^`\n]+)`/g, '$1')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim()
+        : undefined) ??
+      sourceEvent?.preview ??
+      '',
   };
   const delegating = !collapsed && Boolean(baseValues.delegate);
   const settings = useWorkDefaults(
