@@ -17,17 +17,28 @@ export function AgentResult({
   onReference: (reference: Reference) => void;
 }) {
   const result = run && isRunnerResultStatus(run.status) ? run : undefined;
+  const count = result?.fileCount ?? result?.files?.length ?? 0;
+  const plainReply =
+    result?.status === 'succeeded' &&
+    !result.taskId &&
+    !count &&
+    !result.checksDeferred &&
+    !result.environment?.checks?.length &&
+    !result.checks?.length &&
+    result.testExitCode === null;
   const details = (
     <>
       {result && (
         <div className="workspace-result-facts">
-          <strong>{runFilesLabel(result)}</strong>
-          <span>Checks: {runChecksLabel(result)}</span>
+          {!plainReply && (
+            <>
+              <strong>{runFilesLabel(result)}</strong>
+              <span>Checks: {runChecksLabel(result)}</span>
+            </>
+          )}
           <Button variant="text" onClick={() => onInspect(result.id)}>
             Details
-            {(result.fileCount ?? result.files?.length)
-              ? ` · ${result.fileCount ?? result.files.length} ${(result.fileCount ?? result.files.length) === 1 ? 'file' : 'files'}`
-              : ''}
+            {count ? ` · ${count} ${count === 1 ? 'file' : 'files'}` : ''}
           </Button>
         </div>
       )}

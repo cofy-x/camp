@@ -11,10 +11,11 @@ func TestAutomationCancellationPreservesAnotherTasksPendingThreadRequest(t *test
 	testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	first := startTask(t, s, actor, room, writer)
 	second := startTask(t, s, actor, room, writer)
+	root := sharedRoomThread(t, s, actor, room)
 	for _, task := range []CollaborationTask{first, second} {
-		subscribeTaskTest(t, s, actor, task, "room", room.ID+":room")
+		subscribeTaskTest(t, s, actor, task, "room", room.ID+":"+root)
 	}
-	request := sendAutomationDiscussion(t, s, actor, room, "Start a separate third task to prepare a different document.")
+	request := sendAutomationReply(t, s, actor, room, root, "Start a separate third task to prepare a different document.")
 	before, err := s.GetTask(ctx, second.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -56,10 +57,11 @@ func TestAutomationCancellationInvalidatesRunningAssessmentWithAnotherFollower(t
 	testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	first := startTask(t, s, actor, room, writer)
 	second := startTask(t, s, actor, room, writer)
+	root := sharedRoomThread(t, s, actor, room)
 	for _, task := range []CollaborationTask{first, second} {
-		subscribeTaskTest(t, s, actor, task, "room", room.ID+":room")
+		subscribeTaskTest(t, s, actor, task, "room", room.ID+":"+root)
 	}
-	sendAutomationDiscussion(t, s, actor, room, "A request evaluated with both tasks still active.")
+	sendAutomationReply(t, s, actor, room, root, "A request evaluated with both tasks still active.")
 	candidate := claimAutomation(t, s)
 	first, err := s.GetTask(ctx, first.ID)
 	if err != nil {
@@ -76,7 +78,7 @@ func TestAutomationCancellationInvalidatesRunningAssessmentWithAnotherFollower(t
 		t.Fatal("changed task routing did not invalidate the running assessment", row.Status, err)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 2)
-	request := sendAutomationDiscussion(t, s, actor, room, "A new independent request after the cancellation.")
+	request := sendAutomationReply(t, s, actor, room, root, "A new independent request after the cancellation.")
 	next := claimAutomation(t, s)
 	if len(next.Events) != 1 || next.Events[0].ID != "room:"+request.Message.ID {
 		t.Fatal("new intake replayed the old assessment or lost fresh authorization", next.Events)
@@ -92,8 +94,9 @@ func TestAutomationCancellationKeepsCutoffWhenOtherSubscriberHasFinished(t *test
 	testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	second := startTask(t, s, actor, room, writer)
 	first := startTask(t, s, actor, room, writer)
+	root := sharedRoomThread(t, s, actor, room)
 	for _, task := range []CollaborationTask{first, second} {
-		subscribeTaskTest(t, s, actor, task, "room", room.ID+":room")
+		subscribeTaskTest(t, s, actor, task, "room", room.ID+":"+root)
 	}
 	finishTaskTestRound(t, s, second, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "The second goal is complete."})
 	if err := s.ReconcileTask(ctx, second.ID); err != nil {
@@ -103,7 +106,7 @@ func TestAutomationCancellationKeepsCutoffWhenOtherSubscriberHasFinished(t *test
 	if err != nil || second.Status != "completed" {
 		t.Fatal(second, err)
 	}
-	sendAutomationDiscussion(t, s, actor, room, "Old context before the last active task is cancelled.")
+	sendAutomationReply(t, s, actor, room, root, "Old context before the last active task is cancelled.")
 	first, err = s.GetTask(ctx, first.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +117,7 @@ func TestAutomationCancellationKeepsCutoffWhenOtherSubscriberHasFinished(t *test
 	if candidate, err := s.ClaimAutomationEvaluation(ctx, "model-revision", roomBudget); err != nil || candidate != nil {
 		t.Fatal("a finished subscriber kept the cancelled lane's old backlog runnable", candidate, err)
 	}
-	request := sendAutomationDiscussion(t, s, actor, room, "A fresh request after the cancellation boundary.")
+	request := sendAutomationReply(t, s, actor, room, root, "A fresh request after the cancellation boundary.")
 	next := claimAutomation(t, s)
 	if len(next.Events) != 1 || next.Events[0].ID != "room:"+request.Message.ID {
 		t.Fatal("the cancellation boundary suppressed a later request", next.Events)

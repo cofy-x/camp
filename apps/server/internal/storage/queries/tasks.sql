@@ -13,8 +13,9 @@ SELECT id FROM collaboration_tasks WHERE status NOT IN ('completed','cancelled',
 -- name: ListTaskRuns :many
 SELECT v.snapshot FROM run_records v WHERE v.id IN (SELECT r.id FROM runs r WHERE json_extract(r.snapshot,'$.taskId')=?) ORDER BY v.created_at,v.id;
 -- name: GetTaskDraftRun :one
+-- Unary + removes the cast's TEXT affinity so SQLite can seek task_runs_page.
 SELECT id FROM runs
-WHERE json_extract(snapshot,'$.taskId')=CAST(sqlc.arg(task_id) AS TEXT)
+WHERE json_extract(snapshot,'$.taskId')= +CAST(sqlc.arg(task_id) AS TEXT)
  AND CAST(json_extract(snapshot,'$.writerFence') AS INTEGER)=CAST(sqlc.arg(draft_fence) AS INTEGER)
 LIMIT 1;
 -- name: InsertTaskInput :exec

@@ -67,7 +67,21 @@ func (w WorkItemState) RetainedRecovery() *WorkRecovery {
 }
 
 func (w WorkItem) CurrentRecovery(now time.Time) *WorkRecovery {
-	if w.deliveryNeedsAttention() || !w.canRecover() {
+	if w.deliveryNeedsAttention() || w.Terminal() {
+		return nil
+	}
+	// A paused session owns its failure and checkpoint. Show renewal first
+	// without changing either, or offering renewal to a turn still in flight.
+	if w.ActiveTaskID != "" {
+		t := w.Execution
+		if t != nil && t.TaskID == w.ActiveTaskID && t.ActiveRunID == "" &&
+			(t.Status == "needs_attention" || t.Status == "interrupted") && w.Expired(now) {
+			return &WorkRecovery{Kind: WorkRecoveryRenewAuthorization, TaskID: t.TaskID,
+				Message: "Authorization expired. Set a future expiry, then review this session before continuing."}
+		}
+		return nil
+	}
+	if !w.canRecover() {
 		return nil
 	}
 	if w.Expired(now) {
@@ -84,6 +98,8 @@ func (w *WorkItemState) ObserveExpiry(now time.Time) (observed, notify bool) {
 		return false, false
 	}
 	w.ObservedAuthorizationExpiry = w.ExpiresAt
+	w.Reminder = nil
+	w.Schedule = nil
 	if w.Status == "needs_attention" || w.ActiveTaskID != "" {
 		return true, false
 	}
@@ -144,7 +160,7 @@ func AssessmentRecoveryLimit(w WorkItem, targeted bool, outcome string) string {
 // FireFollowUp consumes one due reminder at most. A blocked reminder is still
 // evidence, while an ineligible timer is cancelled without producing a fact.
 func (w *WorkItemState) FireFollowUp(now time.Time) (eventStatus string, due bool) {
-	if w.Terminal() || w.Expired(now) || w.Status != "waiting" {
+	if w.Terminal() || w.Expired(now) || w.Status != "waiting" || (w.Reminder != nil && w.Reminder.Paused) {
 		return "", false
 	}
 	if w.Usage.FollowUps >= w.Budget.MaxFollowUps {

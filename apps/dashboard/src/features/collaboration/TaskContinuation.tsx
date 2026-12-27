@@ -1,5 +1,5 @@
 import { Button, Checkbox, Select } from '@cofy-x/camp-platinum';
-import type { Task } from './api';
+import type { Task, TaskRecoveryRun } from './api';
 import type { useTaskController } from './useTaskController';
 
 type SelectionProps = {
@@ -12,13 +12,82 @@ type ContinuationProps = SelectionProps & {
   invalidStartingFiles: boolean;
 };
 
+export function TaskRecoveryFiles({
+  saved,
+  selected,
+  onReview,
+  onChoose,
+}: {
+  saved: TaskRecoveryRun;
+  selected: boolean;
+  onReview: () => void;
+  onChoose?: (runId: string) => void;
+}) {
+  return (
+    <section
+      className="collaboration-recovery"
+      aria-label="Saved files from the last attempt"
+    >
+      <h3>
+        {saved.agentName} saved changes to {saved.fileCount}{' '}
+        {saved.fileCount === 1 ? 'file' : 'files'}
+      </h3>
+      <p>
+        {!saved.reviewPath && 'Only file deletions were captured. '}
+        {selected
+          ? 'Selected as starting files. Checks have not passed; Room files stay unchanged.'
+          : 'These partial changes are separate from the task draft. They have not passed checks.'}
+      </p>
+      <div className="app-actions collaboration-actions">
+        <Button type="button" onClick={onReview}>
+          {saved.reviewPath ? 'Review Saved Files' : 'Inspect Deletions'}
+        </Button>
+        {onChoose && (
+          <Button type="button" onClick={() => onChoose(saved.runId)}>
+            Use Saved Files…
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 // The parent keeps one controller for all inputs and the original retry receipt.
 export function TaskContinuation({
   controller,
   task,
+  scheduled,
   mutationLocked,
   invalidStartingFiles,
-}: ContinuationProps) {
+}: ContinuationProps & { scheduled: boolean }) {
+  return (
+    <fieldset className="collaboration-form" disabled={mutationLocked}>
+      <legend>Continue work</legend>
+      <p className="collaboration-budget">
+        Used {task.turnsUsed} of {task.maxTurns} turns and{' '}
+        {task.modelRequestsUsed} of {task.maxModelRequests} model requests.
+      </p>
+      <StartingFiles
+        controller={controller}
+        mutationLocked={mutationLocked}
+        invalidStartingFiles={invalidStartingFiles}
+      />
+      {!scheduled && (
+        <ContinuationSettings
+          controller={controller}
+          task={task}
+          mutationLocked={mutationLocked}
+        />
+      )}
+    </fieldset>
+  );
+}
+
+function ContinuationSettings({
+  controller,
+  task,
+  mutationLocked,
+}: SelectionProps & { task: Task }) {
   const {
     setAgentId,
     refreshRoutes,
@@ -33,12 +102,7 @@ export function TaskContinuation({
     nextAgentId,
   } = controller;
   return (
-    <fieldset className="collaboration-form" disabled={mutationLocked}>
-      <legend>Continue work</legend>
-      <p className="collaboration-budget">
-        Used {task.turnsUsed} of {task.maxTurns} turns and{' '}
-        {task.modelRequestsUsed} of {task.maxModelRequests} model requests.
-      </p>
+    <>
       <Select
         label="Next Agent"
         value={
@@ -114,13 +178,7 @@ export function TaskContinuation({
           mutationLocked={mutationLocked}
         />
       )}
-      <StartingFiles
-        controller={controller}
-        task={task}
-        mutationLocked={mutationLocked}
-        invalidStartingFiles={invalidStartingFiles}
-      />
-    </fieldset>
+    </>
   );
 }
 
@@ -206,22 +264,16 @@ function ParticipantSelection({ controller, mutationLocked }: SelectionProps) {
 
 function StartingFiles({
   controller,
-  task,
   mutationLocked,
   invalidStartingFiles,
-}: ContinuationProps) {
-  const {
-    team,
-    fromLatest,
-    setFromLatest,
-    fromRunId,
-    setFromRunId,
-    recoveryRun,
-  } = controller;
+}: Omit<ContinuationProps, 'task'>) {
+  const { fromLatest, setFromLatest, fromRunId, setFromRunId, recoveryRun } =
+    controller;
   return (
     <>
       <Select
         label="Starting files"
+        autoFocus={Boolean(fromRunId) && !mutationLocked}
         value={fromRunId ? `run:${fromRunId}` : fromLatest ? 'latest' : 'draft'}
         disabled={mutationLocked}
         onChange={(event) => {
@@ -251,28 +303,6 @@ function StartingFiles({
           The selected saved work is no longer available. Choose starting files
           again.
         </p>
-      )}
-      {fromRunId && !invalidStartingFiles && (
-        <div>
-          <p className="workspace-description">
-            Continue with partial files from the failed attempt. Checks have not
-            passed; Room files stay unchanged.
-          </p>
-          {recoveryRun?.runId === fromRunId && recoveryRun.commit && (
-            <Button
-              onClick={() =>
-                void team.navigate({
-                  app: 'library',
-                  resourceId: task.resourceId,
-                  commit: recoveryRun.commit,
-                  contextRoomId: task.roomId,
-                })
-              }
-            >
-              Review Saved Files
-            </Button>
-          )}
-        </div>
       )}
       {fromLatest && (
         <p>

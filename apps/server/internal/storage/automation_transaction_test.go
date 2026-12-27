@@ -19,7 +19,7 @@ type automationQueryCounter struct {
 func TestAutomationRoutingKeepsDisabledSubscriptionScopeAndFencesItsRevision(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	task := startTask(t, s, actor, room, writer)
-	thread := room.ID + ":room"
+	thread := room.ID + ":" + task.ThreadRootID
 	subscription, err := s.SetTaskSubscription(actor, task.ID, orchestration.SubscriptionInput{RequestID: newID(), SourceID: "room", ThreadKey: thread, Enabled: true})
 	if err != nil {
 		t.Fatal(err)

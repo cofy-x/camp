@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { inboxItemDetail, inboxItemTitle } from './inboxPresentation';
 
 describe('Inbox presentation', () => {
-  it('identifies the actual matter and puts an unanswered question before a result summary', () => {
+  it('identifies the original question without implying it is still pending', () => {
+    expect(inboxItemTitle({ kind: 'task_question', reviewTitle: '' })).toBe(
+      'An Agent asked a question',
+    );
     expect(
       inboxItemTitle({
         kind: 'task_question',

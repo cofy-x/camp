@@ -199,7 +199,15 @@ func attentionWorkRecovery(row sqlgen.AttentionPageRow) (*orchestration.WorkReco
 	}
 	w := orchestration.WorkItem{WorkItemState: orchestration.WorkItemState{
 		ID: row.WorkItemID, Status: row.Status, Question: row.WorkQuestion, ExpiresAt: row.WorkDeadline,
+		ActiveTaskID: row.DecisionActiveTaskID,
 	}}
+	if row.DecisionExecution != "" {
+		var err error
+		w.Execution, err = decodeWorkExecution(row.DecisionExecution)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if row.WorkRecovery != "" {
 		if err := json.Unmarshal([]byte(row.WorkRecovery), &w.WorkRecovery); err != nil {
 			return nil, err

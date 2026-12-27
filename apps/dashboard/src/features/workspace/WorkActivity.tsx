@@ -34,7 +34,8 @@ export function WorkActivity({
           : stage ||
             latest?.label ||
             (queued
-              ? run.waitingReason || 'Waiting for an execution slot…'
+              ? run.waitingReason ||
+                'Waiting for the Server to schedule this turn…'
               : 'Waiting for Agent activity…')}
       </p>
       {active && !stage && latest?.detail && <code>{latest.detail}</code>}

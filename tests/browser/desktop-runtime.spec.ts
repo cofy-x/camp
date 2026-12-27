@@ -291,3 +291,200 @@ test('the desktop connects live execution, decisions and exact published files t
     campDesktop(page).getByRole('region', { name: 'In progress' }),
   ).toContainText('No work running');
 });
+
+test('compact Work keeps a returned row and heading visible, and explains queued work', async ({
+  page,
+  remote,
+}, info) => {
+  await remote.setup(page);
+  const { token } = await write(page, '/runner-enrollments', {
+    name: 'Workstation',
+  });
+  await remote.join('Workstation', token);
+  const readRunner = async () =>
+    (
+      (await (await page.request.get('/api/runners')).json())
+        .runners as Runner[]
+    )[0];
+  await expect
+    .poll(readRunner)
+    .toMatchObject({ online: true, capabilities: { ready: true } });
+  const runner = await readRunner();
+  const { room } = await write(page, '/rooms', { name: 'Saturday rota' });
+  const add = async (name: string, handle: string) =>
+    (
+      await write(page, `/rooms/${room.id}/agents`, {
+        name,
+        handle,
+        access: 'read',
+        enabled: true,
+        preferredRunnerId: runner.id,
+      })
+    ).agent;
+  const editor = await add('Editor', 'editor');
+  const tester = await add('Proofreader', 'proofreader');
+  const records: WorkItem[] = [];
+  try {
+    const title =
+      'Summarize the budget options for the community workshop next Saturday';
+    const active = await matter(
+      page,
+      room,
+      title + '\n[fixture:wait]',
+      editor.id,
+    );
+    records.push(active);
+    await expect
+      .poll(
+        async () =>
+          (
+            await (
+              await page.request.get(
+                `/api/work-items/${active.id}?view=current`,
+              )
+            ).json()
+          ).item.execution?.status,
+      )
+      .toBe('running');
+    const next = await matter(
+      page,
+      room,
+      'Review the schedule and flag any shifts with too few volunteers',
+      editor.id,
+    );
+    records.push(next);
+    const other = await matter(
+      page,
+      room,
+      'Check the draft budget against the sponsor agreement before publishing',
+      tester.id,
+    );
+    records.push(other);
+    for (let index = 0; index < 4; index++)
+      await matter(page, room, 'Issue the invitation for table ' + index);
+    await openApp(page, 'Work');
+    const app = work(page);
+    const byID = (id: string) => app.locator(`[data-work-row="${id}"]`);
+    await expect(byID(next.id)).toContainText('Agent is already working');
+    await expect(byID(other.id)).toContainText(
+      'runner has no available execution slots',
+    );
+    const pane = app.locator('.work-app-body');
+    const second = app.locator('.work-group [data-work-row]').nth(1);
+    await second.click();
+    await page.setViewportSize({ width: 540, height: 520 });
+    await app
+      .getByRole('button', { name: 'Back to Work', exact: true })
+      .click();
+    await expect(second).toBeFocused();
+    for (const size of [
+      { width: 820, height: 600 },
+      { width: 540, height: 520 },
+    ]) {
+      await page.setViewportSize(size);
+      await expect(second).toBeInViewport({ ratio: 0.99 });
+      await page.screenshot({
+        path: info.outputPath('work-' + size.width + '.png'),
+        scale: 'css',
+      });
+      await expect
+        .soft(app.getByRole('heading', { name: 'New work' }))
+        .toBeInViewport({ ratio: 0.99, timeout: 2000 });
+      // Coarse pointers use taller controls. The pane can scroll into its own
+      // top padding when necessary to keep the focused row fully visible.
+      expect(
+        await pane.evaluate(
+          (node) =>
+            node.scrollTop <= parseFloat(getComputedStyle(node).paddingTop),
+        ),
+      ).toBe(true);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openApp(page, 'Show Desktop');
+    const desktop = campDesktop(page);
+    const titles = desktop
+      .getByRole('region', { name: 'In progress' })
+      .locator('.desk-copy strong')
+      .filter({ visible: true });
+    await expect(titles).toHaveCount(2);
+    await expect(titles.first()).toHaveText(title);
+    await page.screenshot({
+      path: info.outputPath('phone-desktop.png'),
+      scale: 'css',
+    });
+    expect
+      .soft(
+        await titles.evaluateAll((nodes) =>
+          nodes.every(
+            (node) =>
+              node.scrollWidth <= node.clientWidth && node.clientHeight > 22,
+          ),
+        ),
+      )
+      .toBe(true);
+    const progress = desktop.getByRole('region', { name: 'In progress' });
+    await progress.getByRole('button', { name: 'Show 1 more' }).click();
+    const held = await write(page, `/work-items/${next.id}/actions/pause`, {
+      requestId: randomUUID(),
+      revision: next.revision,
+    });
+    next.revision = held.item.revision;
+    await expect(progress.getByText('Paused', { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: info.outputPath('paused-desktop.png'),
+      scale: 'css',
+    });
+    await progress.getByText('Paused', { exact: true }).click();
+    const resume = app.getByRole('button', { name: 'Resume work' });
+    await expect(resume).toBeVisible();
+    await app.getByRole('button', { name: 'Add input…', exact: true }).click();
+    await app
+      .getByLabel('Instruction for the next turn')
+      .fill('Keep the existing morning shifts.');
+    const waitForAction = (action: string) =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          response.url().endsWith(`/work-items/${next.id}/actions/${action}`),
+      );
+    const inputReceipt = waitForAction('input');
+    await app.getByRole('button', { name: 'Add input', exact: true }).click();
+    const steered = (await (await inputReceipt).json()).item as WorkItem;
+    next.revision = steered.revision;
+    expect(steered.dispatchPaused).toBe(true);
+    expect(steered.activeTaskId).toBe(next.activeTaskId);
+    await expect(
+      app.getByText(/Instruction saved for the next turn/),
+    ).toBeVisible();
+    const resumeReceipt = waitForAction('resume');
+    await resume.click();
+    const resumed = (await (await resumeReceipt).json()).item as WorkItem;
+    next.revision = resumed.revision;
+    expect(resumed.dispatchPaused).toBeFalsy();
+    expect(resumed.usage).toEqual(next.usage);
+    expect(resumed.activeTaskId).toBe(next.activeTaskId);
+    await expect(app.getByRole('button', { name: 'Pause work' })).toBeVisible();
+    await openApp(page, 'Discussion');
+    const chooser = page
+      .getByRole('combobox', { name: 'Room', exact: true })
+      .last();
+    await chooser.selectOption(room.id);
+    const members = page.getByLabel('Room members', { exact: true });
+    await expect(
+      members.getByRole('button', { name: 'Ask Proofreader' }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: info.outputPath('phone-discussion.png'),
+      scale: 'css',
+    });
+    expect(
+      await members.evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
+  } finally {
+    for (const item of records.reverse())
+      await write(page, `/work-items/${item.id}/actions/stop`, {
+        requestId: randomUUID(),
+        revision: item.revision,
+      });
+  }
+});

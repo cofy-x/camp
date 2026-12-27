@@ -454,6 +454,64 @@ func TestStartupPrunesOnlyAcknowledgedScratch(t *testing.T) {
 	}
 }
 
+func TestLateWorkerOutputDoesNotSuspendOtherOperations(t *testing.T) {
+	directory, source := t.TempDir(), t.TempDir()
+	j, err := openJournal(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.db.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	neighbor, stop := context.WithCancel(t.Context())
+	defer stop()
+	command := testCommand()
+	command.Kind, command.Spec = "source.capture", nil
+	command.Source = &p.SourceCapture{SourceID: "project", Revision: sourceRevision(source)}
+	start := func(c p.Command) {
+		t.Helper()
+		if _, err := j.accept(t.Context(), c); err != nil {
+			t.Fatal(err)
+		}
+		if started, err := j.begin(t.Context(), c.OperationID); err != nil || !started {
+			t.Fatal("start", started, err)
+		}
+	}
+	start(command)
+	d := &Daemon{
+		config:  Config{DataDir: directory, Executor: "fixture", Sources: map[string]string{"project": source}},
+		journal: j, output: io.Discard, active: map[string]*activeOperation{command.OperationID: {cancel: cancel}, "neighbor": {cancel: stop}},
+	}
+	// A rejection arrives after begin but before the worker's progress write.
+	if err = j.receipt(ctx, command.OperationID, p.Receipt{Disposition: "rejected", Reason: "Already terminal."}); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	d.execute(ctx, operation{Command: command, State: "running"})
+	ops, err := j.operations(t.Context())
+	if err != nil || len(ops) != 0 {
+		t.Fatal("late completion reopened the rejected operation", ops, err)
+	}
+
+	// A racing tool must fail locally on either side of cancellation.
+	job := testCommand()
+	job.ID, job.OperationID, job.Spec.AttemptID = "second", "stopping", "stopping"
+	start(job)
+	if err = j.cancel(t.Context(), job.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	intent := p.CoordinationIntent{CallID: "late", Kind: "finish", Summary: "Done"}
+	if err = d.persistIntent(t.Context(), job.OperationID, intent); !errors.Is(err, errOperationClosed) {
+		t.Fatal("cancelled operation accepted a decision", err)
+	}
+	if err = d.persistIntent(ctx, job.OperationID, intent); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancelled tool accepted a decision", err)
+	}
+	if d.failure != nil || neighbor.Err() != nil {
+		t.Fatal("closed work suspended an unrelated execution", d.failure, neighbor.Err())
+	}
+}
+
 func TestEventPersistenceFailureSuspendsRunner(t *testing.T) {
 	directory, source := t.TempDir(), t.TempDir()
 	j, err := openJournal(directory)

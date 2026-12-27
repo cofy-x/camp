@@ -1,6 +1,7 @@
 package orchestration
 
 import (
+	"reflect"
 	"strings"
 	"time"
 
@@ -51,8 +52,43 @@ func (w WorkItemState) CheckChange(revision int64) error {
 }
 
 func (w WorkItem) PlanOperation(actor string, in WorkItemOperation, now time.Time) (WorkChange, error) {
+	// Filing a closed item never reopens it or creates authority to execute.
+	if in.Kind == "archive" || in.Kind == "unarchive" {
+		if actor != w.OwnerUserID {
+			return WorkChange{}, rejection.New("forbidden", "Only the owner can archive or restore Work.")
+		}
+		if in.Revision != w.Revision || (in.Kind == "archive") != (w.ArchivedAt == "") {
+			return WorkChange{}, rejection.New("revision_conflict", "The archive state changed. Refresh Work.")
+		}
+		if d := w.GitHubDelivery; in.Kind == "archive" && d != nil && (d.Reconcile || d.Status == "unknown" || d.Status == "working" || d.Status == "queued") {
+			return WorkChange{}, rejection.New("invalid_work_item", "Check the outstanding delivery before archiving Work.")
+		}
+		if (w.Status != "completed" && w.Status != "cancelled") || w.ActiveTaskID != "" || w.Schedule != nil || w.PendingCompletion != nil ||
+			!reflect.DeepEqual(in, WorkItemOperation{Kind: in.Kind, RequestID: in.RequestID, Revision: in.Revision}) {
+			return WorkChange{}, rejection.New("invalid_work_item", "Archive or restore finished Work separately from other changes.")
+		}
+		reason := "Returned to Completed. Execution remains closed."
+		w.ArchivedAt = ""
+		if in.Kind == "archive" {
+			reason = "Moved to Archived. Files and activity remain available."
+			w.ArchivedAt = now.UTC().Format(time.RFC3339Nano)
+		}
+		return WorkChange{Item: w, Decision: WorkDecision{Kind: in.Kind, Reason: reason, ReasonSource: "system", ActorKind: "user", ActorID: actor}}, nil
+	}
 	if err := w.CheckChange(in.Revision); err != nil {
 		return WorkChange{}, err
+	}
+	if err := in.checkScheduleChange(w.WorkItemState, actor); err != nil {
+		return WorkChange{}, err
+	}
+	if (in.InputFiles != nil || in.BaselineCommit != "") && in.Kind != "execute" && in.Kind != "answer_continue" {
+		return WorkChange{}, rejection.New("invalid_work_item", "Choose input files when starting a new session.")
+	}
+	if (in.Repeat != "" || in.TimeZone != "") && (in.Kind != "wait" || in.Repeat == "" || in.TimeZone == "") {
+		return WorkChange{}, rejection.New("invalid_work_item", "Choose a repeat interval and time zone when scheduling a reminder.")
+	}
+	if w.Reminder != nil && (in.RequiresNewTask() || in.Kind == "delegate" || in.Kind == "request_judgment") {
+		return WorkChange{}, rejection.New("invalid_work_item", "End recurring reminders before delegating or requesting a decision.")
 	}
 	reason, source, err := in.auditReason()
 	if err != nil {
@@ -61,6 +97,7 @@ func (w WorkItem) PlanOperation(actor string, in WorkItemOperation, now time.Tim
 	change := WorkChange{Decision: WorkDecision{Kind: in.Kind, Reason: reason, ReasonSource: source, ActorKind: "user", ActorID: actor, EvidenceIDs: in.EvidenceIDs}}
 	d := &change.Decision
 	switch in.Kind {
+	case "schedule", "pause_schedule", "resume_schedule", "end_schedule":
 	case "completion":
 		if w.ActiveTaskID != "" {
 			return WorkChange{}, rejection.New("task_busy", "Finish or stop the active work before changing its completion authorization.")
@@ -84,7 +121,36 @@ func (w WorkItem) PlanOperation(actor string, in WorkItemOperation, now time.Tim
 		if r := w.CurrentRecovery(now); r != nil && r.Kind == WorkRecoveryReviewRule {
 			w.enter("open")
 		}
+	case "pause", "resume", "input":
+		if w.ActiveTaskID == "" {
+			return WorkChange{}, rejection.New("revision_conflict", "This Work has no active session.")
+		}
+		d.TaskID = w.ActiveTaskID
+		switch in.Kind {
+		case "input":
+			content, err := TaskInputContent(in.Content)
+			if err != nil {
+				return WorkChange{}, err
+			}
+			d.Reason, d.ReasonSource = content, "user"
+		case "pause", "resume":
+			if w.DispatchPaused == (in.Kind == "pause") {
+				return WorkChange{}, rejection.New("revision_conflict", "Review the current pause state before deciding.")
+			}
+			if in.Kind == "resume" && w.Expired(now) {
+				return WorkChange{}, rejection.New("work_budget_exhausted", "Renew authorization before resuming work.")
+			}
+			w.DispatchPaused = in.Kind == "pause"
+		}
+	case "pause_reminder", "resume_reminder", "next_reminder", "end_reminder":
+		change.TimerDue, err = w.adjustReminder(in.Kind, now)
+		if err != nil {
+			return WorkChange{}, err
+		}
 	case "stop":
+		w.Schedule = nil
+		w.Reminder = nil
+		w.DispatchPaused = false
 		w.StopRequested = true
 		if w.ActiveTaskID == "" {
 			w.enter("cancelled")
@@ -93,12 +159,25 @@ func (w WorkItem) PlanOperation(actor string, in WorkItemOperation, now time.Tim
 		}
 	case "wait":
 		condition := in.WaitCondition
+		if in.Repeat != "" && condition == "" {
+			condition = "Review this Work."
+		}
 		if condition == "" && in.ResumeAt != "" {
-			condition = "Check this matter again at " + in.ResumeAt
+			condition = "Check this matter again."
 		}
 		change.TimerDue, err = w.PlanWait(condition, in.ResumeAt, now)
 		if err != nil {
 			return WorkChange{}, err
+		}
+		w.Reminder = nil
+		if in.Repeat != "" {
+			if _, err = w.ReminderPreview(in, now); err != nil {
+				return WorkChange{}, err
+			}
+			w.Reminder = &ReminderSeries{Repeat: in.Repeat, TimeZone: in.TimeZone, DueAt: change.TimerDue, Condition: condition}
+			if d.ReasonSource == "system" {
+				d.Reason = "Scheduled a " + in.Repeat + " reminder in " + in.TimeZone + "."
+			}
 		}
 		w.Wait(condition)
 	case "request_judgment":
@@ -129,6 +208,7 @@ func (w WorkItem) PlanOperation(actor string, in WorkItemOperation, now time.Tim
 			w.enter("open")
 		}
 	case "complete":
+		w.Reminder = nil
 		if w.ActiveTaskID != "" {
 			return WorkChange{}, rejection.New("task_busy", "Finish or cancel the active collaboration first.")
 		}
@@ -186,6 +266,15 @@ func (in WorkItemOperation) auditReason() (string, string, error) {
 }
 
 var workActionDescriptions = map[string]string{
+	"end_schedule":     "Ended the schedule. Any current run keeps its existing allowance.",
+	"pause_schedule":   "Paused future starts. Any current run continues.",
+	"resume_schedule":  "Resumed future starts without catching up.",
+	"pause_reminder":   "Paused recurring reminders.",
+	"resume_reminder":  "Resumed recurring reminders and skipped missed dates.",
+	"next_reminder":    "Acknowledged this reminder and scheduled the next one.",
+	"end_reminder":     "Ended recurring reminders.",
+	"pause":            "Paused new turns and publication after the current turn.",
+	"resume":           "Resumed within the existing authorization.",
 	"repair_delivery":  "Authorized one finite repair of the recorded delivery failure.",
 	"retry_delivery":   "Resumed the originally authorized GitHub delivery after repair.",
 	"execute":          "Started a finite collaboration.",

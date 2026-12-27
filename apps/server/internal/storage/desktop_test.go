@@ -94,10 +94,10 @@ func TestDesktopOverviewReadsOnlyPublishedFileMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	published, err := s.DesktopOverview(actor)
-	if err != nil || len(published.RecentResults) != 3 || published.RunningCount != 0 {
+	if err != nil || len(published.RecentResults) != 2 || published.RunningCount != 0 {
 		t.Fatal(published, err)
 	}
-	for i, path := range []string{"release.md", "verified.md", "changed.md"} {
+	for i, path := range []string{"release.md", "changed.md"} {
 		file := published.RecentResults[i]
 		if file.Path != path || file.WorkItemID != w.ID || file.ResourceID != room.ResourceID || file.Commit != run.ResultCommit || file.Source != "agent" || file.CreatedAt == "" {
 			t.Fatalf("file %d: %+v", i, file)
@@ -115,13 +115,13 @@ func TestDesktopOverviewReadsOnlyPublishedFileMetadata(t *testing.T) {
 		newest = item.ID
 		_, err = s.AttachWorkFile(actor, item.ID, orchestration.AttachWorkFileInput{
 			RequestID: newID(), Revision: item.Revision, File: *published.RecentResults[1].WorkFileVersion,
-		}, workFileTree{paths: []string{"verified.md"}})
+		}, workFileTree{paths: []string{"changed.md"}})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	latest, err := s.DesktopOverview(actor)
-	if err != nil || len(latest.RecentResults) != 3 || latest.RecentResults[0].Source != "attachment" ||
+	if err != nil || len(latest.RecentResults) != 2 || latest.RecentResults[0].Source != "attachment" ||
 		latest.RecentResults[0].WorkItemID != newest || *latest.RecentResults[1].WorkFileVersion != *published.RecentResults[0].WorkFileVersion {
 		t.Fatal(latest, err)
 	}
@@ -144,7 +144,7 @@ func TestDesktopOverviewKeepsOnlyTheCurrentPublishedReport(t *testing.T) {
 	}
 	report := strings.Repeat("文", 160)
 	task := start(reader)
-	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: report + "tail"})
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: report + "tail", ArtifactPaths: []string{"unchanged.md"}})
 	pending, err := s.DesktopOverview(actor)
 	if err != nil || len(pending.RecentResults) != 0 {
 		t.Fatal("report was not published", pending, err)
@@ -188,5 +188,43 @@ func TestDesktopOverviewKeepsOnlyTheCurrentPublishedReport(t *testing.T) {
 	replaced, err := s.DesktopOverview(actor)
 	if err != nil || len(replaced.RecentResults) != 1 || replaced.RecentResults[0].WorkItemID != other.ID {
 		t.Fatal("report no longer visible on Work", replaced, err)
+	}
+}
+
+func TestWorkAndDesktopUseNetChangesInsteadOfAgentDeclarations(t *testing.T) {
+	s, owner, _, room, writer, reader := taskFixture(t)
+	w := decideTestWork(t, s, owner, createTestWork(t, s, owner, room), orchestration.WorkItemOperation{Kind: "execute", FirstAgentID: writer.ID, ParticipantAgentIDs: []string{writer.ID, reader.ID}})
+	task, err := s.GetTask(owner, w.ActiveTaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishTaskTestRound(t, s, task, strings.Repeat("b", 40), orchestration.CoordinationIntent{CallID: newID(), Kind: "handoff", TargetAgentID: reader.ID, Instruction: "Check the patch."})
+	task, _ = s.GetTask(owner, task.ID)
+	finishTaskTestRound(t, s, task, "", orchestration.CoordinationIntent{CallID: newID(), Kind: "handoff", TargetAgentID: writer.ID, Instruction: "Publish."})
+	task, _ = s.GetTask(owner, task.ID)
+	run, err := s.GetRun(owner, task.ActiveRunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, attempt := prepareTestAttempt(t, s, run)
+	if run.TaskBaseCommit != task.BaseSharedCommit || run.TaskBaseCommit == run.BaselineCommit {
+		t.Fatal("lost the initial tree at handoff")
+	}
+	run.Status, run.ResultCommit = "succeeded", strings.Repeat("c", 40)
+	run.Intent = &orchestration.CoordinationIntent{CallID: newID(), Kind: "finish", Summary: "Checked.", ArtifactPaths: []string{"README.md", "receipt.js"}}
+	run.TaskChanges = &[]runfiles.Change{{Path: "receipt.js", Status: "modified"}, {Path: "receipt.test.js", Status: "added"}}
+	if _, err = s.FinishRemoteRun(ctx, attempt.ID, run.RunnerID, newID(), strings.Repeat("f", 64), run, "Checked.", true, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ReconcileTask(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	work, err := s.GetCurrentWorkItem(owner, w.ID)
+	if err != nil || work.Result == nil || len(work.Result.Files) != 3 || work.Result.Files[0].Status != "modified" || work.Result.Files[1].Status != "added" || work.Result.Files[2].Status != "saved" {
+		t.Fatal(work.Result, err)
+	}
+	d, err := s.DesktopOverview(owner)
+	if err != nil || len(d.RecentResults) != 2 || d.RecentResults[0].Path != "receipt.js" || d.RecentResults[1].Path != "receipt.test.js" {
+		t.Fatal(d, err)
 	}
 }

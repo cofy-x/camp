@@ -50,6 +50,27 @@ func (q *Queries) CancelAttempt(ctx context.Context, arg CancelAttemptParams) er
 	return err
 }
 
+const compactWorkReceipts = `-- name: CompactWorkReceipts :exec
+UPDATE runner_event_receipts
+SET event_run_id=(SELECT a.run_id FROM run_attempts a WHERE a.id=runner_event_receipts.operation_id),text=''
+WHERE rowid IN (
+ SELECT old.rowid FROM work_item_tasks t
+ JOIN runs r ON json_extract(r.snapshot,'$.taskId')= +t.task_id
+ JOIN run_attempts a ON a.run_id=r.id AND a.status='finished'
+ JOIN runner_event_receipts old ON old.operation_id=a.id AND old.event_run_id IS NULL
+ JOIN run_events e ON e.run_id=a.run_id AND e.seq=old.sequence AND e.type=old.kind AND e.text=old.text
+ WHERE t.work_item_id=?1 AND length(CAST(old.text AS BLOB))>64
+ LIMIT 4096
+)
+`
+
+// Old receipts can share the immutable event on archive. Only remove a
+// redundant copy proven to match. Bound the work of this interactive write.
+func (q *Queries) CompactWorkReceipts(ctx context.Context, workItemID string) error {
+	_, err := q.db.ExecContext(ctx, compactWorkReceipts, workItemID)
+	return err
+}
+
 const connectRunner = `-- name: ConnectRunner :exec
 UPDATE runners SET runtime=?,slots=?,capabilities=?,sources=?,connection_generation=connection_generation+1,connected_at=?,last_seen_at=?,updated_at=? WHERE id=?
 `
@@ -283,7 +304,7 @@ func (q *Queries) CreateSourceImport(ctx context.Context, arg CreateSourceImport
 }
 
 const finishAttempt = `-- name: FinishAttempt :exec
-UPDATE run_attempts SET status='finished',result_hash=?,result_id=?,result=?,updated_at=? WHERE id=?
+UPDATE run_attempts SET status='finished',model_in_flight=0,result_hash=?,result_id=?,result=?,updated_at=? WHERE id=?
 `
 
 type FinishAttemptParams struct {
@@ -628,7 +649,12 @@ func (q *Queries) GetRunnerEnrollment(ctx context.Context, tokenHash string) (Ru
 }
 
 const getRunnerEventReceipt = `-- name: GetRunnerEventReceipt :one
-SELECT operation_id, sequence, payload_hash, kind, text, created_at FROM runner_event_receipts WHERE operation_id=? AND sequence=?
+SELECT r.operation_id,r.sequence,r.payload_hash,r.kind,r.created_at,
+ CAST(CASE WHEN r.event_run_id IS NULL THEN r.text ELSE
+   (SELECT e.text FROM run_events e JOIN run_attempts a ON a.run_id=e.run_id
+    WHERE a.id=r.operation_id AND e.run_id=r.event_run_id AND e.seq=r.sequence AND e.type=r.kind)
+ END AS TEXT) AS text
+FROM runner_event_receipts r WHERE r.operation_id=? AND r.sequence=?
 `
 
 type GetRunnerEventReceiptParams struct {
@@ -636,16 +662,25 @@ type GetRunnerEventReceiptParams struct {
 	Sequence    int64
 }
 
-func (q *Queries) GetRunnerEventReceipt(ctx context.Context, arg GetRunnerEventReceiptParams) (RunnerEventReceipt, error) {
+type GetRunnerEventReceiptRow struct {
+	OperationID string
+	Sequence    int64
+	PayloadHash string
+	Kind        string
+	CreatedAt   string
+	Text        string
+}
+
+func (q *Queries) GetRunnerEventReceipt(ctx context.Context, arg GetRunnerEventReceiptParams) (GetRunnerEventReceiptRow, error) {
 	row := q.db.QueryRowContext(ctx, getRunnerEventReceipt, arg.OperationID, arg.Sequence)
-	var i RunnerEventReceipt
+	var i GetRunnerEventReceiptRow
 	err := row.Scan(
 		&i.OperationID,
 		&i.Sequence,
 		&i.PayloadHash,
 		&i.Kind,
-		&i.Text,
 		&i.CreatedAt,
+		&i.Text,
 	)
 	return i, err
 }
@@ -723,6 +758,32 @@ func (q *Queries) GetSourceImportRequest(ctx context.Context, arg GetSourceImpor
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const linkRunnerEventReceipt = `-- name: LinkRunnerEventReceipt :exec
+INSERT INTO runner_event_receipts(operation_id,sequence,payload_hash,kind,text,created_at,event_run_id)
+VALUES(?,?,?,?,'',?,?)
+`
+
+type LinkRunnerEventReceiptParams struct {
+	OperationID string
+	Sequence    int64
+	PayloadHash string
+	Kind        string
+	CreatedAt   string
+	EventRunID  sql.NullString
+}
+
+func (q *Queries) LinkRunnerEventReceipt(ctx context.Context, arg LinkRunnerEventReceiptParams) error {
+	_, err := q.db.ExecContext(ctx, linkRunnerEventReceipt,
+		arg.OperationID,
+		arg.Sequence,
+		arg.PayloadHash,
+		arg.Kind,
+		arg.CreatedAt,
+		arg.EventRunID,
+	)
+	return err
 }
 
 const listActiveAttempts = `-- name: ListActiveAttempts :many

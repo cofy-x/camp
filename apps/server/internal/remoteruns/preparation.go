@@ -67,7 +67,6 @@ func (m *Manager) buildInput(ctx context.Context, run storage.Run, a storage.Att
 		if e != nil {
 			return PreparedInput{}, e
 		}
-		prompt = runinput.TaskBrief(task, run) + "\nRoom context:\n" + prompt
 		if run.PreviousDraftCommit != "" {
 			if refs == "" {
 				refs, e = os.MkdirTemp(dir, ".references-")
@@ -80,6 +79,7 @@ func (m *Manager) buildInput(ctx context.Context, run storage.Run, a storage.Att
 			}
 			prompt += "\nThe previous task draft is read-only evidence named previous-task-draft under the reference root announced by this turn's Runner. Reconcile it with the active workspace; do not replace the shared tree wholesale.\n"
 		}
+		prompt += "\n" + runinput.TaskBrief(task, run)
 		taskSpec = &p.Collaboration{ID: task.ID, Goal: task.Goal, AgentID: run.AgentID, Participants: []p.Participant{}}
 		if task.WorkItemCompletionAuthorized {
 			taskSpec.WorkItemCompletionCriteria = task.WorkItemCompletionCriteria

@@ -25,7 +25,7 @@ func TestRunReadsHistoricalCoordinationDecisions(t *testing.T) {
 func TestCollaborationStatusQueries(t *testing.T) {
 	s, actor, _, room, agent, _ := taskFixture(t)
 	task := startTask(t, s, actor, room, agent)
-	thread := room.ID + ":room"
+	thread := room.ID + ":" + task.ThreadRootID
 	subscribeTaskTest(t, s, actor, task, "room", thread)
 	for _, tc := range []struct {
 		status          string

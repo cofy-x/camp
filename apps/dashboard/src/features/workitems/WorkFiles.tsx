@@ -8,12 +8,63 @@ import type { WorkFilePage, WorkItem } from './api';
 import { useWorkItemOperation } from './useWorkItemOperation';
 import './WorkFiles.css';
 
+export function sameFile(existing: FileVersion, file: FileVersion) {
+  return (
+    existing.resourceId === file.resourceId &&
+    existing.path === file.path &&
+    existing.commit === file.commit
+  );
+}
+
 function attached(item: WorkItem, file: FileVersion) {
-  return item.manualFiles?.some(
-    (existing) =>
-      existing.resourceId === file.resourceId &&
-      existing.path === file.path &&
-      existing.commit === file.commit,
+  return item.manualFiles?.some((existing) => sameFile(existing, file));
+}
+
+export function useAttachedFiles(item: WorkItem) {
+  const [before, setBefore] = useState(0);
+  const earlier = useRead<WorkFilePage>(
+    before
+      ? `/work-items/${encodeURIComponent(item.id)}/files?before=${before}`
+      : null,
+  );
+  const page = before ? earlier.data : item;
+  return {
+    earlier,
+    before,
+    setBefore,
+    files: page?.manualFiles ?? [],
+    nextBefore: page?.manualFilesBefore,
+  };
+}
+
+export function FilePageControls({
+  page,
+}: {
+  page: ReturnType<typeof useAttachedFiles>;
+}) {
+  const { earlier, before, setBefore, nextBefore } = page;
+  return (
+    <>
+      {earlier.error && (
+        <p className="app-error" role="alert">
+          {earlier.error}{' '}
+          <Button onClick={() => void earlier.refresh()}>Retry</Button>
+        </p>
+      )}
+      {before > 0 && earlier.loading && (
+        <p role="status">Reading earlier files…</p>
+      )}
+      {(before > 0 || nextBefore) && (
+        <div className="work-file-actions">
+          {before > 0 && (
+            <Button onClick={() => setBefore(0)}>Latest files</Button>
+          )}
+          {nextBefore && (
+            <Button onClick={() => setBefore(nextBefore)}>Earlier files</Button>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -31,24 +82,18 @@ export function WorkFiles({
   const team = useTeam();
   const attachButton = useRef<HTMLButtonElement>(null);
   const [picker, setPicker] = useState<{ file?: FileVersion } | null>(null);
-  const [before, setBefore] = useState(0);
-  const earlier = useRead<WorkFilePage>(
-    before
-      ? `/work-items/${encodeURIComponent(item.id)}/files?before=${before}`
-      : null,
-  );
-  const page = before ? earlier.data : item;
+  const page = useAttachedFiles(item);
   const operation = useWorkItemOperation(`file:${item.id}`, () => {
     setPicker(null);
-    setBefore(0);
+    page.setBefore(0);
   });
   useEffect(() => {
     if (suggestedFile) setPicker({ file: suggestedFile });
   }, [suggestedFile]);
   const open =
     editable && picker && !(picker.file && attached(item, picker.file));
-  const files = page?.manualFiles ?? [];
-  const nextBefore = page?.manualFilesBefore;
+  const { files } = page;
+  const execution = item.execution;
   if (!editable && !item.manualFiles?.length && !operation.blocked) return null;
 
   return (
@@ -101,14 +146,12 @@ export function WorkFiles({
         />
       )}
       {operation.feedback}
-      {earlier.error && (
-        <p className="app-error" role="alert">
-          {earlier.error}{' '}
-          <Button onClick={() => void earlier.refresh()}>Retry</Button>
-        </p>
-      )}
-      {before > 0 && earlier.loading && (
-        <p role="status">Reading earlier files…</p>
+      {execution?.baselineCommit && !!item.manualFiles?.length && (
+        <small>
+          {item.activeTaskId ? 'Current' : 'Last'} session · Room version{' '}
+          {execution.baselineCommit.slice(0, 8)}
+          {!execution.inputFiles?.length && ' · Room files only'}
+        </small>
       )}
       {files.length > 0 && (
         <ul className="work-item-files">
@@ -135,10 +178,10 @@ export function WorkFiles({
                   </Button>
                 </div>
                 <small>
-                  {files.some(
-                    (other) => other.path === path && other.commit !== commit,
-                  ) && <>{commit.slice(0, 8)} · </>}
-                  Attached by {attachedByName} ·{' '}
+                  {execution?.inputFiles?.some((file) =>
+                    sameFile(file, { resourceId, commit, path }),
+                  ) && <strong>Used as input · </strong>}
+                  {commit.slice(0, 8)} · Attached by {attachedByName} ·{' '}
                   <time dateTime={createdAt}>
                     {new Date(createdAt).toLocaleString()}
                   </time>
@@ -148,16 +191,7 @@ export function WorkFiles({
           )}
         </ul>
       )}
-      {(before > 0 || nextBefore) && (
-        <div className="work-file-actions">
-          {before > 0 && (
-            <Button onClick={() => setBefore(0)}>Latest files</Button>
-          )}
-          {nextBefore && (
-            <Button onClick={() => setBefore(nextBefore)}>Earlier files</Button>
-          )}
-        </div>
-      )}
+      <FilePageControls page={page} />
     </section>
   );
 }
@@ -251,8 +285,8 @@ function WorkFilePicker({
             </p>
           ) : (
             <p>
-              Only this shared version will be attached. Private edits stay
-              private.
+              This saves a link to the shared version. Choose what to give the
+              Agent when you start work.
             </p>
           )}
         </>

@@ -1,6 +1,8 @@
 import { PixelIcon, type IconName } from '@cofy-x/camp-platinum';
 import {
   currentExecution,
+  scheduleStartLabel,
+  storageHost,
   workItemQuestion,
   workItemRecovery,
   workItemStatus,
@@ -24,6 +26,7 @@ const decisionLabels = {
 // open question still has a status, but belongs outside the personal queue.
 function workGroup(item: WorkListItem) {
   if (item.needsYou) return 'Needs me';
+  if (item.schedule && !item.activeTaskId) return 'Scheduled';
   if (
     item.status === 'waiting' ||
     item.status === 'waiting_for_person' ||
@@ -41,6 +44,7 @@ function rowIcon(item: WorkListItem): IconName {
   if (workItemQuestion(item)) return 'conversation';
   if (item.needsYou) return 'info';
   if (item.activeTaskId || item.status === 'running') return 'agent';
+  if (item.schedule) return 'checklist';
   if (item.status === 'waiting' || item.completionWait) return 'notes';
   return 'clipboard';
 }
@@ -51,17 +55,47 @@ function Rows({ items, hideRoom, onSelect }: ListProps) {
       {items.map((item) => {
         const title = goalTitle(item.goal);
         const question = workItemQuestion(item);
-        const status = question
-          ? decisionLabels[question.kind][item.needsYou ? 'mine' : 'waiting']
-          : workItemStatus(item);
-        const step = question?.text || workItemRecovery(item)?.message;
+        const status = item.archivedAt
+          ? 'Archived'
+          : question
+            ? decisionLabels[question.kind][item.needsYou ? 'mine' : 'waiting']
+            : workItemStatus(item);
+        const execution = currentExecution(item);
+        const step =
+          question?.text ||
+          (item.schedule?.storageHold &&
+            `Check disk space on ${storageHost(item.schedule)}`) ||
+          workItemRecovery(item)?.message ||
+          (!item.dispatchPaused && execution?.waitingReason);
         const showStep = step && step !== status && step !== title;
         const room = hideRoom ? '' : item.roomName;
         const due = item.dueAt
           ? `Due ${item.dueAt.length === 10 ? item.dueAt : new Date(item.dueAt).toLocaleDateString()}`
           : '';
-        const agent = currentExecution(item)?.currentAgentName;
-        const details = [room, agent, due].filter(Boolean).join(' · ');
+        const agent = execution?.currentAgentName || item.schedule?.agentName;
+        const plan = item.schedule;
+        const next = !plan?.paused && plan?.dates?.[0];
+        const details = [
+          room,
+          agent,
+          plan && `${plan.started} of ${plan.runs} started`,
+          plan && plan.skipped > 0 && `${plan.skipped} skipped`,
+          next &&
+            `${scheduleStartLabel(plan, next)} ${new Date(next).toLocaleString(
+              undefined,
+              {
+                timeZone: plan.timeZone,
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+                timeZoneName: 'short',
+              },
+            )}`,
+          due,
+        ]
+          .filter(Boolean)
+          .join(' · ');
         const id = `work-row-${item.id}`;
         return (
           <li key={item.id}>
@@ -118,6 +152,7 @@ export function WorkList({
     'Needs me': [],
     'In progress': [],
     Open: [],
+    Scheduled: [],
     Waiting: [],
   };
   for (const item of props.items) groups[workGroup(item)].push(item);

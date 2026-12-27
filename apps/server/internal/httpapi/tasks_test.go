@@ -50,7 +50,7 @@ func TestTaskSummaryExposesOnlyCurrentCapturedRecoveryCandidate(t *testing.T) {
 	}
 	response := teamRequest(t, f, f.memberCookie, "GET", "/api/tasks/"+data.Task.ID+"?view=summary", nil)
 	requireHTTP(t, response, 200)
-	if err = json.Unmarshal(response.Body.Bytes(), &data); err != nil || data.Recovery == nil || data.Recovery.RunID != run.ID || data.Recovery.Commit != run.ResultCommit || data.Recovery.FileCount != 1 || data.Task.CheckpointCommit == run.ResultCommit {
+	if err = json.Unmarshal(response.Body.Bytes(), &data); err != nil || data.Recovery == nil || data.Recovery.RunID != run.ID || data.Recovery.Commit != run.ResultCommit || data.Recovery.FileCount != 1 || data.Recovery.ReviewPath != "index.html" || data.Task.CheckpointCommit == run.ResultCommit {
 		t.Fatal("summary did not distinguish partial work from the accepted task draft", response.Body.String(), err)
 	}
 	var fields map[string]json.RawMessage

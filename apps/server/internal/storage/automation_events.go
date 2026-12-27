@@ -93,12 +93,17 @@ func recordAutomationSourceEvent(ctx context.Context, tx *sql.Tx, e orchestratio
 	return updateAutomationEvent(ctx, q, e)
 }
 
-func recordAutomationRoomEvent(ctx context.Context, tx *sql.Tx, m Message, in SendMessageInput, decision orchestration.Decision) error {
-	thread := m.ThreadRootID
-	if thread == "" {
-		thread = "room"
+// A top-level post starts its own conversation. Only explicit replies may
+// reach Tasks or Work following it, even when the Room has an active rule.
+func roomConversation(room, message, root string) string {
+	if root == "" {
+		root = message
 	}
-	e := orchestration.SourceEvent{ID: "room:" + m.ID, RoomID: m.RoomID, SourceID: "room", ThreadKey: m.RoomID + ":" + thread, Kind: "room.message", ActorID: m.AuthorUserID, ActorLogin: m.AuthorName, ActorKind: m.AuthorKind, MessageID: m.ID, Content: m.Content, OccurredAt: m.CreatedAt}
+	return room + ":" + root
+}
+
+func recordAutomationRoomEvent(ctx context.Context, tx *sql.Tx, m Message, in SendMessageInput, decision orchestration.Decision) error {
+	e := orchestration.SourceEvent{ID: "room:" + m.ID, RoomID: m.RoomID, SourceID: "room", ThreadKey: roomConversation(m.RoomID, m.ID, m.ThreadRootID), Kind: "room.message", ActorID: m.AuthorUserID, ActorLogin: m.AuthorName, ActorKind: m.AuthorKind, MessageID: m.ID, Content: m.Content, OccurredAt: m.CreatedAt}
 	if in.PostOnly {
 		e.Reason = "post_only"
 	} else if m.AuthorKind != "user" || m.AuthorUserID == "" {

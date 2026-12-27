@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/rejection"
 	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
@@ -119,6 +120,18 @@ func (s *Store) ClaimRemoteRun(ctx context.Context, runID, runnerID string, leas
 		}
 		if r.RunnerID != runnerID {
 			return problem("runner_mismatch", "This task belongs to another runner.")
+		}
+		// A queued run may predate the observation. Keep it unclaimed and
+		// cancellable, with its frozen input and original deadline.
+		if s.serverHeld() {
+			return problem("run_busy", "Waiting for free disk space on the Server.")
+		}
+		held, e := q.RunnerSpaceHeld(ctx, runnerID)
+		if e != nil {
+			return e
+		}
+		if held {
+			return problem("run_busy", "Waiting for free disk space on the Runner.")
 		}
 		active, e := q.CountRunnerOperations(ctx, runnerID)
 		if e != nil {
@@ -378,6 +391,52 @@ func (s *Store) BeginAttemptModel(ctx context.Context, id, runnerID string) erro
 func (s *Store) EndAttemptModel(ctx context.Context, id string) error {
 	return s.queries().SetAttemptModelInFlight(ctx, sqlgen.SetAttemptModelInFlightParams{ID: id, ModelInFlight: 0})
 }
+
+// InterruptAttemptModel closes model authority before clearing uncertainty.
+// Only a current Task writer can return a private draft after a transport
+// failure. Its original lease, cancellation and result receipt still apply.
+func (s *Store) InterruptAttemptModel(ctx context.Context, id, reason string, allowCapture bool) error {
+	if !validText(reason, MaxRunErrorSize, false) {
+		return problem("invalid_run", "An interruption reason is required.")
+	}
+	return s.transaction(ctx, func(tx *sql.Tx) error {
+		q := sqlgen.New(tx)
+		a, err := getAttempt(ctx, q, id)
+		if err != nil || a.Phase == "finished" {
+			return err
+		}
+		// An earlier stop or revocation already owns the outcome.
+		if !a.CancelRequested {
+			reject := func() error {
+				_, err := interruptAttempt(ctx, q, a, reason)
+				return err
+			}
+			if !allowCapture || !a.ModelInFlight || (a.Phase != "executing" && a.Phase != "uploading") {
+				return reject()
+			}
+			r, err := getRun(ctx, q, a.RunID)
+			if err != nil {
+				return err
+			}
+			if r.TaskID == "" || r.AgentSnapshot.Access != "write" {
+				return reject()
+			}
+			if err = validateAttempt(ctx, q, a, a.RunnerID, false); err != nil {
+				var denied *rejection.Error
+				if errors.As(err, &denied) {
+					return reject()
+				}
+				return err
+			}
+			r.modelInterrupted = true
+			if _, err = cancelRemoteRun(ctx, q, r, reason); err != nil {
+				return err
+			}
+		}
+		return q.SetAttemptModelInFlight(ctx, sqlgen.SetAttemptModelInFlightParams{ID: id, ModelInFlight: 0})
+	})
+}
+
 func (s *Store) RenewAttempt(ctx context.Context, id, runnerID string, leaseFor time.Duration) (out Attempt, err error) {
 	if !validLeaseDuration(leaseFor) {
 		return out, problem("invalid_lease", "The execution lease duration is invalid.")
@@ -532,10 +591,18 @@ func (s *Store) RecordAttemptEvent(ctx context.Context, runnerID, id string, seq
 		if seq != next {
 			return problem("event_sequence_gap", "Replay earlier events before advancing the event sequence.")
 		}
-		if _, e = appendRunEvent(ctx, q, a.RunID, kind, text); e != nil {
+		original, e := appendRunEvent(ctx, q, a.RunID, kind, text)
+		if e != nil {
 			return e
 		}
-		if e = q.CreateRunnerEventReceipt(ctx, sqlgen.CreateRunnerEventReceiptParams{OperationID: id, Sequence: seq, PayloadHash: hash, Kind: kind, Text: text, CreatedAt: now()}); e != nil {
+		// Only share a body when its immutable sequence matches. Source imports
+		// and out-of-step legacy streams retain their own exact bytes.
+		if original.Seq == seq && len(text) > 64 {
+			e = q.LinkRunnerEventReceipt(ctx, sqlgen.LinkRunnerEventReceiptParams{OperationID: id, Sequence: seq, PayloadHash: hash, Kind: kind, CreatedAt: now(), EventRunID: nullableParent(a.RunID)})
+		} else {
+			e = q.CreateRunnerEventReceipt(ctx, sqlgen.CreateRunnerEventReceiptParams{OperationID: id, Sequence: seq, PayloadHash: hash, Kind: kind, Text: text, CreatedAt: now()})
+		}
+		if e != nil {
 			return e
 		}
 		r, e := q.GetRunStreamIdentity(ctx, a.RunID)
@@ -616,6 +683,13 @@ func cancelRemoteRun(ctx context.Context, q *sqlgen.Queries, r Run, reason strin
 		if r.CancellationReason == "" {
 			r.CancellationReason = reason
 		} else if r.Status == "cancelling" {
+			if r.modelInterrupted {
+				// An explicit stop or revocation supersedes a pending capture.
+				// The original stop command is already durable.
+				r.modelInterrupted, r.CancellationReason, r.UpdatedAt = false, reason, now()
+				out = r
+				return saveRun(ctx, q, r)
+			}
 			return nil
 		}
 		r.UpdatedAt = now()
@@ -702,12 +776,25 @@ func (s *Store) FinishRemoteRun(ctx context.Context, id, runnerID, completionID,
 			r.Status = "interrupted"
 			r.Error = "Runner could not confirm execution cleanup. Its execution capability is suspended."
 			resumable = false
-		}
-		// A caller may have read the attempt before cancellation committed.
-		// Interrupted means cleanup was unconfirmed and must remain explicit.
-		if a.CancelRequested && r.Status != "interrupted" {
-			r.Status = "cancelled"
-			resumable = false
+		} else if a.CancelRequested || a.ModelInFlight {
+			// The result may have been read before the proxy stopped the
+			// attempt. A pending stream cannot authorize a successful result,
+			// even if persisting its interruption failed.
+			current, err := getRun(ctx, q, a.RunID)
+			if err != nil {
+				return err
+			}
+			switch {
+			case current.modelInterrupted || (!a.CancelRequested && a.ModelInFlight):
+				r.Status, r.Error = "interrupted", current.CancellationReason
+				if r.Error == "" {
+					r.Error = "The model response was still pending when execution stopped. The request was not retried."
+				}
+				r.Intent, r.TaskChanges, r.ChecksDeferred = nil, nil, false
+				summary, resumable = "", false
+			case a.CancelRequested && r.Status != "interrupted":
+				r.Status, resumable = "cancelled", false
+			}
 		}
 		out, e = finishRun(ctx, q, r, summary, resumable)
 		if e != nil {
@@ -729,6 +816,38 @@ func (s *Store) FinishRemoteRun(ctx context.Context, id, runnerID, completionID,
 		return nil
 	})
 	return
+}
+
+// ReconcileAttemptLease returns true only for a terminal attempt. Recheck the
+// lease and Runner in the same writer transaction as interruption. A heartbeat
+// can renew the grant while the scheduler walks its snapshot.
+func (s *Store) ReconcileAttemptLease(ctx context.Context, id string) (bool, error) {
+	terminal := false
+	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		q := sqlgen.New(tx)
+		a, err := getAttempt(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if a.Phase == "finished" {
+			terminal = true
+			return nil
+		}
+		runner, err := q.GetRunner(ctx, a.RunnerID)
+		if err != nil {
+			return err
+		}
+		reason := "Execution authorization expired before a final receipt; the request was not replayed."
+		if runner.Enabled == 0 || runner.Revoked != 0 {
+			reason = "The assigned runner was disabled or revoked before completion."
+		} else if !remoteExpired(a.LeaseUntil) {
+			return nil
+		}
+		_, err = interruptAttempt(ctx, q, a, reason)
+		terminal = err == nil
+		return err
+	})
+	return terminal && err == nil, err
 }
 
 // InterruptAttempt is the server's terminal recovery path. It never starts a

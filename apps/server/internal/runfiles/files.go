@@ -13,6 +13,12 @@ import (
 
 const maxJSONBytes = 1 << 20
 
+// Change is the relative path and net effect between two immutable trees.
+type Change struct {
+	Path   string `json:"path"`
+	Status string `json:"status"`
+}
+
 type File struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`

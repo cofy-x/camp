@@ -187,6 +187,35 @@ func TestModelProxyNeverRetriesProviderFailure(t *testing.T) {
 	}
 }
 
+func TestModelProxyWaitsForInferenceWithinExecutionDeadline(t *testing.T) {
+	var calls atomic.Int32
+	const frame = "data: {\"type\":\"message_stop\"}\n\n"
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = io.Copy(io.Discard, r.Body)
+		time.Sleep(250 * time.Millisecond)
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, frame)
+	}))
+	defer upstream.Close()
+	manager, store, ctx, a, command := proxyFixture(t, upstream.URL)
+	server := httptest.NewUnstartedServer(manager.Handler())
+	server.Config.WriteTimeout = 100 * time.Millisecond
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+	response := proxyRequest(t, server, a, command.Spec.ModelToken, `{"model":"test-model","max_tokens":20}`)
+	defer response.Body.Close()
+	data, err := io.ReadAll(response.Body)
+	if err != nil || string(data) != frame || calls.Load() != 1 {
+		t.Fatal("slow first byte interrupted or retried", err, calls.Load())
+	}
+	current, err := store.GetAttempt(ctx, a.ID)
+	if err != nil || current.ModelInFlight || current.Phase != "executing" {
+		t.Fatal("completion did not release the model slot", err)
+	}
+}
+
 func TestModelProxyCompletesAtMessageStopWithoutWaitingForSocketEOF(t *testing.T) {
 	const terminal = "event: message_stop\r\ndata: {\"type\":\"message_stop\"}\r\n\r\n"
 	var calls atomic.Int32

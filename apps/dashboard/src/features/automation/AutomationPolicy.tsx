@@ -3,7 +3,11 @@ import { Button, Checkbox, Radio, Select } from '@cofy-x/camp-platinum';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import { useTeam } from '../../team/TeamContext';
 import { DraftRecovery } from '../../team/DraftRecovery';
-import type { Agent } from '../workspace/api';
+import type { Agent, Room } from '../workspace/api';
+import { useAccount } from '../../team/AuthContext';
+import { useRead } from '../../shared/reads/useRead';
+import type { SourceEventPage } from '../source-events/api';
+import { eventStatus } from './EventRecord';
 import { automationApi, type AutomationPolicy } from './api';
 import { useAutomationOperation } from './useAutomationOperation';
 import { CommentCredential } from './CommentCredential';
@@ -12,6 +16,8 @@ import { PolicyAllowance } from './PolicyAllowance';
 import { PolicyReview, ReviewActions } from './PolicyReview';
 import {
   policyInput,
+  stockNoteSettings,
+  stockNoteRules,
   policySettings,
   policyProblem,
   policyPreview,
@@ -40,15 +46,54 @@ function showField(
   control.focus({ preventScroll: true });
 }
 
-export function PolicyEditor({
+function LastRoomDecision({
   roomId,
+  active,
+}: {
+  roomId: string;
+  active: boolean;
+}) {
+  const read = useRead<SourceEventPage>(
+    `/rooms/${encodeURIComponent(roomId)}/automation-events?direction=desc&sourceId=room&decisionsOnly=true&limit=1`,
+    { enabled: active },
+  );
+  if (read.error)
+    return (
+      <p className="app-error" role="alert">
+        {read.error}{' '}
+        <Button type="button" onClick={() => void read.refresh()}>
+          Retry
+        </Button>
+      </p>
+    );
+  if (!read.data) return <p role="status">Checking recent decisions…</p>;
+  const item = read.data.items[0];
+  return item ? (
+    <p>
+      <strong>Last request</strong> ·{' '}
+      {new Date(item.occurredAt).toLocaleString()} · {eventStatus(item)}
+      {item.reason === 'daily_task_limit'
+        ? ' · Daily task limit reached'
+        : item.reason === 'daily_evaluation_limit'
+          ? ' · Daily assessment limit reached'
+          : ''}
+    </p>
+  ) : (
+    <p>No Room requests assessed yet.</p>
+  );
+}
+
+export function PolicyEditor({
+  room,
+  active,
   sourceId,
   policy,
   members,
   onSaved,
   onEditingBlocked,
 }: {
-  roomId: string;
+  room: Room;
+  active: boolean;
   sourceId: string;
   policy?: AutomationPolicy;
   members: Agent[];
@@ -56,6 +101,14 @@ export function PolicyEditor({
   onEditingBlocked: () => void;
 }) {
   const team = useTeam();
+  const { user } = useAccount();
+  const roomId = room.id;
+  const writers = members.filter(
+    (member) => member.enabled && member.access === 'write',
+  );
+  const writer =
+    writers.find((member) => member.id === room.defaultAgentId) ??
+    (writers.length === 1 ? writers[0] : undefined);
   const formId = useId();
   const form = useRef<HTMLFormElement>(null);
   const problemId = useId();
@@ -79,12 +132,25 @@ export function PolicyEditor({
     },
   );
   const disabled = operation.blocked || !draft.loaded || Boolean(draft.error);
-  const problem = policyProblem(
-    input,
-    new Set(
-      members.filter((member) => member.enabled).map((member) => member.id),
-    ),
-  );
+  const stock =
+    sourceId === 'room' &&
+    input.rules === stockNoteRules &&
+    input.roomPostPrefix === 'STOCK:';
+  const problem: PolicyProblem | null =
+    policyProblem(
+      input,
+      new Set(
+        members.filter((member) => member.enabled).map((member) => member.id),
+      ),
+    ) ??
+    (stock &&
+    input.enabled &&
+    !writers.some((member) => member.id === input.firstAgentId)
+      ? {
+          field: 'participantAgentIds',
+          message: 'Choose a write-enabled Agent for the note.',
+        }
+      : null);
   const canSave = !disabled && !problem && (!policy || draft.value !== null);
 
   function edit(change: Partial<PolicySettings>) {
@@ -190,6 +256,50 @@ export function PolicyEditor({
               />
             </fieldset>
           )}
+          {sourceId === 'room' && (!draft.value || stock || policy) && (
+            <fieldset className="automation-room-rule">
+              <legend>Rule for {room.name}</legend>
+              {!policy && !draft.value && (
+                <div className="automation-heading">
+                  <span>Turn a stock count into a restock note.</span>
+                  <Button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => edit(stockNoteSettings(user.id, writer?.id))}
+                  >
+                    Use stock template
+                  </Button>
+                </div>
+              )}
+              {stock && (
+                <>
+                  <p>
+                    <strong>Example</strong> · STOCK: badges, target 36,
+                    available 13 → {room.name}/restock.md · 23 badges needed
+                  </p>
+                  <p>
+                    {values.dailyTasks}{' '}
+                    {values.dailyTasks === 1 ? 'task' : 'tasks'}/day ·{' '}
+                    {values.dailyEvaluations} assessments/day · No comment
+                    delivery
+                  </p>
+                  <p>
+                    First Agent ·{' '}
+                    {names.agents.get(values.firstAgentId) ??
+                      'Choose a writer below'}{' '}
+                    · Write access to Room files required
+                  </p>
+                  {!input.enabled && (
+                    <p>
+                      Off. Select Auto and save to let an Agent update Room
+                      files.
+                    </p>
+                  )}
+                </>
+              )}
+              {policy && <LastRoomDecision roomId={roomId} active={active} />}
+            </fieldset>
+          )}
           <fieldset
             disabled={disabled}
             aria-label="Policy settings"
@@ -231,6 +341,26 @@ export function PolicyEditor({
                   ? 'Uses model requests to assess events. Starts no collaborations.'
                   : 'Matching requests can start collaborations and update Room files.'}
               </p>
+            )}
+            {sourceId === 'room' && (
+              <label>
+                Room post prefix (optional)
+                <input
+                  className="p9-field"
+                  data-policy-field="roomPostPrefix"
+                  maxLength={64}
+                  value={values.roomPostPrefix ?? ''}
+                  onChange={(event) =>
+                    edit({ roomPostPrefix: event.target.value })
+                  }
+                />
+                {input.roomPostPrefix && (
+                  <small>
+                    Only new top-level posts with this exact prefix start a
+                    request. Replies stay with their thread.
+                  </small>
+                )}
+              </label>
             )}
             <div className="automation-input">
               <label htmlFor={rulesId}>Rules</label>

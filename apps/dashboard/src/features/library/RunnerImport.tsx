@@ -11,6 +11,7 @@ import {
   mergeImportStatus,
   runnerStatus,
 } from '../runners/presentation';
+import { RoomSetup } from '../settings/RoomSetup';
 import { useRunnerSources, useRunners } from '../runners/useRunners';
 import {
   currentImportSources,
@@ -416,12 +417,14 @@ function ImportPanel({
               {value?.status === 'succeeded' && value.roomId && (
                 <div className="camp-import-next">
                   <p>
-                    Open the Room, choose an Agent, and describe the work to do
-                    with these files.
+                    Open the snapshot or choose an Agent to start work here.
                   </p>
+                  <RoomSetup
+                    roomId={value.roomId}
+                    preferredRunnerId={value.runnerId}
+                  />
                   <div className="camp-import-actions">
                     <Button
-                      primary
                       onClick={() =>
                         void team.navigate({ roomId: value.roomId! })
                       }

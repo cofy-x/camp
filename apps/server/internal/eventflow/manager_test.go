@@ -30,7 +30,7 @@ type queueStore struct {
 	failFirst        bool
 }
 
-func (s *queueStore) FireWorkItemTimers(context.Context) error {
+func (s *queueStore) FireWorkItemTimers(context.Context, orchestration.ExecutionBudget) error {
 	s.timerScans.Add(1)
 	return nil
 }

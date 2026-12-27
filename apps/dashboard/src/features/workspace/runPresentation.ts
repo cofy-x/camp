@@ -6,7 +6,12 @@ export function isTaskDraftResult(run: RunTimeline): boolean {
 }
 
 export function runFilesLabel(run: RunTimeline): string {
-  if (run.published) return 'Saved to room files';
+  if (run.published) {
+    // A final Task turn can publish changes from an earlier checkpoint.
+    if (!run.taskId && !(run.fileCount ?? run.files?.length))
+      return 'No files changed';
+    return 'Saved to room files';
+  }
   if (isTaskDraftResult(run)) return 'Saved to task draft';
   if (run.taskId && run.resultCommit) return 'Saved working files';
   if (run.agentSnapshot.access === 'read') return 'Read-only work';

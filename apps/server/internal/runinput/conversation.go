@@ -79,7 +79,12 @@ func Conversation(ctx context.Context, reader ConversationReader, run storage.Ru
 	}
 	history, omitted := conversationHistory(visible, authors)
 	text := fmt.Sprintf("Room ID: %s\nResource ID: %s\nCurrent file version: %s\n", run.RoomID, run.ResourceID, run.BaselineCommit)
-	text += "The files in /workspace are the current committed resource snapshot. Other agents may have changed files since your previous response; read current files before relying on remembered content. No .git metadata is exposed; Camp owns versions and differences. Previously supplied /references paths are unavailable unless explicitly listed for this request.\n"
+	if run.TaskID == "" {
+		text += "The files in /workspace are the current committed resource snapshot. "
+	} else {
+		text += "The files in /workspace are the selected task draft. This can include unpublished files from a previous attempt. "
+	}
+	text += "Other agents may have changed files since your previous response. Read current files before relying on remembered content. No .git metadata is exposed. Camp owns versions and differences. Previously supplied /references paths are unavailable unless explicitly listed for this request.\n"
 	if !conversation.Resumable {
 		text += "This is a new native session. Only the bounded visible conversation below is available; do not assume other rooms or hidden prior tool output is present.\n"
 	}
@@ -110,9 +115,14 @@ func Conversation(ctx context.Context, reader ConversationReader, run storage.Ru
 		Name   string `json:"name"`
 		UserID string `json:"userId"`
 	}{origin.AuthorName, origin.AuthorUserID})
-	text += "\nCurrent requester: " + string(requester) + "\nCurrent request:\n" + run.Prompt + "\n"
+	text += "\nCurrent requester: " + string(requester) + "\n"
+	// TaskBrief owns the instructions for this round. In a continuation,
+	// run.Prompt may still be the original goal that the user just amended.
+	if run.TaskID == "" {
+		text += "Current request:\n" + run.Prompt + "\n"
+	}
 	if run.AgentSnapshot.Access == "read" {
-		text += "Your access is read-only. Available tools provide file reads and bounded discovery, without shell or command execution. Inspect and explain when useful; do not attempt file writes or dependency installation, and do not claim command checks. In a collaboration, hand command/check requirements back to an approved writer instead of requesting broader tools from a person.\n"
+		text += "Your access is read-only. You can read files and perform bounded discovery. You cannot write files, install dependencies or run commands. Report the limits of your evidence without requesting broader access.\n"
 	} else {
 		text += "Work only in /workspace. Create or change files when the request calls for it. Read applicable repository instructions and run relevant available checks. Do not install tools or dependencies unless explicitly requested and supported.\n"
 	}

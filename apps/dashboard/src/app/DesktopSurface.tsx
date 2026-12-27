@@ -19,6 +19,8 @@ import type { DesktopOverview, DesktopResult } from './api';
 import './desktop-surface.css';
 
 const phases = {
+  paused: 'Paused',
+  pausing: 'Pausing',
   queued: 'Queued',
   running: 'Running',
   publishing: 'Publishing',
@@ -81,6 +83,27 @@ function GoalBar() {
         </div>
       )}
     </>
+  );
+}
+
+function FirstSetup() {
+  const { user } = useAccount();
+  const team = useTeam();
+  const { loading, error, runners } = useRunners();
+  if (user.role !== 'admin' || loading || error || runners.length) return null;
+  return (
+    <div className="desk-setup">
+      <span>
+        Connect a model and a Runner to delegate work. Your goal stays here.
+      </span>
+      <Button
+        onClick={() =>
+          void team.navigate({ app: 'settings', section: 'readiness' })
+        }
+      >
+        Set up AI…
+      </Button>
+    </div>
   );
 }
 
@@ -287,16 +310,7 @@ function RunnerStatus() {
         >
           No Runner connected
         </button>
-        {user.role === 'admin' ? (
-          <button
-            type="button"
-            onClick={() =>
-              void team.navigate({ app: 'settings', section: 'readiness' })
-            }
-          >
-            Set up AI…
-          </button>
-        ) : (
+        {user.role !== 'admin' && (
           <button
             type="button"
             onClick={() =>
@@ -358,6 +372,7 @@ export function DesktopSurface({ desktop }: AppWindowProps) {
     >
       <GoalBar />
       <div className="desk-paper">
+        <FirstSetup />
         {team.connection !== 'connected' && (
           <div className="desk-warning" role="status">
             Live updates paused. Showing last known activity.

@@ -10,6 +10,7 @@ import {
 
 type WorkCommands = {
   item: WorkItem | null;
+  canContinueSchedule?: boolean;
   user: { id: string; role: string };
   policies: AutomationPolicy[];
   contextReady: boolean;
@@ -27,12 +28,13 @@ type WorkCommands = {
 type RecoveryControl = {
   label: string;
   open: () => void;
-  target?: 'activity' | 'start';
+  target?: 'activity' | 'complete';
 };
 
 export function isTrackingWork(item: WorkItem) {
   return (
     (item.status === 'open' || item.status === 'waiting') &&
+    !item.schedule &&
     !item.policyId &&
     !item.activeTaskId &&
     !item.result &&
@@ -44,8 +46,26 @@ export function isTrackingWork(item: WorkItem) {
   );
 }
 
+export function canScheduleAI(item: WorkItem, userId: string) {
+  return (
+    item.ownerUserId === userId &&
+    item.status === 'open' &&
+    !item.activeTaskId &&
+    !item.currentDecision &&
+    !item.completionWait &&
+    !item.workRecovery &&
+    !item.reminder &&
+    !item.schedule &&
+    !item.policyId &&
+    !item.githubDelivery &&
+    !item.manualFiles?.length &&
+    !item.watches?.some((watch) => watch.enabled)
+  );
+}
+
 export function workItemCommands({
   item,
+  canContinueSchedule = false,
   user,
   policies,
   contextReady,
@@ -59,6 +79,7 @@ export function workItemCommands({
   onOpenRoom,
   refresh,
 }: WorkCommands) {
+  const reviewOnly = Boolean(item?.schedule && !canContinueSchedule);
   const owner = item?.ownerUserId === user.id;
   const editable = Boolean(item && (owner || user.role === 'admin'));
   const closing = Boolean(
@@ -79,6 +100,7 @@ export function workItemCommands({
   const workAllowanceUsed = Boolean(
     pausedTaskId &&
     item &&
+    !item.schedule &&
     item.usage.modelRequests >= item.budget.maxModelRequests,
   );
 
@@ -93,13 +115,31 @@ export function workItemCommands({
       return {
         label: workAllowanceUsed
           ? 'Increase allowance…'
-          : 'Review and continue…',
+          : reviewOnly
+            ? 'Review execution'
+            : 'Review and continue…',
         open: () =>
           workAllowanceUsed
             ? openRecoveryView(() => manage('model-allowance'))
             : onOpenTask(pausedTaskId),
       };
     }
+    if (
+      editable &&
+      item &&
+      !item.activeTaskId &&
+      !item.completionWait &&
+      !item.result &&
+      !item.policyId &&
+      (recovery.kind === 'reminder' ||
+        recovery.kind === 'review_rule' ||
+        recovery.kind === 'daily_limit')
+    )
+      return {
+        target: 'complete',
+        label: 'Mark done…',
+        open: () => openRecoveryView(() => manage('complete')),
+      };
     switch (recovery.kind) {
       case 'review_rule':
       case 'daily_limit':
@@ -109,16 +149,13 @@ export function workItemCommands({
         };
       case 'increase_allowance':
       case 'renew_authorization':
-        if (editable)
+        if (editable && !item?.schedule)
           return {
             label:
               recovery.kind === 'renew_authorization'
                 ? 'Review authorization…'
                 : 'Increase allowance…',
-            open: () =>
-              openRecoveryView(() =>
-                manage(workAllowanceUsed ? 'model-allowance' : 'allowance'),
-              ),
+            open: () => openRecoveryView(() => manage('allowance')),
           };
         return;
       case 'review_execution':
@@ -126,7 +163,7 @@ export function workItemCommands({
           const taskId = recovery.taskId;
           return {
             label:
-              editable && taskId === pausedTaskId
+              editable && taskId === pausedTaskId && !reviewOnly
                 ? 'Review and continue…'
                 : 'Review execution',
             open: () => onOpenTask(taskId),
@@ -136,12 +173,6 @@ export function workItemCommands({
       case 'review_activity':
         return activity;
       case 'reminder':
-        if (editable && !item?.result)
-          return {
-            target: 'start',
-            label: 'Start work…',
-            open: () => openRecoveryView(() => manage('start')),
-          };
         return activity;
     }
   }
@@ -157,17 +188,13 @@ export function workItemCommands({
 
   function menuItems() {
     const items: MenuItem[] = [];
-    if (editable && !closing && item) {
+    if (editable && !closing && item && !item.schedule) {
       const trackingOverview =
         selectedView === 'overview' && isTrackingWork(item);
       if (!item.activeTaskId) {
         if (question?.kind === 'completion') {
           items.push({ label: 'Reply…', action: () => manage('reply') });
-        } else if (
-          recovery &&
-          !item.result &&
-          recoveryControl?.target !== 'start'
-        ) {
+        } else if (recovery && !item.result && !item.reminder) {
           items.push({ label: 'Start work…', action: () => manage('start') });
         } else if (item.result) {
           items.push({
@@ -177,6 +204,10 @@ export function workItemCommands({
         }
         if (
           !trackingOverview &&
+          !(
+            selectedView === 'overview' &&
+            recoveryControl?.target === 'complete'
+          ) &&
           !item.completionWait &&
           question?.kind !== 'completion' &&
           (!item.result || item.completionMode !== 'human')
@@ -204,13 +235,14 @@ export function workItemCommands({
           action: () => manage('completion'),
         });
       if (
-        item.policyId ||
-        policies.some(
-          (policy) =>
-            policy.enabled &&
-            policy.mode === 'auto' &&
-            policy.ownerUserId === user.id,
-        )
+        !item.reminder &&
+        (item.policyId ||
+          policies.some(
+            (policy) =>
+              policy.enabled &&
+              policy.mode === 'auto' &&
+              policy.ownerUserId === user.id,
+          ))
       )
         settings.push({
           label: 'Automatic follow-up…',

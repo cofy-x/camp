@@ -84,7 +84,7 @@ func TestOutputProjectionMigrationPreservesPendingCommandsReceiptsAndRestart(t *
 	if _, err = s.RecordAttemptEvent(ctx, runner.ID, run.AttemptID, 1, "assistant", "Different original", hash); err == nil {
 		t.Fatal("receipt accepted changed bytes")
 	}
-	addition := "New output after upgrade. 🙂\n"
+	addition := strings.Repeat("New output after upgrade. 🙂\n", 5)
 	if replayed, err := s.RecordAttemptEvent(ctx, runner.ID, run.AttemptID, 2, "assistant", addition, strings.Repeat("b", 64)); err != nil || replayed {
 		t.Fatal("could not continue original stream", err)
 	}
@@ -114,6 +114,13 @@ func TestOutputProjectionMigrationPreservesPendingCommandsReceiptsAndRestart(t *
 	receipt, err := reopened.queries().GetRunnerEventReceipt(ctx, sqlgen.GetRunnerEventReceiptParams{OperationID: run.AttemptID, Sequence: 1})
 	if err != nil || receipt.Text != originalEvent || receipt.PayloadHash != hash {
 		t.Fatal("original receipt bytes changed", err)
+	}
+	assertScalar(t, reopened, "SELECT count(*) FROM runner_event_receipts WHERE sequence=2 AND text='' AND event_run_id IS NOT NULL", 1)
+	if replayed, err := reopened.RecordAttemptEvent(ctx, runner.ID, run.AttemptID, 2, "assistant", addition, strings.Repeat("b", 64)); err != nil || !replayed {
+		t.Fatal("linked receipt lost on restart", err)
+	}
+	if _, err := reopened.RecordAttemptEvent(ctx, runner.ID, run.AttemptID, 2, "assistant", addition+"!", strings.Repeat("b", 64)); err == nil {
+		t.Fatal("linked receipt accepted changed bytes")
 	}
 	events, err := reopened.ListRunEvents(ctx, run.ID, 0)
 	if err != nil || len(events) != 2 || events[0].Text != originalEvent || events[1].Text != addition {

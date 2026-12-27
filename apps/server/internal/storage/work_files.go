@@ -37,6 +37,9 @@ func (s *Store) AttachWorkFile(ctx context.Context, id string, in orchestration.
 		if e = workManager(ctx, q, item); e != nil {
 			return e
 		}
+		if item.Schedule != nil {
+			return problem("invalid_work_item", "End the schedule before attaching files.")
+		}
 		if e = item.CheckChange(in.Revision); e != nil {
 			return e
 		}
@@ -131,4 +134,66 @@ func (s *Store) WorkFiles(ctx context.Context, id string, before int64) (page or
 		return e
 	})
 	return
+}
+
+// PreflightWorkFiles verifies ownership and exact attachment membership before
+// reading immutable bytes outside the write transaction. Admission repeats
+// these checks so a changed Room head cannot silently replace a reviewed one.
+func (s *Store) PreflightWorkFiles(ctx context.Context, id string, in orchestration.WorkItemOperation) (refs []ReferenceInput, err error) {
+	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
+		q := sqlgen.New(tx)
+		w, e := getWorkItem(ctx, q, id)
+		if e != nil {
+			return e
+		}
+		if e = workManager(ctx, q, w); e != nil {
+			return e
+		}
+		if e = w.CheckChange(in.Revision); e != nil {
+			return e
+		}
+		refs, e = workExecutionFiles(ctx, q, w, in)
+		return e
+	})
+	return
+}
+
+func workExecutionFiles(ctx context.Context, q *sqlgen.Queries, w orchestration.WorkItem, in orchestration.WorkItemOperation) ([]ReferenceInput, error) {
+	if in.InputFiles == nil && in.BaselineCommit == "" {
+		has, err := q.HasWorkFiles(ctx, w.ID)
+		if err != nil || !has {
+			return nil, err
+		}
+	}
+	if in.InputFiles == nil || in.BaselineCommit == "" {
+		return nil, problem("revision_conflict", "Review the attached versions and current Room files before starting.")
+	}
+	room, err := q.GetRoom(ctx, w.RoomID)
+	if err != nil {
+		return nil, missing(err, "The Room")
+	}
+	resource, err := q.GetResource(ctx, room.ResourceID)
+	if err != nil {
+		return nil, missing(err, "The resource")
+	}
+	if resource.CurrentCommit != in.BaselineCommit {
+		return nil, problem("revision_conflict", "Room files changed. Review the current version and the selected inputs again.")
+	}
+	refs := make([]ReferenceInput, 0, len(*in.InputFiles))
+	for _, file := range *in.InputFiles {
+		refs = append(refs, ReferenceInput{Kind: "file", ResourceID: file.ResourceID, Commit: file.Commit, Path: file.Path})
+	}
+	if err = validateReferencesInput(refs); err != nil {
+		return nil, err
+	}
+	for _, ref := range refs {
+		ok, e := q.IsWorkFile(ctx, sqlgen.IsWorkFileParams{WorkItemID: w.ID, ResourceID: ref.ResourceID, CommitID: ref.Commit, Path: ref.Path})
+		if e != nil {
+			return nil, e
+		}
+		if !ok || ref.ResourceID != room.ResourceID {
+			return nil, problem("invalid_reference", "Choose an attached version from this Work and Room.")
+		}
+	}
+	return refs, nil
 }

@@ -7,3 +7,10 @@ ON CONFLICT (work_item_id, resource_id, commit_id, path) DO NOTHING;
 -- name: ListWorkFiles :many
 SELECT * FROM work_item_files WHERE work_item_id = sqlc.arg(work_item_id) AND seq < sqlc.arg(before_seq)
 ORDER BY seq DESC LIMIT 21;
+
+-- name: HasWorkFiles :one
+SELECT EXISTS(SELECT 1 FROM work_item_files WHERE work_item_id=?);
+
+-- name: IsWorkFile :one
+SELECT EXISTS(SELECT 1 FROM work_item_files
+ WHERE work_item_id=? AND resource_id=? AND commit_id=? AND path=?);

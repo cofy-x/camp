@@ -24,7 +24,7 @@ func TestAutomationRequestCancellationFencesEveryDelayedWrite(t *testing.T) {
 	requireCode(t, err, "request_cancelled")
 	_, _, err = s.FindAutomationCredential(actor, "any-source", AutomationCredentialInput{RequestID: "credential-never-sent", Token: "private", ActorID: 7})
 	requireCode(t, err, "request_cancelled")
-	_, err = s.SetTaskSubscription(actor, task.ID, orchestration.SubscriptionInput{RequestID: "subscription-never-sent", SourceID: "room", ThreadKey: room.ID + ":room", Enabled: true})
+	_, err = s.SetTaskSubscription(actor, task.ID, orchestration.SubscriptionInput{RequestID: "subscription-never-sent", SourceID: "room", ThreadKey: room.ID + ":" + task.ThreadRootID, Enabled: true})
 	requireCode(t, err, "request_cancelled")
 	_, err = s.OperateAutomationDelivery(actor, "any-delivery", "resend", AutomationDeliveryInput{RequestID: "delivery-never-sent"})
 	requireCode(t, err, "request_cancelled")

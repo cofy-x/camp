@@ -92,6 +92,12 @@
   display: grid;
   gap: 8px;
 }
+.work-archive {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
 .work-detail-title-line {
   display: flex;
   align-items: baseline;
@@ -345,6 +351,25 @@
 .work-item-recovery.app-error {
   font-size: inherit;
 }
+.work-checkpoint {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  flex-basis: 100%;
+  color: var(--p9-text);
+  overflow-wrap: anywhere;
+}
+.work-captured-files {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 11px;
+  margin-block-end: 6px;
+  font: 13px/1.5 var(--p9-body-font);
+}
+.work-captured-files > p {
+  flex-basis: 100%;
+}
 .work-item-recovery > p {
   min-width: 0;
   white-space: pre-wrap;
@@ -434,4 +459,73 @@
   .work-item-form textarea.work-answer-field {
     height: calc(2lh + 8px);
   }
+}
+
+.work-schedule-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 214px), 1fr));
+  gap: 10px 14px;
+  align-items: end;
+}
+.work-schedule-fields .p9-field-label,
+.work-schedule-fields .p9-select {
+  min-inline-size: 0;
+}
+.work-schedule-fields .p9-select {
+  inline-size: 100%;
+  margin: 0;
+}
+.work-schedule-fields select {
+  text-overflow: ellipsis;
+}
+.work-schedule-copy {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.work-schedule-goal {
+  white-space: pre-wrap;
+}
+.work-schedule {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--p9-shadow);
+  background: var(--p9-face);
+  box-shadow: inset 1px 1px var(--p9-light);
+  overflow-wrap: anywhere;
+}
+.work-item-content .work-schedule p {
+  margin: 0;
+}
+.work-schedule summary {
+  cursor: pointer;
+}
+.work-schedule-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 344px), 1fr));
+  align-items: start;
+  gap: 10px 22px;
+  font: 13px/1.45 var(--p9-body-font);
+  font-variant-numeric: tabular-nums;
+}
+.work-schedule-overview > div {
+  display: grid;
+  gap: 5px;
+}
+.work-schedule-overview .p9-progress-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36%;
+  text-wrap: balance;
+}
+.work-schedule-overview .p9-progress {
+  width: 100%;
+}
+.work-schedule-overview + details {
+  border-block-start: 1px solid var(--p9-shadow);
+  box-shadow: inset 0 1px var(--p9-light);
+  padding-block-start: 7px;
+}
+.work-schedule .app-actions {
+  margin: 2px 0 0;
 }

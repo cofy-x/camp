@@ -58,6 +58,9 @@ func TestConversationNewAndResumedHistory(t *testing.T) {
 					t.Fatalf("missing %q: %s", required, prompt)
 				}
 			}
+			if strings.Contains(prompt, "approved writer") {
+				t.Fatal("ordinary conversation assumed a writer had been authorized")
+			}
 			if strings.Contains(prompt, "My previous response.") == resume || strings.Contains(prompt, "This is a new native session.") == resume {
 				t.Fatal("native resume changed history ownership", prompt)
 			}
@@ -99,7 +102,10 @@ func TestTaskBriefPreservesGoalAndOnlyFrozenInputs(t *testing.T) {
 	input := strings.Repeat("Explicit constraint. ", 300)
 	task := storage.CollaborationTask{
 		ID: "task", Goal: goal,
-		Participants: []storage.TaskParticipant{{Agent: storage.Agent{ID: "writer", Name: "Writer", Access: "write"}}},
+		Participants: []storage.TaskParticipant{
+			{Agent: storage.Agent{ID: "writer", Name: "Writer", Access: "write"}},
+			{Agent: storage.Agent{ID: "reviewer", Name: "Reviewer", Access: "read"}},
+		},
 		Inputs: []storage.TaskInput{
 			{AuthorName: "Morgan", Content: input},
 			{AuthorName: "Morgan", Content: "This arrived after the claimed round."},
@@ -113,5 +119,26 @@ func TestTaskBriefPreservesGoalAndOnlyFrozenInputs(t *testing.T) {
 	}
 	if strings.Contains(brief, task.Inputs[1].Content) {
 		t.Fatal("late task input leaked into the claimed round", brief)
+	}
+}
+
+func TestReadOnlyBriefUsesApprovedParticipants(t *testing.T) {
+	reviewer := storage.Agent{ID: "reviewer", Name: "Reviewer", Access: "read"}
+	run := storage.Run{AgentSnapshot: reviewer}
+	task := storage.CollaborationTask{Participants: []storage.TaskParticipant{{Agent: reviewer}}}
+	brief := TaskBrief(task, run)
+	for _, want := range []string{"camp_finish", "written assessment", "artifactPaths", "/references"} {
+		if !strings.Contains(brief, want) {
+			t.Fatalf("standalone review missing %q: %s", want, brief)
+		}
+	}
+	if strings.Contains(brief, "camp_handoff") || strings.Contains(brief, "approved writer") {
+		t.Fatal("standalone review prescribed an impossible handoff", brief)
+	}
+
+	task.Participants = append(task.Participants, storage.TaskParticipant{Agent: storage.Agent{ID: "writer", Name: "Writer", Access: "write"}})
+	brief = TaskBrief(task, run)
+	if !strings.Contains(brief, "camp_handoff") || !strings.Contains(brief, "approved writer") || strings.Contains(brief, "written assessment") {
+		t.Fatal("review of a writer's draft needs a handoff for final checks", brief)
 	}
 }

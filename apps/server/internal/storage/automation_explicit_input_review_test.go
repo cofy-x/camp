@@ -9,8 +9,9 @@ func TestAutomationExplicitRunStillFansOutContextWithoutAnotherAuthorization(t *
 	testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	first := startTask(t, s, actor, room, writer)
 	second := startTask(t, s, actor, room, writer)
+	root := sharedRoomThread(t, s, actor, room)
 	for _, task := range []CollaborationTask{first, second} {
-		subscribeTaskTest(t, s, actor, task, "room", room.ID+":room")
+		subscribeTaskTest(t, s, actor, task, "room", room.ID+":"+root)
 	}
 	run, err := s.GetRun(ctx, first.ActiveRunID)
 	if err != nil {
@@ -20,7 +21,7 @@ func TestAutomationExplicitRunStillFansOutContextWithoutAnotherAuthorization(t *
 	if run.TaskInputRevision != 0 {
 		t.Fatal("fixture did not freeze the attempt before intake", run.TaskInputRevision)
 	}
-	message := sendAutomationDiscussion(t, s, actor, room, "@"+writer.Handle+" prepare a separate explicit result.")
+	message := sendAutomationReply(t, s, actor, room, root, "@"+writer.Handle+" prepare a separate explicit result.")
 	if len(message.Runs) != 1 {
 		t.Fatal("the explicit request did not retain exactly one ordinary Run", message.Runs)
 	}
@@ -53,7 +54,7 @@ func TestAutomationExplicitRunStillFansOutContextWithoutAnotherAuthorization(t *
 	}
 	// Even a broader message cutoff must not smuggle a pending original into
 	// the old input frontier through general Room history.
-	history, err := s.TaskContextMessages(ctx, room.ID, "", 0, message.Message.Seq, first.ID, run.TaskInputRevision)
+	history, err := s.TaskContextMessages(ctx, room.ID, root, 0, message.Message.Seq, first.ID, run.TaskInputRevision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +73,7 @@ func TestAutomationExplicitRunStillFansOutContextWithoutAnotherAuthorization(t *
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 2)
 	assertScalar(t, s, "SELECT count(*) FROM runs", 3)
 	assertScalar(t, s, "SELECT count(*) FROM automation_evaluations", 0)
-	posted, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: "@" + writer.Handle + " post-only discussion.", PostOnly: true}, RoomExecution{})
+	posted, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: root, Content: "@" + writer.Handle + " post-only discussion.", PostOnly: true}, RoomExecution{})
 	if err != nil || len(posted.Runs) != 0 {
 		t.Fatal(posted, err)
 	}

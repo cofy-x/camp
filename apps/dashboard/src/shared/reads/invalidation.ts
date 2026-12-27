@@ -119,6 +119,12 @@ export function affectedRead(path: string, event: WorkspaceEvent): boolean {
       (task === event.entityId && type === 'task.updated') ||
       (type.startsWith('run.') && type !== 'run.activity')
     );
+  if (
+    (type === 'storage.updated' || type === 'runner.updated') &&
+    (route === '/work-items' ||
+      (work && route === `/work-items/${encodedEntity}`))
+  )
+    return true;
   if (work)
     return (
       (type === 'work_item.updated' && work === event.entityId) ||

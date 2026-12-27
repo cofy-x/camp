@@ -9,9 +9,23 @@ type WorkCurrentDecision struct {
 	Options []string `json:"options"`
 }
 
+// WorkCheckpoint compares accepted state with recorded activity. Tool calls
+// describe attempted operations only. They cannot prove an edit was saved.
+type WorkCheckpoint struct {
+	Commit       string `json:"commit"`
+	AcceptedAt   string `json:"acceptedAt"`
+	RunID        string `json:"runId"`
+	RunStatus    string `json:"runStatus"`
+	EditCalls    int    `json:"editCalls"`
+	CommandCalls int    `json:"commandCalls"`
+}
+
 // WorkExecution is a read-only view of the finite task that currently explains
 // a matter's progress. It grants no authority to answer, resume or publish.
 type WorkExecution struct {
+	Checkpoint       *WorkCheckpoint   `json:"checkpoint,omitempty"`
+	InputFiles       []WorkFileVersion `json:"inputFiles,omitempty"`
+	BaselineCommit   string            `json:"baselineCommit,omitempty"`
 	TaskID           string            `json:"taskId"`
 	Status           string            `json:"status"`
 	Revision         int64             `json:"revision"`
@@ -20,6 +34,7 @@ type WorkExecution struct {
 	Question         *WorkTaskQuestion `json:"-"`
 	CurrentAgentName string            `json:"currentAgentName"`
 	ActiveRunID      string            `json:"activeRunId,omitempty"`
+	WaitingReason    string            `json:"waitingReason,omitempty"`
 	UpdatedAt        string            `json:"updatedAt"`
 }
 

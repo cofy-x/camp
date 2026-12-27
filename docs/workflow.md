@@ -71,9 +71,49 @@ Describe the goal. New Work defaults to **When the goal is met**. Its authorized
 
 Answer the current question directly, read the result or stop the work. An answer continues the current session within its remaining allowance. Use **Work** in the navigation bar to return from Files while preparing a continuation. Closing the main window closes all its views. Starting another execution requires an explicit finite authorization. Stopping a matter prevents further follow-ups and cancels its current execution; the stopping state remains visible until cancellation settles. A lost response preserves the submitted request for recovery before another action.
 
-Waiting can have a follow-up time. A due timer records an event. An existing Auto policy can judge follow-ups under its current delegation. Otherwise, the owner receives a reminder in Inbox. Exhausted cumulative allowances require explicit authorization.
+An ordinary wait can have a follow-up time. A due timer records an event. An existing Auto policy can judge follow-ups under its current delegation. Otherwise, the owner receives a reminder in Inbox. Exhausted cumulative allowances require explicit authorization.
 
-Use **More → Set reminder…** to schedule a future Inbox notification. A matter with a linked rule offers **Schedule follow-up…** in the same menu. The optional waiting condition provides context for the reminder or follow-up.
+### Reminders
+
+Choose **Keep track** and **Set reminder…**. **Once** sends one Inbox reminder. Choose **Mark done…** to finish or **Snooze…** to set a new time. **More → Schedule follow-up…** remains available for Work with an automatic rule.
+
+Work that has never run a session and has no delegated rule can also repeat **Daily** or **Weekly**. Review the next three eligible dates, the browser’s named time zone, the remaining follow-ups and the expiry before saving. The schedule keeps that zone if you travel. A missing local hour skips that occurrence. A repeated hour produces a single reminder.
+
+Only one timer can be pending. After downtime Camp surfaces one overdue reminder within the authorization period. **Done for now** acknowledges it and schedules the next future date, skipping missed dates. **Pause reminders** cancels the outstanding timer. **Resume reminders** skips elapsed dates. **End reminders** keeps the Work open. Marking the Work done or stopping it ends the series. No model, Agent or Runner is required.
+
+### File finished work
+
+Open a finished item in **Completed** and choose **Archive Work**. It leaves the ordinary lists and Desktop results. Choose **Archived** to search it, review Activity, open its exact saved versions in Files or start related work. **Restore to Completed** returns it to the list without running anything. Resolve any outstanding delivery first. Filing keeps the original files, interrupted captures, approvals and receipts. [Compressing older private sessions](install.md#compress-older-runner-sessions) is a separate local operation.
+
+### Scheduled AI work
+
+For a daily stock report, save a goal with **Keep track**. A useful goal might be “Read inventory.csv, list products below their minimum and append a dated section to shortages.md. Preserve previous sections.” Put the input in the Room’s shared files. Use **Set reminder…** if you just want a nudge.
+
+1. Open the saved Work and choose **Schedule AI…**. Choose one Agent, the first local time, the cadence and how many runs to allow. A writer can edit the shared project and run permitted commands. A reader can return an assessment.
+2. Choose **Preview schedule**. Review the goal, dates, time zone, machine, model and request limits. For example, four runs at eight model requests each allow at most 32 requests. A request is one model call, so this limit cannot guarantee a specific bill. **Review allowance…** lets you change the Work limits before committing.
+3. Choose **Authorize schedule**. You can close the browser. Leave the Server and assigned Runner running. Each start gets a fresh session with the latest shared version at queue time. Each successful session saves its own result. Review the latest one in Work and earlier sessions in Activity.
+
+The owner can schedule an open item without attached file versions, followed conversations, a pending question, a rule, an existing timer or external delivery. The schedule uses your saved completion criteria for each run, falling back to the goal. The last successful run completes the Work. Choose a new Work for a different project or goal.
+
+| Situation | What happens |
+| --- | --- |
+| The Server was off | Camp can queue only the latest missed start, up to one hour late. Older dates are skipped. |
+| **Waiting for space** | Check the named machine and leave at least 2 GiB free. The timer stays pending. No requests are reserved for the next start. After recovery Camp rechecks the latest due time and the original expiry. |
+| Another scheduled writer is using the same Room files | **Waiting for files** keeps the timer pending without reserving calls. Once the files are free, Camp checks the time and permissions again and uses the latest saved version. Readers and unrelated Rooms can continue. |
+| The Runner is offline or busy | One admitted session waits on the approved Runner until expiry. It keeps its saved baseline. Later dates are skipped while that session is open, even if it is waiting for an answer. |
+| A run needs help | Answer in Inbox or review the interrupted session in Work. Camp holds future starts until the current session succeeds. It never silently reruns an uncertain attempt. |
+| Permissions change or the result misses the goal | Open Activity to inspect the reason. End the blocked schedule before deciding on a new one. Previous results stay available. |
+| You need a break | **Pause schedule** holds future starts. **Resume schedule** skips elapsed dates. **End schedule** removes future starts. These controls leave an admitted session alone. **Stop** also cancels current work. |
+
+Skipped dates use no allowance. Camp keeps the original cadence until it runs out of authorized starts or time. Expiry ends the schedule. If the first turn of a scheduled session has never been claimed, Camp cancels that session and frees its reserved requests. If an interrupted session still needs review after expiry, choose **Review authorization…** before deciding whether to continue. Increasing an allowance or renewing Work later never restarts an expired series.
+
+### Room rules
+
+Open **Work → More → Rules in [Room]…**. In a fresh Room choose **Use stock template**. The disabled draft selects you and an available writer when the choice is clear. Review the Agent, access and limits. **Observe** spends assessment requests without starting Work. **Auto** can change Room files. Choose a mode and **Save Policy** to activate it.
+
+Send a regular top-level post such as `STOCK: badges, target 36, available 13`. The Server checks the exact prefix before requesting a new assessment. The rule asks for 23 badges in `restock.md`. The writer retains its approved write access to the whole Room. The template allows one task and four assessments per UTC day, with no comment delivery. A top-level message starts its own conversation. Replies supply context only to that thread. A discussion-only post starts no assessment.
+
+Review the last request in the rule editor or open **Activity** for details. A blocked request has a decision in Inbox. **View context** shows the source, **Review rule…** opens its settings and **Mark done…** acknowledges a standalone blocked request without retrying it. Saving **Off** stops new assessments. Stop an active session separately from Work.
 
 The Room's management menu holds source connections, automatic processing rules, shared notes and activity records. **Remember this…** prepares a shared note with the original message as provenance; saving it remains explicit. Notes have version history and are independent of any Agent. Configure [GitHub observations](github.md) here. Feishu connection is deferred and is not offered in the ordinary workflow. New source policies remain off until an administrator explicitly saves an Observe or Auto delegation. External messages, retrieved memory and Agent proposals cannot change permissions or allowances.
 

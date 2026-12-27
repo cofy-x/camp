@@ -2,7 +2,9 @@ package remoteruns
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -108,5 +110,86 @@ func TestQueuedAutomaticWorkWithIncompatibleRunnerDoesNotBlockOtherRuns(t *testi
 	queued, err := m.GetRunSummary(h.ctx, task.ActiveRunID)
 	if err != nil || queued.Status != "queued" || !strings.Contains(queued.WaitingReason, "connect") {
 		t.Fatal("queued Work lost its offline reason", queued.Status, queued.WaitingReason, err)
+	}
+}
+
+// A retained attachment row does not prove that the immutable bytes are
+// readable today. Never start with just the newer workspace if a pin is lost.
+func TestWorkStartRequiresReadableAttachedVersion(t *testing.T) {
+	h := newRemoteHarness(t, configuration.ModelInput{})
+	runner := h.join(t, "missing-pin", "fixture", nil, nativeexecutor.Config{})
+	room, writer := h.room(t, "Review pinned inputs", runner.RunnerID)
+	manager := h.manager.Load()
+	work, err := manager.CreateWorkItem(h.actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: "Use the attached plan."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.store.GetResource(h.actor, room.ResourceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := orchestration.WorkFileVersion{ResourceID: res.ID, Commit: res.CurrentCommit, Path: "missing.md"}
+	work, err = h.store.AttachWorkFile(h.actor, work.ID, orchestration.AttachWorkFileInput{RequestID: newID(), Revision: work.Revision, File: file}, retainedWorkFile{file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = manager.OperateWorkItem(h.actor, work.ID, orchestration.WorkItemOperation{
+		RequestID: newID(), Kind: "execute", Revision: work.Revision, ParticipantAgentIDs: []string{writer.ID},
+		BaselineCommit: res.CurrentCommit, InputFiles: &[]orchestration.WorkFileVersion{file},
+	})
+	if errorCode(err) != "invalid_reference" {
+		t.Fatal("lost pin allowed", err)
+	}
+	current, err := h.store.GetCurrentWorkItem(h.actor, work.ID)
+	if err != nil || current.Revision != work.Revision || current.Usage.Tasks != 0 || current.ActiveTaskID != "" {
+		t.Fatal("failed preflight changed Work", err)
+	}
+}
+
+type retainedWorkFile struct{ orchestration.WorkFileVersion }
+
+func (v retainedWorkFile) ResourceFiles(context.Context, string, string) ([]string, string, error) {
+	return []string{v.Path}, v.Commit, nil
+}
+
+// A failed publication must keep its checkpoint private without monopolizing
+// the scheduler. The same Runner can still publish a different Room's work.
+func TestPublicationFailureDoesNotBlockIndependentWork(t *testing.T) {
+	h := newRemoteHarness(t, configuration.ModelInput{})
+	runner := h.start(t, h.join(t, "publication", "fixture", nil, nativeexecutor.Config{}))
+	blocked, writer := h.room(t, "Blocked", runner.config.RunnerID)
+	other, editor := h.room(t, "Independent", runner.config.RunnerID)
+	db, err := sql.Open("sqlite", filepath.Join(h.data, "camp.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec(`PRAGMA busy_timeout = 5000; CREATE TRIGGER fail_publication BEFORE INSERT ON resource_publications WHEN NEW.resource_id='` + blocked.ResourceID + `' BEGIN SELECT RAISE(ABORT,'injected publication failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	start := func(roomID, agentID string) string {
+		t.Helper()
+		work, err := h.manager.Load().CreateWorkItem(h.actor, roomID, orchestration.WorkItemInput{
+			RequestID: newID(), Goal: "[fixture:finish] Save this report", CompletionMode: "automatic", Start: true,
+			ParticipantAgentIDs: []string{agentID}, FirstAgentID: agentID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return work.ActiveTaskID
+	}
+	id := start(blocked.ID, writer.ID)
+	pending := h.taskState(t, id, "publishing")
+	h.taskState(t, start(other.ID, editor.ID), "completed")
+	before, err := h.store.GetResource(h.actor, blocked.ResourceID)
+	if err != nil || before.CurrentCommit != pending.BaseSharedCommit {
+		t.Fatal("failed publication changed the head", err)
+	}
+	if _, err = db.Exec("DROP TRIGGER fail_publication"); err != nil {
+		t.Fatal(err)
+	}
+	h.manager.Load().Wake()
+	completed := h.taskState(t, id, "completed")
+	if completed.PublishedCommit == "" || completed.PublishedCommit != pending.CheckpointCommit || completed.TurnsUsed != 1 {
+		t.Fatal("expected the original checkpoint without another turn")
 	}
 }

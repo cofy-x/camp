@@ -138,6 +138,22 @@ func TestWorkCurrentDecisionSharesQuestionAndCompletionAcrossReads(t *testing.T)
 	}
 	decideTestWork(t, s, owner, work, orchestration.WorkItemOperation{Kind: "complete"})
 	completed := assertDecision(nil)
+	inbox, err := s.ListInbox(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var originalQuestion string
+	for _, notice := range inbox {
+		if notice.Kind == "task_question" && notice.TaskID == task.ID {
+			originalQuestion = notice.Question
+			if notice.Summary != "" {
+				t.Fatal("Activity mixed a later result into the question", notice)
+			}
+		}
+	}
+	if originalQuestion != "Which scope?" {
+		t.Fatal("Activity lost the question after completion", inbox)
+	}
 	encoded, err := json.Marshal(completed)
 	if err != nil || !strings.Contains(string(encoded), `"currentDecision":null`) {
 		t.Fatal("absent pending decisions must be explicit on current reads", err)
@@ -187,7 +203,7 @@ func TestWorkViewReadsMetadataWithoutFrozenContentAndKeepsExactFacts(t *testing.
 	if len(executionRaw)+len(resultRaw) > 4096 || strings.Contains(executionRaw+resultRaw, "PRIVATE_") {
 		t.Fatal("metadata read returned frozen content", len(executionRaw), len(resultRaw))
 	}
-	want := orchestration.WorkExecution{TaskID: task.ID, Status: task.Status, Revision: task.Revision, Summary: task.Summary, Error: task.Error, CurrentAgentName: writer.Name, ActiveRunID: task.ActiveRunID, UpdatedAt: task.UpdatedAt, Question: &orchestration.WorkTaskQuestion{ID: task.Question.ID, Text: task.Question.Text, Options: task.Question.Options, Answer: task.Question.Answer}}
+	want := orchestration.WorkExecution{BaselineCommit: task.BaseSharedCommit, InputFiles: []orchestration.WorkFileVersion{}, TaskID: task.ID, Status: task.Status, Revision: task.Revision, Summary: task.Summary, Error: task.Error, CurrentAgentName: writer.Name, ActiveRunID: task.ActiveRunID, UpdatedAt: task.UpdatedAt, Question: &orchestration.WorkTaskQuestion{ID: task.Question.ID, Text: task.Question.Text, Options: task.Question.Options, Answer: task.Question.Answer}}
 	detail, err := s.GetWorkItem(actor, w.ID)
 	if err != nil || !reflect.DeepEqual(detail.Execution, &want) || detail.Result == nil || detail.Result.Commit != commit || detail.Result.Published || len(detail.Result.Files) != 20 || !detail.Result.FilesLimited || detail.Result.Files[19].Path != "src/19.txt" {
 		t.Fatal("targeted projection changed current facts", detail.Execution, detail.Result, err)
@@ -257,8 +273,11 @@ func TestWorkViewPinsResultAndAnswersAtTheMatter(t *testing.T) {
 		t.Fatal(err)
 	}
 	inbox, err = s.ListInbox(admin)
-	if err != nil || inbox[0].Question != "" {
-		t.Fatal("answered question still advertised as actionable", inbox, err)
+	if err != nil || len(inbox) != 1 || inbox[0].Question != "Include the preview feature?" {
+		t.Fatal("Activity lost the original question after it was answered", inbox, err)
+	}
+	if pending := attentionFor(t, s, admin); pending.Total != 0 {
+		t.Fatal("answered question still advertised as actionable", pending)
 	}
 	w, err = s.GetWorkItem(admin, w.ID)
 	if err != nil || w.Result == nil || w.Result.Commit != checkpoint || w.Result.Published || w.Execution.Status != "queued" {

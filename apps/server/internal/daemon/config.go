@@ -71,7 +71,8 @@ func LoadConfig(directory string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	var config Config
+	// An omitted capacity uses the setup default. An explicit zero is invalid.
+	config := Config{Slots: 1}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err = decoder.Decode(&config); err != nil || !errors.Is(decoder.Decode(new(any)), io.EOF) {
@@ -171,6 +172,15 @@ func join(ctx context.Context, config Config, previous *Config, token string) (C
 	if _, err := endpoint(config.ServerURL, "/api/daemon/enroll"); err != nil {
 		return config, err
 	}
+	if config.Slots == 0 {
+		config.Slots = 1
+		if previous != nil {
+			config.Slots = previous.Slots
+		}
+	}
+	if config.Slots < 1 || config.Slots > p.MaxSlots {
+		return config, fmt.Errorf("Runner slots must be between 1 and %d", p.MaxSlots)
+	}
 	var err error
 	if previous != nil {
 		if err = validateSources(previous.Sources); err != nil {
@@ -179,16 +189,18 @@ func join(ctx context.Context, config Config, previous *Config, token string) (C
 		if previous.ServerURL != config.ServerURL {
 			return config, errors.New("This private directory belongs to another Camp server")
 		}
-		if (config.CAFileSet || config.CAFile != "") && previous.CAFile != config.CAFile {
-			previous.CAFile = config.CAFile
-			if err := saveConfig(*previous); err != nil {
-				return *previous, err
+		next := *previous
+		next.Slots = config.Slots
+		if config.CAFileSet || config.CAFile != "" {
+			next.CAFile = config.CAFile
+		}
+		if next.RunnerID != "" {
+			if next.CAFile != previous.CAFile || next.Slots != previous.Slots {
+				return next, saveConfig(next)
 			}
+			return next, nil
 		}
-		if previous.RunnerID != "" {
-			return *previous, nil
-		}
-		config = *previous
+		config = next
 	}
 	if config.Credential == "" {
 		config.Credential = randomID()
@@ -204,12 +216,6 @@ func join(ctx context.Context, config Config, previous *Config, token string) (C
 	}
 	if config.Executor != "native" && config.Executor != "fixture" {
 		return config, errors.New("Executor must be native or fixture")
-	}
-	if config.Slots == 0 {
-		config.Slots = 1
-	}
-	if config.Slots < 1 || config.Slots > p.MaxSlots {
-		return config, fmt.Errorf("Runner slots must be between 1 and %d", p.MaxSlots)
 	}
 	if err = saveConfig(config); err != nil {
 		return config, err

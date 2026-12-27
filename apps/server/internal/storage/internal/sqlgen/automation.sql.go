@@ -310,16 +310,18 @@ LEFT JOIN github_events g ON g.id=e.external_event_id AND g.room_id=e.room_id AN
 LEFT JOIN automation_evaluations a ON a.id=e.evaluation_id AND a.source_id=e.source_id AND a.thread_key=e.thread_key
 WHERE e.room_id=?1 AND e.seq<=?2
  AND e.source_id=?3
- AND e.seq<=?4
-ORDER BY e.seq DESC LIMIT ?5
+ AND (CAST(?4 AS INTEGER)=0 OR e.evaluation_id<>'' OR e.status='needs_attention')
+ AND e.seq<=?5
+ORDER BY e.seq DESC LIMIT ?6
 `
 
 type AutomationActivitySourceDescendingParams struct {
-	RoomID     string
-	ThroughSeq int64
-	SourceID   string
-	BeforeSeq  int64
-	PageLimit  int64
+	RoomID        string
+	ThroughSeq    int64
+	SourceID      string
+	DecisionsOnly int64
+	BeforeSeq     int64
+	PageLimit     int64
 }
 
 type AutomationActivitySourceDescendingRow struct {
@@ -350,6 +352,7 @@ func (q *Queries) AutomationActivitySourceDescending(ctx context.Context, arg Au
 		arg.RoomID,
 		arg.ThroughSeq,
 		arg.SourceID,
+		arg.DecisionsOnly,
 		arg.BeforeSeq,
 		arg.PageLimit,
 	)

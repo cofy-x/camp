@@ -1,4 +1,45 @@
-import { workStatus, type CurrentWorkDecision, type WorkItem } from './api';
+import {
+  workStatus,
+  type CurrentWorkDecision,
+  type WorkItem,
+  type WorkSchedule,
+} from './api';
+import type { TaskSummary } from '../collaboration/api';
+
+// Work and Task refresh separately. Never offer a captured version from a
+// different turn while either view is catching up.
+export function currentTaskRecovery(
+  item: Pick<WorkItem, 'id' | 'roomId' | 'activeTaskId' | 'execution'>,
+  summary: TaskSummary | undefined,
+) {
+  const execution = item.execution;
+  const task = summary?.task;
+  const candidate = summary?.recoveryRun;
+  if (
+    !task ||
+    task.id !== item.activeTaskId ||
+    task.id !== execution?.taskId ||
+    task.workItemId !== item.id ||
+    task.roomId !== item.roomId ||
+    task.revision !== execution.revision ||
+    task.status !== 'needs_attention' ||
+    execution.status !== task.status ||
+    task.activeRunId ||
+    execution.activeRunId
+  )
+    return;
+  return {
+    exhausted:
+      task.turnsUsed >= task.maxTurns ||
+      task.modelRequestsUsed >= task.maxModelRequests,
+    files:
+      task.resourceId &&
+      candidate?.commit &&
+      candidate.runId === execution.checkpoint?.runId
+        ? { ...candidate, resourceId: task.resourceId }
+        : undefined,
+  };
+}
 
 const activityLabels: Record<string, string> = {
   create: 'Work created',
@@ -12,6 +53,21 @@ const activityLabels: Record<string, string> = {
   answer_continue: 'Work continued',
   wait: 'Waiting',
   request_judgment: 'Decision needed',
+  handoff: 'Agent handoff',
+  ask_person: 'Question asked',
+  input: 'Instruction added',
+  pause: 'Work paused',
+  resume: 'Work resumed',
+  archive: 'Work archived',
+  unarchive: 'Work restored to Completed',
+  schedule: 'AI schedule authorized',
+  pause_schedule: 'Schedule paused',
+  resume_schedule: 'Schedule resumed',
+  end_schedule: 'Schedule ended',
+  scheduled_start: 'Scheduled run started',
+  scheduled_skip: 'Scheduled run skipped',
+  scheduled_blocked: 'Scheduled run blocked',
+  scheduled_finish: 'Scheduled run finished',
   stop: 'Work stopped',
   cancel: 'Work stopped',
   authorize: 'Allowance updated',
@@ -36,7 +92,14 @@ type WorkQuestionSource = Pick<
 >;
 
 type PresentedWork = WorkQuestionSource &
-  Pick<WorkItem, 'result' | 'githubDelivery' | 'completionWait'>;
+  Pick<
+    WorkItem,
+    | 'result'
+    | 'githubDelivery'
+    | 'completionWait'
+    | 'dispatchPaused'
+    | 'schedule'
+  >;
 
 type WorkSnapshot = Pick<WorkItem, 'revision' | 'execution'>;
 
@@ -127,6 +190,10 @@ export function workItemStatus(item: PresentedWork, delivery = true) {
   if (item.completionWait === 'work_result') return 'Awaiting work result';
   if (item.completionWait === 'delivery') return 'Awaiting delivery';
   const execution = currentExecution(item);
+  if (item.dispatchPaused && execution) {
+    if (execution.status === 'running') return 'Pausing';
+    if (['queued', 'publishing'].includes(execution.status)) return 'Paused';
+  }
   const executionStatus =
     execution &&
     {
@@ -139,6 +206,14 @@ export function workItemStatus(item: PresentedWork, delivery = true) {
       cancelling: 'Stopping',
     }[execution.status];
   if (executionStatus) return executionStatus;
+  if (item.schedule && (item.status === 'waiting' || item.status === 'open'))
+    return item.schedule.paused
+      ? 'Schedule paused'
+      : item.schedule.storageHold
+        ? 'Waiting for space'
+        : item.schedule.waitingForFiles
+          ? 'Waiting for files'
+          : 'Scheduled';
   if (
     item.status === 'open' &&
     !item.activeTaskId &&
@@ -196,4 +271,17 @@ export function workItemOverviewFallback(
         ? record.reason
         : undefined,
   };
+}
+
+export function scheduleStartLabel(plan: WorkSchedule, next: string) {
+  return plan.waitingForFiles ||
+    (plan.storageHold && Date.parse(next) <= Date.now())
+    ? 'Due'
+    : 'Next';
+}
+
+export function storageHost(plan: WorkSchedule) {
+  return plan.storageHold === 'server'
+    ? 'Camp Server'
+    : plan.runnerName || 'the Runner';
 }

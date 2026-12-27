@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// StorageHealth is advisory and independent of execution readiness. It contains
+// StorageHealth informs admission separately from runtime readiness. It contains
 // no host paths, credentials, worker endpoints or cleanup authority.
 type StorageHealth struct {
 	Schema              int      `json:"schema"`

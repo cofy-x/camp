@@ -74,7 +74,7 @@ func (q *Queries) GetTask(ctx context.Context, id string) (string, error) {
 
 const getTaskDraftRun = `-- name: GetTaskDraftRun :one
 SELECT id FROM runs
-WHERE json_extract(snapshot,'$.taskId')=CAST(?1 AS TEXT)
+WHERE json_extract(snapshot,'$.taskId')= +CAST(?1 AS TEXT)
  AND CAST(json_extract(snapshot,'$.writerFence') AS INTEGER)=CAST(?2 AS INTEGER)
 LIMIT 1
 `
@@ -84,6 +84,7 @@ type GetTaskDraftRunParams struct {
 	DraftFence int64
 }
 
+// Unary + removes the cast's TEXT affinity so SQLite can seek task_runs_page.
 func (q *Queries) GetTaskDraftRun(ctx context.Context, arg GetTaskDraftRunParams) (string, error) {
 	row := q.db.QueryRowContext(ctx, getTaskDraftRun, arg.TaskID, arg.DraftFence)
 	var id string

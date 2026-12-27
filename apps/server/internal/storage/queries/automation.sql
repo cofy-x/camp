@@ -193,6 +193,7 @@ LEFT JOIN github_events g ON g.id=e.external_event_id AND g.room_id=e.room_id AN
 LEFT JOIN automation_evaluations a ON a.id=e.evaluation_id AND a.source_id=e.source_id AND a.thread_key=e.thread_key
 WHERE e.room_id=sqlc.arg(room_id) AND e.seq<=sqlc.arg(through_seq)
  AND e.source_id=sqlc.arg(source_id)
+ AND (CAST(sqlc.arg(decisions_only) AS INTEGER)=0 OR e.evaluation_id<>'' OR e.status='needs_attention')
  AND e.seq<=sqlc.arg(before_seq)
 ORDER BY e.seq DESC LIMIT sqlc.arg(page_limit);
 

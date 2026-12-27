@@ -85,9 +85,16 @@ INSERT INTO runs(id,room_id,thread_root_id,origin_message_id,agent_id,resource_i
 -- name: SaveRun :exec
 UPDATE runs SET status=?,snapshot=?,updated_at=? WHERE id=?;
 -- name: ListQueuedRuns :many
-SELECT snapshot FROM run_records WHERE status='queued' ORDER BY created_at,id;
+SELECT r.snapshot, CAST(coalesce(json_extract(w.value,'$.dispatchPaused'),0) AS INTEGER) AS paused,
+ EXISTS(SELECT 1 FROM runs a WHERE a.agent_id=r.agent_id
+        AND a.status IN ('preparing','running','checking','cancelling')) AS agent_busy
+FROM run_records r
+LEFT JOIN work_item_tasks wt ON wt.task_id=json_extract(r.snapshot,'$.taskId')
+LEFT JOIN work_items w ON w.id=wt.work_item_id
+WHERE r.status='queued' ORDER BY r.created_at,r.id;
 -- name: ListUnfinishedRuns :many
-SELECT snapshot FROM run_records WHERE status IN ('preparing','running','checking','cancelling') ORDER BY created_at,id;
+SELECT snapshot FROM run_records WHERE status IN ('queued','preparing','running','checking','cancelling')
+ORDER BY CASE WHEN status='queued' THEN 0 ELSE 1 END,created_at,id;
 -- name: ListRoomRuns :many
 SELECT snapshot FROM run_records WHERE room_id=? ORDER BY created_at,id;
 -- name: ListMessageRuns :many
@@ -114,6 +121,8 @@ SELECT id FROM runs WHERE agent_id=? AND status IN ('preparing','running','check
 -- name: FirstQueuedAgentRun :one
 SELECT id FROM runs WHERE agent_id=? AND status='queued'
     AND COALESCE(json_extract(snapshot,'$.cancellationReason'),'')=''
+    AND NOT EXISTS (SELECT 1 FROM work_item_tasks l JOIN work_items w ON w.id=l.work_item_id
+        WHERE l.task_id=json_extract(runs.snapshot,'$.taskId') AND json_extract(w.value,'$.dispatchPaused')=1)
     ORDER BY created_at,id LIMIT 1;
 -- name: NextRunEventSequence :one
 SELECT CAST(COALESCE(MAX(seq),0)+1 AS INTEGER) FROM run_events WHERE run_id=?;
@@ -148,6 +157,14 @@ UPDATE rooms SET last_message_seq=? WHERE id=?;
 SELECT m.* FROM messages m
 WHERE m.room_id=@room_id AND (COALESCE(m.thread_root_id,'')=@thread_root_id OR m.id=@thread_root_id)
 AND m.seq>@after_seq AND m.seq<=@through_seq
+-- An automated task gets source messages through its frozen input batch.
+-- Only include its own transcript here. In particular a denied second
+-- request must not reach the next turn as ambient Room history.
+AND (m.task_id=@task_id OR NOT EXISTS (
+ SELECT 1 FROM collaboration_tasks t WHERE t.id=@task_id AND (
+  coalesce(json_extract(t.snapshot,'$.automationPolicyId'),'')<>'' OR json_type(t.snapshot,'$.schedule')='object'
+ )
+))
 AND NOT EXISTS (SELECT 1 FROM task_inputs i WHERE i.message_id=m.id AND i.task_id=@task_id AND i.seq>@input_through)
 AND NOT EXISTS (
  SELECT 1 FROM task_inputs copy JOIN task_inputs pending

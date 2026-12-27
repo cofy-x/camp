@@ -75,7 +75,11 @@ func (a *API) automationRoutes(mux *http.ServeMux) {
 			writeError(w, 400, "invalid_page", "Choose one event cursor and at most 20 events.")
 			return
 		}
-		in := storage.AutomationEventQuery{Direction: direction, SourceID: query.Get("sourceId"), After: after, Limit: int(limit)}
+		if values, present := query["decisionsOnly"]; present && (len(values) != 1 || values[0] != "true") {
+			writeError(w, 400, "invalid_page", "Use decisionsOnly=true to list decisions.")
+			return
+		}
+		in := storage.AutomationEventQuery{DecisionsOnly: query.Has("decisionsOnly"), Direction: direction, SourceID: query.Get("sourceId"), After: after, Limit: int(limit)}
 		if throughPresent {
 			in.Through = &through
 		}

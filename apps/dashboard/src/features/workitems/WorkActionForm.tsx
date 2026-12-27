@@ -1,3 +1,4 @@
+import { WorkInputFiles } from './WorkInputFiles';
 import { Button } from '@cofy-x/camp-platinum';
 import {
   WorkGrant,
@@ -74,6 +75,9 @@ export function WorkActionForm({
         )}
       <fieldset disabled={disabled}>
         <WorkActionFields {...props} />
+        {newExecution && !!item.manualFiles?.length && (
+          <WorkInputFiles item={item} action={action} />
+        )}
         {newExecution && contextReady && limits && (
           <WorkGrant
             members={members}
@@ -138,11 +142,6 @@ export function WorkActionForm({
               Answer and start work…
             </Button>
           )}
-        {view === 'overview' && intent === 'answer' && action.active && (
-          <Button disabled={disabled} onClick={() => onManage('stop')}>
-            Stop work…
-          </Button>
-        )}
         {!(view === 'overview' && intent === 'answer' && hasQuestion) && (
           <Button
             disabled={disabled}

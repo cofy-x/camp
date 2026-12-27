@@ -73,7 +73,7 @@ func TestWorkFilteredHTTPAndConcreteInbox(t *testing.T) {
 	var notifications struct{ Items []storage.InboxItem }
 	response = teamRequest(t, f, f.adminCookie, "GET", "/api/me/inbox", nil)
 	requireHTTP(t, response, http.StatusOK)
-	if err := json.Unmarshal(response.Body.Bytes(), &notifications); err != nil || len(notifications.Items) != 1 || notifications.Items[0].Title != "Release 2" || notifications.Items[0].Question != "Include the preview feature?" {
+	if err := json.Unmarshal(response.Body.Bytes(), &notifications); err != nil || len(notifications.Items) != 1 || notifications.Items[0].Title != "Release 2" || notifications.Items[0].Kind != "work_item_attention" || notifications.Items[0].Question != "" || notifications.Items[0].Summary != "Include the preview feature?" {
 		t.Fatal(response.Body.String(), err)
 	}
 	list := "/api/work-items?roomId=" + f.room.ID + "&view=active&limit=2"

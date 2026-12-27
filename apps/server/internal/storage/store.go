@@ -12,12 +12,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/diskspace"
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 	"github.com/gofrs/flock"
 	_ "modernc.org/sqlite"
 )
 
 type Store struct {
+	spaceHeld     func() bool
 	db            *sql.DB
 	eventsMu      sync.Mutex
 	eventsChanged chan struct{}
@@ -74,6 +76,10 @@ func OpenContext(ctx context.Context, filename string) (result *Store, err error
 	// IMMEDIATE also serializes write transactions across application instances.
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
+	if filename != ":memory:" {
+		directory := filepath.Dir(filename)
+		s.spaceHeld = func() bool { return diskspace.Held(directory) }
+	}
 	if err = db.PingContext(ctx); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("configure database: %w", err)

@@ -119,7 +119,14 @@ export function InboxActivity({
                 <span className="inbox-copy">
                   <strong>{inboxItemTitle(item)}</strong>
                   {inboxItemDetail(item) && (
-                    <small>{inboxItemDetail(item)}</small>
+                    <small>
+                      {item.kind === 'task_question' && (
+                        <>
+                          <b>Question asked</b> ·{' '}
+                        </>
+                      )}
+                      <span>{inboxItemDetail(item)}</span>
+                    </small>
                   )}
                 </span>
                 <small className="camp-inbox-meta">

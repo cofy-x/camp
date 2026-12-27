@@ -3,6 +3,8 @@ package httpapi
 import (
 	"net/http"
 	"net/url"
+	"strconv"
+	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
@@ -59,8 +61,13 @@ func (a *API) workItemRoutes(mux *http.ServeMux) {
 			writeError(w, 400, "invalid_page", "Read between one and 20 work items at a time.")
 			return
 		}
+		var waitingReason func(string) string
+		if a.remote != nil {
+			waitingReason = a.remote.WaitingReason
+		}
 		page, err := a.store.ListWorkItems(r.Context(), storage.WorkListOptions{
-			Scope: query.Get("scope"), View: query.Get("view"), RoomID: query.Get("roomId"),
+			WaitingReason: waitingReason,
+			Scope:         query.Get("scope"), View: query.Get("view"), RoomID: query.Get("roomId"),
 			Query: query.Get("q"), Cursor: query.Get("cursor"), Limit: int(limit),
 		})
 		a.respond(w, r, page, err)
@@ -83,6 +90,49 @@ func (a *API) workItemRoutes(mux *http.ServeMux) {
 		}
 		a.respond(w, r, map[string]any{"item": item}, err)
 	})
+	register("GET /api/work-items/{id}/schedule-preview", func(w http.ResponseWriter, r *http.Request) {
+		if a.remote == nil {
+			writeError(w, http.StatusServiceUnavailable, "execution_unavailable", "Execution is unavailable.")
+			return
+		}
+		q := r.URL.Query()
+		revision, revisionErr := strconv.ParseInt(q.Get("revision"), 10, 64)
+		runs, runsErr := strconv.Atoi(q.Get("runs"))
+		requests, requestsErr := strconv.Atoi(q.Get("requestsPerRun"))
+		var interval int
+		var intervalErr error
+		if q.Has("intervalMinutes") {
+			interval, intervalErr = strconv.Atoi(q.Get("intervalMinutes"))
+		}
+		for _, values := range q {
+			if len(values) != 1 {
+				writeError(w, 400, "invalid_work_item", "Provide each schedule option once.")
+				return
+			}
+		}
+		if revisionErr != nil || revision <= 0 || runsErr != nil || requestsErr != nil || intervalErr != nil {
+			writeError(w, 400, "invalid_work_item", "Review the schedule and its limits.")
+			return
+		}
+		req := orchestration.ScheduleRequest{
+			AgentID: q.Get("agentId"),
+			ScheduleSpec: orchestration.ScheduleSpec{
+				Repeat: q.Get("repeat"), ResumeAt: q.Get("resumeAt"), TimeZone: q.Get("timeZone"),
+				IntervalMinutes: interval, Runs: runs, RequestsPerRun: requests,
+			},
+		}
+		preview, err := a.remote.PreviewWorkSchedule(r.Context(), r.PathValue("id"), revision, req)
+		a.respond(w, r, preview, err)
+	})
+	register("GET /api/work-items/{id}/reminder-preview", func(w http.ResponseWriter, r *http.Request) {
+		item, err := a.store.GetCurrentWorkItem(r.Context(), r.PathValue("id"))
+		var dates []string
+		if err == nil {
+			q := r.URL.Query()
+			dates, err = item.ReminderPreview(orchestration.WorkItemOperation{Repeat: q.Get("repeat"), TimeZone: q.Get("timeZone"), ResumeAt: q.Get("resumeAt")}, time.Now())
+		}
+		a.respond(w, r, map[string]any{"dates": dates}, err)
+	})
 	register("GET /api/work-items/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var item orchestration.WorkItem
 		var err error
@@ -95,6 +145,9 @@ func (a *API) workItemRoutes(mux *http.ServeMux) {
 		default:
 			writeError(w, http.StatusBadRequest, "invalid_page", "Choose the current Work view or omit view for its detail preview.")
 			return
+		}
+		if a.remote != nil && item.Execution != nil && item.Execution.Status == "queued" {
+			item.Execution.WaitingReason = a.remote.WaitingReason(item.Execution.ActiveRunID)
 		}
 		a.respond(w, r, map[string]any{"item": item}, err)
 	})
@@ -145,7 +198,7 @@ func (a *API) workItemRoutes(mux *http.ServeMux) {
 			in.Kind = "execute"
 		case "attach":
 			in.Kind = "evidence"
-		case "answer", "answer_continue", "wait", "complete", "stop", "delegate", "follow", "unfollow", "authorize", "completion", "retry_delivery", "repair_delivery", "request_judgment", "ignore":
+		case "archive", "unarchive", "schedule", "pause_schedule", "resume_schedule", "end_schedule", "input", "pause", "resume", "answer", "answer_continue", "wait", "pause_reminder", "resume_reminder", "next_reminder", "end_reminder", "complete", "stop", "delegate", "follow", "unfollow", "authorize", "completion", "retry_delivery", "repair_delivery", "request_judgment", "ignore":
 		default:
 			writeError(w, 400, "invalid_work_item", "Choose a supported matter action.")
 			return

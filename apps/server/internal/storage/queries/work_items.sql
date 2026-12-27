@@ -40,7 +40,21 @@ SELECT w.* FROM work_items w JOIN work_item_evidence e ON e.work_item_id=w.id WH
 -- name: WatchingWorkItems :many
 SELECT w.* FROM work_items w JOIN work_item_watches s ON s.work_item_id=w.id WHERE s.source_id=? AND s.thread_key=? AND s.enabled=1 AND w.status NOT IN ('completed','cancelled') ORDER BY w.seq;
 -- name: DueWorkTimers :many
-SELECT * FROM work_item_timers WHERE status='pending' AND due_at<=? ORDER BY due_at,id LIMIT 100;
+-- Keep the indexed UTC second bound. RFC3339Nano may omit a fractional
+-- suffix, so compare the significant digits without the terminal Z.
+SELECT * FROM work_item_timers WHERE status='pending'
+ AND due_at<=(substr(CAST(sqlc.arg(now_at) AS TEXT),1,19)||'Z')
+ AND rtrim(due_at,'Z')<=rtrim(CAST(sqlc.arg(now_at) AS TEXT),'Z')
+ AND NOT EXISTS (SELECT 1 FROM schedule_storage_holds h WHERE h.work_item_id=work_item_timers.work_item_id)
+ AND NOT EXISTS (SELECT 1 FROM waiting_schedule_writers busy WHERE busy.work_item_id=work_item_timers.work_item_id)
+ORDER BY rtrim(due_at,'Z'),id LIMIT 100;
+-- name: ScheduleWriterWaiting :one
+SELECT EXISTS(SELECT 1 FROM waiting_schedule_writers WHERE work_item_id=CAST(sqlc.arg(work_item_id) AS TEXT));
+-- name: HasScheduledOccurrence :one
+SELECT EXISTS(SELECT 1 FROM orchestration_records
+ WHERE json_extract(value,'$.trigger.actorKind')='system' AND json_extract(value,'$.trigger.actorId')='timer'
+ AND json_extract(value,'$.trigger.workItemId')=CAST(sqlc.arg(work_item_id) AS TEXT)
+ AND json_extract(value,'$.trigger.schedule.dueAt')=CAST(sqlc.arg(due_at) AS TEXT));
 -- name: CancelWorkTimers :exec
 UPDATE work_item_timers SET status='cancelled' WHERE work_item_id=? AND status='pending';
 -- name: RetireWorkTimerFollowUps :many
@@ -93,3 +107,12 @@ SELECT count(*) FROM work_item_evidence WHERE work_item_id=? AND event_id=?;
 SELECT CAST(EXISTS(SELECT 1 FROM work_item_evidence w JOIN automation_events e ON e.id=w.event_id WHERE w.work_item_id=sqlc.arg(work_item_id) AND e.source_id=sqlc.arg(source_id) AND e.thread_key=sqlc.arg(thread_key)) AS INTEGER);
 -- name: GetWorkWatch :one
 SELECT * FROM work_item_watches WHERE work_item_id=? AND source_id=? AND thread_key=?;
+
+-- name: ServerSpaceHeld :one
+SELECT held FROM server_storage WHERE id=1;
+-- name: SetServerSpaceHeld :execrows
+UPDATE server_storage SET held=sqlc.arg(held) WHERE id=1 AND held<>sqlc.arg(held);
+-- name: ScheduleStorageHold :one
+SELECT CAST(coalesce((SELECT location FROM schedule_storage_holds WHERE work_item_id=sqlc.arg(work_item_id)),'') AS TEXT);
+-- name: RunnerSpaceHeld :one
+SELECT EXISTS(SELECT 1 FROM runner_storage_holds WHERE id=sqlc.arg(runner_id));

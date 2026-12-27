@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
-import { runnersApi, type Enrollment } from './api';
+import { runnersApi, type Runner, type Enrollment } from './api';
 import type { useRunnerEnrollments } from './useRunners';
+import { RoomSetup } from '../settings/RoomSetup';
 import { runnerSetupCommand } from './presentation';
 
 export function ConnectRunner({
   codesRead,
+  runners,
   onConnected,
 }: {
+  runners: Runner[];
   codesRead: ReturnType<typeof useRunnerEnrollments>;
   onConnected: (id: string) => void;
 }) {
   const [name, setName] = useState('');
+  const [roomId, setRoomId] = useState('');
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -34,6 +38,13 @@ export function ConnectRunner({
   }, [enrollment, observed]);
   const latest = observed ?? enrollment?.enrollment;
   const consumed = latest?.runnerId;
+  const connected = runners.find((runner) => runner.id === consumed);
+  const ready =
+    connected?.online &&
+    connected.enabled &&
+    !connected.revoked &&
+    connected.capabilities.ready &&
+    (connected.modelConfigured || connected.runtime === 'fixture');
   const expired = latest && new Date(latest.expiresAt).getTime() <= Date.now();
   const visibleCode =
     enrollment?.token && !latest?.revoked && !consumed && !expired;
@@ -75,6 +86,7 @@ export function ConnectRunner({
     try {
       setEnrollment(await runnersApi.enroll(name.trim()));
       setName('');
+      setRoomId('');
       refreshCodes();
     } catch (error) {
       setError(
@@ -118,12 +130,34 @@ export function ConnectRunner({
         {codesRead.accessDenied ? null : consumed ? (
           <>
             <p role="status">
-              {latest.name} registered. Start the Runner with the command
-              printed by setup, then check readiness.
+              {latest.name} registered.{' '}
+              {ready ? (
+                connected.runtime === 'fixture' ? (
+                  'Test executor ready.'
+                ) : (
+                  'Online and ready to use.'
+                )
+              ) : connected?.online ? (
+                'Open the Runner to check model and machine readiness.'
+              ) : (
+                <>
+                  Start <code>./dist/camp runner run</code> with the same
+                  account and data directory as setup. If you used a custom
+                  directory, use the run command printed by setup.
+                </>
+              )}
             </p>
+            {ready && (
+              <RoomSetup
+                key={consumed}
+                roomId={roomId}
+                onRoom={setRoomId}
+                preferredRunnerId={consumed}
+              />
+            )}
             <div className="app-actions">
               <Button
-                primary
+                primary={!ready}
                 onClick={() => {
                   setEnrollment(null);
                   setNotice('');

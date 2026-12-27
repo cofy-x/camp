@@ -190,7 +190,17 @@ for (const outcome of ['arrives', 'fails'] as const) {
     const { replies } = await completedWork(
       page,
       `initial-metadata-${outcome}-${info.project.name}`,
-      [{ content: longReply, run: { published: true } }],
+      [
+        {
+          content: longReply,
+          run: {
+            published: true,
+            files: [
+              { path: 'plan.md', status: 'added', before: '', after: 'Plan' },
+            ],
+          },
+        },
+      ],
       async (route, runs) => {
         await waiting;
         return outcome === 'arrives'
@@ -604,7 +614,10 @@ test('short replies stay inline and absent or read-only checks are never reporte
     page,
     `short-${testInfo.project.name}`,
     [
-      { content: 'The next step is to confirm the owner with Morgan.' },
+      {
+        content: 'The next step is to confirm the owner with Morgan.',
+        run: { published: true },
+      },
       {
         content: 'The proposal names an owner for every milestone.',
         access: 'read',
@@ -627,12 +640,17 @@ test('short replies stay inline and absent or read-only checks are never reporte
       name: 'Work result',
       exact: true,
     });
-    await expect(result).toContainText(
-      index ? 'Read-only work' : 'No files changed',
-    );
-    await expect(result).toContainText(
-      index ? 'Checks: Not run · read-only work' : 'Checks: Not configured',
-    );
+    if (index) {
+      await expect(result).toContainText('Read-only work');
+      await expect(result).toContainText('Checks: Not run · read-only work');
+    } else {
+      await expect(
+        result.getByRole('button', { name: 'Details', exact: true }),
+      ).toBeVisible();
+      await expect(result).not.toContainText('Saved to room files');
+      await expect(result).not.toContainText('No files changed');
+      await expect(result).not.toContainText('Checks:');
+    }
     await expect(result).not.toContainText('Passed');
     await expect(
       message.getByRole('region', { name: 'Result files', exact: true }),

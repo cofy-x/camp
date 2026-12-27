@@ -226,7 +226,8 @@ export function Automation({
                 {user.role === 'admin' ? (
                   <PolicyEditor
                     key={sourceId}
-                    roomId={room.id}
+                    active={view === 'settings'}
+                    room={room}
                     sourceId={sourceId}
                     policy={policy}
                     members={members}

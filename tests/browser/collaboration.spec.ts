@@ -191,14 +191,17 @@ async function fixture(page: Page, name: string) {
         exact: true,
       });
       if (!(await review.isVisible())) {
-        await work(page)
-          .getByRole('combobox', { name: 'Room', exact: true })
-          .selectOption(room.id);
-        await work(page)
-          .locator('.work-item-list')
-          .getByRole('button')
-          .filter({ hasText: ownerGoal })
-          .click();
+        const roomFilter = work(page).getByRole('combobox', {
+          name: 'Room',
+          exact: true,
+        });
+        await roomFilter.selectOption(room.id);
+        await expect(roomFilter).toHaveValue(room.id);
+        const owner = work(page).locator(
+          `[data-work-row="${task.workItemId}"]`,
+        );
+        await expect(owner).toContainText(ownerGoal);
+        await owner.click();
       }
       await review.click();
       await expect(detail(page)).toBeVisible();
@@ -823,6 +826,7 @@ test('captured partial files are an explicit starting choice preserved across un
     commit: 'b'.repeat(40),
     agentName: 'Writer',
     fileCount: 6,
+    reviewPath: 'notes.md',
   });
   await value.refresh();
   await value.open();
@@ -915,6 +919,7 @@ test('a stale saved-file choice remains visible and requires a new starting choi
     commit: 'b'.repeat(40),
     agentName: 'Writer',
     fileCount: 3,
+    reviewPath: 'notes.md',
   });
   await value.refresh();
   await value.open();
@@ -956,12 +961,26 @@ test(`reviewing exact saved files preserves unfinished continuation in Work`, as
   const initial = await (
     await page.request.get(`/api/resources/${value.room.resourceId}/files`)
   ).json();
-  const saved = await mutate(
+  // The captured change must be selected even when it is not the first file.
+  const existing = await mutate(
     page,
     `/resources/${value.room.resourceId}/files`,
     {
       requestId: randomUUID(),
       expectedCommit: initial.commit,
+      path: 'a.md',
+      content: '# Unrelated file',
+    },
+    'PUT',
+  );
+  expect(existing.ok()).toBe(true);
+  const draft = (await existing.json()).publication.commit as string;
+  const saved = await mutate(
+    page,
+    `/resources/${value.room.resourceId}/files`,
+    {
+      requestId: randomUUID(),
+      expectedCommit: draft,
       path: 'captured.md',
       content:
         '# Captured implementation\n\nPartial files from the failed attempt.',
@@ -988,13 +1007,14 @@ test(`reviewing exact saved files preserves unfinished continuation in Work`, as
     status: 'needs_attention',
     turnsUsed: 2,
     modelRequestsUsed: 18,
-    checkpointCommit: initial.commit,
+    checkpointCommit: draft,
   });
   value.setRecoveryRun({
     runId,
     commit: captured,
     agentName: 'Writer',
     fileCount: 1,
+    reviewPath: 'captured.md',
   });
   await value.refresh();
   await value.open();

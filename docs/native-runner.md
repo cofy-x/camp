@@ -23,6 +23,10 @@ make runner
 
 Get the connection code from Runners in the Dashboard. Use HTTPS for a non-loopback Server. Interactive setup saves the checkout and Node paths, verifies the local runtime and exercises execution without a model request. Stop the Runner before changing its setup. Rerun setup after moving the checkout or Node binary. A changed runtime fingerprint may invalidate session resume. Keep the original Runner identity, journal and private data.
 
+Once the Runner is online and the Server has a model, the pairing view lets you choose a Room and add your Assistant. New Agents start with read access unless you explicitly allow editing. After importing a snapshot from Files, choose an existing Agent in the import receipt and review its machine and access. **Use this Agent here** adds it to the Room. **New work…** opens the draft for review. Neither action starts execution or changes the registered source directories.
+
+A new Runner has one execution slot by default. To change its capacity, stop it and repeat setup with the same directory, for example `./dist/camp runner setup --data-dir "$PWD/.data/runner" --slots 2`. Choose 1 to 16 slots. Omitting `--slots` retains the saved count. Check `runner status` locally and the Runner overview after reconnecting. Runs and source imports share those slots. The Server concurrency limit and each Agent's own queue still apply.
+
 On Linux, `LAYERFS_SOURCE=/path/to/layerfs make runtime` uses a read-only Git archive of the [pinned revision](../runtime/layerfs/revision). Without a local checkout the [installer](../runtime/layerfs/install.sh) fetches the source into its private cache. The build produces two local images and records their immutable IDs in `runtime/layerfs/installed.json`. Use the same Docker engine during build and execution. Select a local Unix socket with `--docker-socket` during setup if necessary.
 
 ## Linux execution and checkpoints

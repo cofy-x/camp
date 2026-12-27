@@ -230,11 +230,9 @@ function WorkFields({
   const showStartNotice = Boolean(
     blockedStart || execution.issue || execution.error,
   );
-  const followLabel = sourceMessage
-    ? 'Follow replies'
-    : sourceEvent?.sourceId === 'room' &&
-        sourceEvent.threadKey === `${roomId}:room`
-      ? 'Follow Room discussion'
+  const followLabel =
+    sourceMessage || sourceEvent?.sourceId === 'room'
+      ? 'Follow replies'
       : 'Follow this conversation';
 
   function edit(change: Partial<CreateDraft>) {
@@ -536,6 +534,11 @@ function WorkFields({
       {!collapsed && (
         <footer className="work-create-actions">
           {!roomId && <span>Choose a Room to continue.</span>}
+          {roomId && !delegating && !sourceMessage && !sourceEvent && (
+            <span>
+              For recurring AI work, choose Keep track, then Schedule AI.
+            </span>
+          )}
           {delegating && (
             <span id={recordNoticeId}>
               {values.policyId

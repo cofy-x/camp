@@ -72,6 +72,21 @@ func TestRemoteArchiveRoundTripPreservesBytesAndMode(t *testing.T) {
 	if !bytes.Equal(first.Bytes(), exported.Bytes()) {
 		t.Fatal("immutable transport changed bytes")
 	}
+	head, files, err := manager.CaptureArchive(ctx, id, imported.Commit, &exported, Policy{})
+	if err != nil || head != imported.Commit || len(files) != 0 {
+		t.Fatal("an unchanged export must reuse its exact baseline", head, files, err)
+	}
+	if err = os.Chmod(filepath.Join(destination, "binary"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var modeChange bytes.Buffer
+	if err = WriteArchive(ctx, destination, &modeChange); err != nil {
+		t.Fatal(err)
+	}
+	head, files, err = manager.CaptureArchive(ctx, id, imported.Commit, &modeChange, Policy{})
+	if err != nil || head == imported.Commit || len(files) != 1 {
+		t.Fatal("lost an executable bit change", head, files, err)
+	}
 }
 
 func TestRemoteArchiveRejectsLinksAndTraversalBeforeWriting(t *testing.T) {

@@ -12,6 +12,7 @@ export interface AutomationPolicy {
   enabled: boolean;
   mode: 'observe' | 'auto';
   rules: string;
+  roomPostPrefix?: string;
   allowedActorIds: string[];
   participantAgentIds: string[];
   firstAgentId: string;
@@ -32,6 +33,7 @@ export type PolicyValues = Pick<
   | 'enabled'
   | 'mode'
   | 'rules'
+  | 'roomPostPrefix'
   | 'allowedActorIds'
   | 'participantAgentIds'
   | 'firstAgentId'

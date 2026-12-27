@@ -14,7 +14,7 @@ func (m *Manager) ListRoomRuns(ctx context.Context, room string) ([]storage.Run,
 	for i := range items {
 		item := &items[i]
 		if item.Status == "queued" {
-			item.WaitingReason = m.queueReason(item.RunnerID)
+			item.WaitingReason = m.queueReason(item.ID, item.RunnerID)
 		}
 	}
 	return items, nil
@@ -23,7 +23,7 @@ func (m *Manager) ListRoomRuns(ctx context.Context, room string) ([]storage.Run,
 func (m *Manager) GetRunSummary(ctx context.Context, id string) (storage.RunTimeline, error) {
 	item, err := m.store.GetRunSummary(ctx, id)
 	if err == nil && item.Status == "queued" {
-		item.WaitingReason = m.queueReason(item.RunnerID)
+		item.WaitingReason = m.queueReason(item.ID, item.RunnerID)
 	}
 	if err != nil {
 		return item, err
@@ -31,14 +31,17 @@ func (m *Manager) GetRunSummary(ctx context.Context, id string) (storage.RunTime
 	return storage.BoundRunSummary(item)
 }
 
-func (m *Manager) queueReason(runnerID string) string {
+func (m *Manager) queueReason(id, runnerID string) string {
 	if runnerID == "" {
 		return "Choose a runner and submit a new request."
 	}
-	if !m.IsOnline(runnerID) {
-		return "Waiting for the assigned runner to connect."
+	if reason := m.WaitingReason(id); reason != "" {
+		return reason
 	}
-	return "Waiting for an available execution slot or file writer."
+	if !m.IsOnline(runnerID) {
+		return waitingForRunner
+	}
+	return "Waiting for the Server to schedule this turn."
 }
 func (m *Manager) RoomRunTimeline(ctx context.Context, room, cursor string, limit int) (storage.RoomRunTimelinePage, error) {
 	page, err := m.store.RoomRunTimeline(ctx, room, cursor, limit)
@@ -48,7 +51,7 @@ func (m *Manager) RoomRunTimeline(ctx context.Context, room, cursor string, limi
 	for index := range page.Items {
 		item := &page.Items[index]
 		if item.Status == "queued" {
-			item.WaitingReason = m.queueReason(item.RunnerID)
+			item.WaitingReason = m.queueReason(item.ID, item.RunnerID)
 		}
 	}
 	err = page.Bound()
@@ -63,7 +66,7 @@ func (m *Manager) ConversationRuns(ctx context.Context, room string, ids []strin
 	for i := range page.Items {
 		item := &page.Items[i]
 		if item.Status == "queued" {
-			item.WaitingReason = m.queueReason(item.RunnerID)
+			item.WaitingReason = m.queueReason(item.ID, item.RunnerID)
 		}
 	}
 	return page, page.Bound()

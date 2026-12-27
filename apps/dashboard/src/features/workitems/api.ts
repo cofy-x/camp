@@ -45,7 +45,51 @@ export interface WorkFilePage {
   manualFilesBefore?: number;
 }
 
+export interface ScheduleInput {
+  agentId: string;
+  repeat: 'hourly' | 'daily' | 'weekly' | 'interval';
+  intervalMinutes?: number;
+  resumeAt: string;
+  timeZone: string;
+  runs: number;
+  requestsPerRun: number;
+}
+
+export interface SchedulePreview {
+  dates: string[];
+  grant: string;
+  agentName: string;
+  access: 'read' | 'write';
+  runnerName: string;
+  model: string;
+  expiresAt: string;
+  maxTurns: number;
+}
+
+export interface WorkSchedule
+  extends ScheduleInput, Omit<SchedulePreview, 'grant'> {
+  waitingForFiles?: boolean;
+  storageHold?: 'server' | 'runner';
+  runnerId?: string;
+  started: number;
+  skipped: number;
+  paused?: boolean;
+  lastDueAt?: string;
+  lastOutcome?: string;
+}
+
 export interface WorkItem extends WorkFilePage {
+  archivedAt?: string;
+  relatedWorkId?: string;
+  schedule?: WorkSchedule;
+  reminder?: {
+    repeat: 'daily' | 'weekly';
+    timeZone: string;
+    dueAt: string;
+    condition: string;
+    paused?: boolean;
+  };
+  dispatchPaused?: boolean;
   completionWait?: 'work_result' | 'delivery';
   projectRevision?: number;
   githubDelivery?: GitHubDelivery;
@@ -66,6 +110,16 @@ export interface WorkItem extends WorkFilePage {
   expiresAt: string;
   dueAt?: string;
   execution?: {
+    inputFiles?: FileVersion[];
+    checkpoint?: {
+      commit: string;
+      acceptedAt: string;
+      runId: string;
+      runStatus: string;
+      editCalls: number;
+      commandCalls: number;
+    };
+    baselineCommit?: string;
     taskId: string;
     status: string;
     revision: number;
@@ -73,6 +127,7 @@ export interface WorkItem extends WorkFilePage {
     error: string;
     currentAgentName: string;
     activeRunId: string;
+    waitingReason?: string;
     updatedAt: string;
   };
   result?: {
@@ -137,6 +192,10 @@ export interface WorkItem extends WorkFilePage {
 }
 
 export interface WorkItemInput {
+  relatedWorkId?: string;
+  references?: (FileVersion & { kind: 'file' })[];
+  maxTurns?: number;
+  readOnly?: boolean;
   projectRevision?: number;
   githubDelivery?: GitHubDeliverySpec;
   completionMode?: 'automatic' | 'human';
@@ -181,6 +240,19 @@ export interface ProjectSettings {
 }
 
 export type WorkActionName =
+  | 'archive'
+  | 'unarchive'
+  | 'schedule'
+  | 'pause_schedule'
+  | 'resume_schedule'
+  | 'end_schedule'
+  | 'pause_reminder'
+  | 'resume_reminder'
+  | 'next_reminder'
+  | 'end_reminder'
+  | 'pause'
+  | 'resume'
+  | 'input'
   | 'repair_delivery'
   | 'retry_delivery'
   | 'completion'
@@ -198,6 +270,9 @@ export type WorkActionName =
   | 'authorize';
 
 export interface WorkActionInput {
+  schedule?: ScheduleInput & { grant: string };
+  inputFiles?: FileVersion[];
+  baselineCommit?: string;
   file?: FileVersion;
   deliveryRevision?: number;
   completionMode?: 'automatic' | 'human';
@@ -216,6 +291,8 @@ export interface WorkActionInput {
   follow?: boolean;
   waitCondition?: string;
   resumeAt?: string;
+  repeat?: 'daily' | 'weekly';
+  timeZone?: string;
   policyId?: string;
   policyRevision?: number;
   budget?: WorkBudget;
@@ -246,6 +323,8 @@ export type WorkItemSummary = Pick<
 
 export type WorkListItem = Pick<
   WorkItem,
+  | 'archivedAt'
+  | 'schedule'
   | 'completionWait'
   | 'currentDecision'
   | 'githubDelivery'
@@ -259,6 +338,7 @@ export type WorkListItem = Pick<
   | 'revision'
   | 'dueAt'
   | 'activeTaskId'
+  | 'dispatchPaused'
   | 'execution'
   | 'result'
   | 'createdAt'
@@ -272,7 +352,14 @@ export interface WorkListPage {
 }
 
 export interface WorkListQuery {
-  view: 'active' | 'needs_you' | 'done' | 'all' | 'followable';
+  view:
+    | 'active'
+    | 'scheduled'
+    | 'needs_you'
+    | 'done'
+    | 'archived'
+    | 'all'
+    | 'followable';
   scope: 'mine' | 'team';
   roomId: string;
   cursor: string;
@@ -284,6 +371,14 @@ export const workItemDetailPath = (itemId: string) =>
   `/work-items/${id(itemId)}?view=current`;
 
 export const workItemsApi = {
+  previewSchedule: (item: WorkItem, input: ScheduleInput) => {
+    const query = new URLSearchParams({ revision: String(item.revision) });
+    for (const [name, value] of Object.entries(input))
+      if (value !== undefined) query.set(name, String(value));
+    return request<SchedulePreview>(
+      `/work-items/${id(item.id)}/schedule-preview?${query}`,
+    );
+  },
   create: (roomId: string, value: WorkItemInput) =>
     request<{ item: WorkItem }>(`/rooms/${id(roomId)}/work-items`, {
       method: 'POST',

@@ -79,7 +79,7 @@ func desktopReport(ctx context.Context, q *sqlgen.Queries, event sqlgen.DesktopR
 	if err = json.Unmarshal([]byte(raw), &result); err != nil {
 		return "", err
 	}
-	if !result.Published || result.TaskID != event.TaskID || len(result.Files) > 0 || result.FilesLimited {
+	if !result.Published || result.TaskID != event.TaskID {
 		return "", nil
 	}
 	text := []rune(strings.TrimSpace(result.Summary))

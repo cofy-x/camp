@@ -25,6 +25,7 @@ export function policySettings(policy?: AutomationPolicy): PolicySettings {
         ? 'off-auto'
         : 'off-observe',
     rules: policy?.rules ?? '',
+    roomPostPrefix: policy?.roomPostPrefix ?? '',
     actors: policy?.allowedActorIds?.join('\n') ?? '',
     participantAgentIds: policy?.participantAgentIds ?? [],
     firstAgentId: policy?.firstAgentId ?? '',
@@ -35,6 +36,30 @@ export function policySettings(policy?: AutomationPolicy): PolicySettings {
     dailyTasks: policy?.dailyTasks ?? 5,
     allowAnswers: policy?.allowAnswers ?? false,
     allowComments: policy?.allowComments ?? false,
+  };
+}
+
+export const stockNoteRules =
+  'For a STOCK: request, calculate the shortage for each item (at least zero). Update restock.md in the Room with counts and a short restock list. Preserve other entries. Do not place orders or send messages. When the note is ready, propose completion.';
+
+export function stockNoteSettings(owner: string, writer = ''): PolicySettings {
+  return {
+    ...policySettings(),
+    mode: 'off-auto',
+    roomPostPrefix: 'STOCK:',
+    rules: stockNoteRules,
+    actors: owner,
+    participantAgentIds: writer ? [writer] : [],
+    firstAgentId: writer,
+    dailyEvaluations: 4,
+    dailyTasks: 1,
+    itemBudget: {
+      maxTasks: 1,
+      maxEvaluations: 4,
+      maxModelRequests: 24,
+      maxFollowUps: 0,
+      maxActions: 1,
+    },
   };
 }
 
@@ -52,6 +77,7 @@ export function policyInput({
     enabled: mode === 'auto' || mode === 'observe',
     mode: mode === 'auto' || mode === 'off-auto' ? 'auto' : 'observe',
     rules: settings.rules.trim(),
+    roomPostPrefix: settings.roomPostPrefix?.trim() ?? '',
     allowedActorIds: actorIds(actors),
   };
 }
@@ -101,6 +127,13 @@ function policyFields(
   }
 
   field('mode', 'Automation mode', modes[values.mode]);
+  if (members)
+    field(
+      'roomPostPrefix',
+      'Room post prefix',
+      values.roomPostPrefix?.trim() ?? '',
+      values.roomPostPrefix?.trim() ?? '',
+    );
   field('rules', 'Rules', values.rules.trim(), values.rules.trim());
   field(
     'actors',
@@ -218,6 +251,14 @@ export function policyProblem(
 ): PolicyProblem | null {
   const { enabled, rules, participantAgentIds, allowedActorIds, firstAgentId } =
     input;
+  if (
+    new TextEncoder().encode(input.roomPostPrefix).byteLength > 64 ||
+    /[\r\n]/.test(input.roomPostPrefix)
+  )
+    return {
+      field: 'roomPostPrefix',
+      message: 'Use one line and at most 64 UTF-8 bytes for the prefix.',
+    };
   if (new TextEncoder().encode(rules).byteLength > 8192)
     return { field: 'rules', message: 'Keep rules within 8192 UTF-8 bytes.' };
   if (allowedActorIds.length > 128)

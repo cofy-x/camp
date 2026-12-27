@@ -127,7 +127,7 @@ func TestWorkItemTaskResultIsEvidenceAndNewExecutionHasNewFiniteGrant(t *testing
 	if w.Status != "waiting" || w.Usage.Tasks != 1 {
 		t.Fatal(w)
 	}
-	sendAutomationDiscussion(t, s, admin, room, "Review found a typo. Please correct it.")
+	sendAutomationReply(t, s, admin, room, strings.TrimPrefix(w.Watches[0].ThreadKey, room.ID+":"), "Review found a typo. Please correct it.")
 	c = claimAutomation(t, s)
 	if e = s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "execute", WorkItemID: w.ID, Reason: "A correction is required."}); e != nil {
 		t.Fatal(e)
@@ -150,7 +150,7 @@ func TestIdleWorkTimerScanDoesNotWakeWorkspaceReaders(t *testing.T) {
 		ResumeAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano),
 	})
 	changed := s.WorkspaceEventsChanged()
-	if err := s.FireWorkItemTimers(ctx); err != nil {
+	if err := s.FireWorkItemTimers(ctx, orchestration.ExecutionBudget{}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -170,7 +170,7 @@ func TestWorkItemTimerFiresOnceAndCancellationFencesOldWait(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if e := s.FireWorkItemTimers(ctx); e != nil {
+			if e := s.FireWorkItemTimers(ctx, orchestration.ExecutionBudget{}); e != nil {
 				t.Error(e)
 			}
 		})
@@ -188,7 +188,7 @@ func TestWorkItemTimerFiresOnceAndCancellationFencesOldWait(t *testing.T) {
 	if _, e = s.db.Exec("UPDATE work_item_timers SET due_at=?", time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)); e != nil {
 		t.Fatal(e)
 	}
-	if e = s.FireWorkItemTimers(ctx); e != nil {
+	if e = s.FireWorkItemTimers(ctx, orchestration.ExecutionBudget{}); e != nil {
 		t.Fatal(e)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM automation_events WHERE source_id='timer'", 1)
@@ -359,7 +359,7 @@ func TestWorkItemDeadlineEscalatesOnceWithoutATimerAndNeedsNewAuthorization(t *t
 		t.Fatal(e)
 	}
 	for range 3 {
-		if e := s.FireWorkItemTimers(ctx); e != nil {
+		if e := s.FireWorkItemTimers(ctx, orchestration.ExecutionBudget{}); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -376,7 +376,7 @@ func TestWorkItemDeadlineEscalatesOnceWithoutATimerAndNeedsNewAuthorization(t *t
 	if w.Status != "open" {
 		t.Fatal(w)
 	}
-	if e = s.FireWorkItemTimers(ctx); e != nil {
+	if e = s.FireWorkItemTimers(ctx, orchestration.ExecutionBudget{}); e != nil {
 		t.Fatal(e)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM automation_events WHERE kind='workitem.deadline'", 1)
@@ -388,11 +388,11 @@ func TestWorkItemManyWatchedMattersCannotBlockLaterSourceIntake(t *testing.T) {
 	seed := sendAutomationDiscussion(t, s, admin, room, "A shared conversation can contain independent matters.")
 	for range 21 {
 		w := createTestWork(t, s, admin, room, "room:"+seed.Message.ID)
-		decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "follow", SourceID: "room", ThreadKey: room.ID + ":room"})
+		decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "follow", SourceID: "room", ThreadKey: room.ID + ":" + seed.Message.ID})
 	}
 	testRoomAutomationPolicy(t, s, admin, room, writer, "auto")
-	overloaded := sendAutomationDiscussion(t, s, admin, room, "An ambiguous event touching many matters.")
-	separate, e := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: seed.Message.ID, Content: "An independent request in another conversation."}, roomExecution)
+	overloaded := sendAutomationReply(t, s, admin, room, seed.Message.ID, "An ambiguous event touching many matters.")
+	separate, e := s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: "An independent request in another conversation."}, roomExecution)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -491,26 +491,26 @@ func TestWorkItemWatchesReachManualTasksAndUnfollowStopsActiveContext(t *testing
 	s, admin, _, room, writer, _ := taskFixture(t)
 	seed := sendAutomationDiscussion(t, s, admin, room, "Initial source evidence.")
 	w := createTestWork(t, s, admin, room, "room:"+seed.Message.ID)
-	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "follow", SourceID: "room", ThreadKey: room.ID + ":room"})
+	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "follow", SourceID: "room", ThreadKey: room.ID + ":" + seed.Message.ID})
 	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "execute", ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID})
 	task, e := s.GetTask(ctx, w.ActiveTaskID)
 	if e != nil || task.InputRevision != 1 {
 		t.Fatal(task, e)
 	}
-	sendAutomationDiscussion(t, s, admin, room, "The followed conversation supplied another fact.")
+	sendAutomationReply(t, s, admin, room, seed.Message.ID, "The followed conversation supplied another fact.")
 	task, e = s.GetTask(ctx, task.ID)
 	if e != nil || task.InputRevision != 2 {
 		t.Fatal("manual finite task did not inherit the matter's explicit routes", task, e)
 	}
 	w, _ = s.GetWorkItem(admin, w.ID)
-	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "unfollow", SourceID: "room", ThreadKey: room.ID + ":room"})
-	sendAutomationDiscussion(t, s, admin, room, "This context is no longer followed.")
+	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "unfollow", SourceID: "room", ThreadKey: room.ID + ":" + seed.Message.ID})
+	sendAutomationReply(t, s, admin, room, seed.Message.ID, "This context is no longer followed.")
 	task, e = s.GetTask(ctx, task.ID)
 	if e != nil || task.InputRevision != 2 {
 		t.Fatal("unfollow kept delivering to the active task", task, e)
 	}
-	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "follow", SourceID: "room", ThreadKey: room.ID + ":room"})
-	sendAutomationDiscussion(t, s, admin, room, "New context after explicit re-enable.")
+	w = decideTestWork(t, s, admin, w, orchestration.WorkItemOperation{Kind: "follow", SourceID: "room", ThreadKey: room.ID + ":" + seed.Message.ID})
+	sendAutomationReply(t, s, admin, room, seed.Message.ID, "New context after explicit re-enable.")
 	task, e = s.GetTask(ctx, task.ID)
 	if e != nil || task.InputRevision != 3 {
 		t.Fatal("re-enabled route did not deliver new context", task, e)

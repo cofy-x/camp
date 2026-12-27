@@ -143,6 +143,10 @@ func (r *Registration) Run(ctx context.Context, output io.Writer) error {
 		}
 	}
 	workerCtx, stopWorkers := context.WithCancel(ctx)
+	// Report the space floor on the first hello, even before a heartbeat.
+	if d.native != nil {
+		d.sampleStorage(workerCtx)
+	}
 	storageDone := make(chan struct{})
 	go func() { defer close(storageDone); d.observeStorage(workerCtx) }()
 	schedulerDone := make(chan struct{})

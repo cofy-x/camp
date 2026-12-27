@@ -7,12 +7,28 @@ import (
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
 
+// An occurrence keeps its input and delivery limits even if the owner
+// ends future starts while it is in progress.
+func (t CollaborationTask) checkSubscription(enabled bool) error {
+	if enabled && t.Schedule != nil {
+		return problem("invalid_subscription", "Scheduled runs cannot follow conversations or enable external delivery.")
+	}
+	return nil
+}
+
 // A matter's explicit routing intent applies to its current finite task as well
 // as subsequent tasks. The existing subscription owner still controls delivery
 // and frozen task input coverage; routing never creates an execution grant.
 func setWorkTaskWatch(ctx context.Context, q *sqlgen.Queries, taskID, source, thread string, enabled bool) error {
 	if taskID == "" {
 		return nil
+	}
+	task, err := getTask(ctx, q, taskID)
+	if err != nil {
+		return err
+	}
+	if err = task.checkSubscription(enabled); err != nil {
+		return err
 	}
 	subs, err := q.ListAutomationTaskSubscriptions(ctx, taskID)
 	if err != nil {

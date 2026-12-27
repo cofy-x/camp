@@ -119,7 +119,7 @@ func TestWorkTimerHumanEscalationSurvivesExhaustedExternalActionBudget(t *testin
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FireWorkItemTimers(ctx); err != nil {
+	if err := s.FireWorkItemTimers(ctx, orchestration.ExecutionBudget{}); err != nil {
 		t.Fatal(err)
 	}
 	inbox, err := s.ListInbox(actor)

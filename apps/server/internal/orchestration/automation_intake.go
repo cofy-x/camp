@@ -33,6 +33,13 @@ func (p Policy) allowsSender(e SourceEvent) bool {
 	return e.ActorKind == "user" && slices.Contains(p.AllowedActorIDs, e.ActorID)
 }
 
+// The prefix controls admission of new Room requests. Followed replies are
+// still context for their own conversation, never a second top-level request.
+func (p Policy) matchesStart(e SourceEvent) bool {
+	return p.RoomPostPrefix == "" || (e.SourceID == "room" && e.MessageID != "" &&
+		e.ThreadKey == e.RoomID+":"+e.MessageID && strings.HasPrefix(e.Content, p.RoomPostPrefix))
+}
+
 // AdmitsAssessment is checked again at claim. A targeted fact is authenticated
 // by its immutable Work relation and current delegation in the transaction.
 func (p Policy) AdmitsAssessment(e SourceEvent) bool {
@@ -42,7 +49,7 @@ func (p Policy) AdmitsAssessment(e SourceEvent) bool {
 	if e.WorkItemID != "" {
 		return p.Mode == "auto"
 	}
-	return p.SourceID == e.SourceID && p.allowsSender(e)
+	return p.SourceID == e.SourceID && p.allowsSender(e) && p.matchesStart(e)
 }
 
 func PlanAutomationIntake(e SourceEvent, eligible bool, p Policy) IntakePlan {
@@ -80,6 +87,9 @@ func PlanAutomationIntake(e SourceEvent, eligible bool, p Policy) IntakePlan {
 	if !p.allowsSender(e) {
 		return IntakePlan{Route: DeliverContext, Status: "context", Reason: "sender_not_allowed"}
 	}
+	if !p.matchesStart(e) {
+		return IntakePlan{Route: DeliverContext, Status: "context", Reason: "outside_trigger"}
+	}
 	return IntakePlan{Route: DeliverContext, Status: "pending", Reason: ""}
 }
 
@@ -87,6 +97,7 @@ func PlanAutomationIntake(e SourceEvent, eligible bool, p Policy) IntakePlan {
 // fresh policy against the current source, user, participants and routes.
 func (in PolicyInput) Normalized() PolicyInput {
 	in.Rules = strings.TrimSpace(in.Rules)
+	in.RoomPostPrefix = strings.TrimSpace(in.RoomPostPrefix)
 	if in.MaxTurns == 0 {
 		in.MaxTurns = 6
 	}
@@ -125,6 +136,8 @@ func (in PolicyInput) Update(p Policy, owner string) (Policy, error) {
 	switch {
 	case in.Mode != "observe" && in.Mode != "auto":
 		return Policy{}, rejection.New("invalid_source", "Choose observation or automatic execution.")
+	case in.RoomPostPrefix != "" && (p.SourceID != "room" || !validText(in.RoomPostPrefix, 64, false) || strings.ContainsAny(in.RoomPostPrefix, "\n\r")):
+		return Policy{}, rejection.New("invalid_source", "Use a Room post prefix of at most 64 bytes on one line.")
 	case !validText(in.Rules, 8192, true) || len(in.AllowedActorIDs) > 128 || len(in.ParticipantAgentIDs) > 8:
 		return Policy{}, rejection.New("invalid_source", "The automation policy exceeds its limits.")
 	case in.Enabled && !slices.Contains(in.ParticipantAgentIDs, in.FirstAgentID):
@@ -144,6 +157,7 @@ func (in PolicyInput) Update(p Policy, owner string) (Policy, error) {
 	p.Revision++
 	p.OwnerUserID = owner
 	p.Enabled, p.Mode, p.Rules = in.Enabled, in.Mode, in.Rules
+	p.RoomPostPrefix = in.RoomPostPrefix
 	p.AllowedActorIDs = slices.Clone(in.AllowedActorIDs)
 	p.ParticipantAgentIDs = slices.Clone(in.ParticipantAgentIDs)
 	p.FirstAgentID = in.FirstAgentID

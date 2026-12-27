@@ -59,9 +59,24 @@ func automationUsage(ctx context.Context, q *sqlgen.Queries, policyID, day strin
 	return q.GetAutomationUsage(ctx, sqlgen.GetAutomationUsageParams{PolicyID: policyID, Day: day})
 }
 
-func rejectIntake(ctx context.Context, q *sqlgen.Queries, events []orchestration.SourceEvent, reason string) error {
+func rejectIntake(ctx context.Context, q *sqlgen.Queries, p orchestration.Policy, events []orchestration.SourceEvent, reason string) error {
 	for _, v := range events {
-		if err := recordWorkIntakeAttention(ctx, q, v, reason); err != nil {
+		if v.WorkItemID == "" && reason != "policy_not_applicable" {
+			// A blocked source may never reach a model. Associate the original
+			// with its owner's decision without manufacturing an assessment.
+			c := orchestration.Candidate{Policy: p, Events: []orchestration.SourceEvent{v}}
+			items, err := q.WorkItemForEvent(ctx, v.ID)
+			if err != nil {
+				return err
+			}
+			if len(items) == 1 {
+				c.WorkItems = []orchestration.WorkItemSummary{{ID: items[0].ID}}
+			}
+			if err := recordAssessmentAttention(ctx, q, c, orchestration.AssessmentPlan{Reason: reason}); err != nil {
+				return err
+			}
+			v.PolicyRevision = p.Revision
+		} else if err := recordWorkIntakeAttention(ctx, q, v, reason); err != nil {
 			return err
 		}
 		v.Status, v.Reason = "needs_attention", reason
@@ -163,17 +178,17 @@ func claimAutomationBatch(ctx context.Context, q *sqlgen.Queries, id, modelRevis
 		}
 	}
 	if !p.AdmitsAssessment(head) {
-		return nil, false, rejectIntake(ctx, q, []orchestration.SourceEvent{head}, "policy_not_applicable")
+		return nil, false, rejectIntake(ctx, q, p, []orchestration.SourceEvent{head}, "policy_not_applicable")
 	}
 	if err = automationAuthority(ctx, q, p); err != nil {
-		return nil, false, rejectIntake(ctx, q, []orchestration.SourceEvent{head}, "authorization_unavailable")
+		return nil, false, rejectIntake(ctx, q, p, []orchestration.SourceEvent{head}, "authorization_unavailable")
 	}
 	usage, err := automationUsage(ctx, q, p.ID, automationDay())
 	if err != nil {
 		return nil, false, err
 	}
 	if usage.Evaluations >= int64(p.DailyEvaluations) {
-		return nil, false, rejectIntake(ctx, q, []orchestration.SourceEvent{head}, "daily_evaluation_limit")
+		return nil, false, rejectIntake(ctx, q, p, []orchestration.SourceEvent{head}, "daily_evaluation_limit")
 	}
 	c := orchestration.Candidate{ID: newID(), Policy: p, ModelRevision: modelRevision, Budget: b}
 	c.Events, err = automationBatch(ctx, q, head, p)
@@ -209,7 +224,7 @@ func claimAutomationBatch(ctx context.Context, q *sqlgen.Queries, id, modelRevis
 			if !errors.As(err, &known) || known.Code != "work_budget_exhausted" {
 				return nil, false, err
 			}
-			return nil, false, rejectIntake(ctx, q, c.Events, known.Code)
+			return nil, false, rejectIntake(ctx, q, p, c.Events, known.Code)
 		}
 	}
 

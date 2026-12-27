@@ -13,11 +13,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/diskspace"
 	"github.com/cofy-x/camp/apps/server/internal/nativeexecutor"
 	"github.com/cofy-x/camp/apps/server/internal/projectenv"
 	"github.com/cofy-x/camp/apps/server/internal/resources"
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
+
+func (d *Daemon) persistIntent(ctx context.Context, id string, intent p.CoordinationIntent) error {
+	err := d.journal.saveIntent(ctx, id, intent)
+	// The tool's own context can be cancelled before it reads the journal.
+	// A rejected decision must still fail the tool, even on normal cancellation.
+	if err != nil && !errors.Is(err, errOperationClosed) && !errors.Is(err, ctx.Err()) {
+		d.setFailure(err)
+	}
+	return err
+}
 
 func (d *Daemon) execute(ctx context.Context, op operation) {
 	id := op.Command.OperationID
@@ -36,7 +47,7 @@ func (d *Daemon) execute(ctx context.Context, op operation) {
 		writeCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
 		err := d.journal.appendEvent(writeCtx, id, kind, text)
-		if err != nil {
+		if err != nil && !errors.Is(err, errOperationClosed) {
 			d.setFailure(err)
 		}
 		return err
@@ -45,18 +56,26 @@ func (d *Daemon) execute(ctx context.Context, op operation) {
 		result, archive, err = d.capture(ctx, op.Command, directory, emit)
 	} else if err == nil && op.Command.Spec != nil {
 		spec := op.Command.Spec
+		var plainSession bool
 		var readInputs nativeexecutor.TaskInputReader
 		if spec.Task != nil && spec.Task.Inputs != nil {
 			readInputs, err = d.taskInputReader(ctx, id, *spec.Task.Inputs)
 		}
-		if spec.Resume && d.config.Executor == "native" {
+		// A newer local observation wins over the last heartbeat. A claimed
+		// operation is interrupted explicitly before DSH can spend a request.
+		if err == nil && d.config.Executor == "native" && diskspace.Held(d.config.DataDir) {
+			result.Status = "interrupted"
+			err = errors.New("The Runner could not confirm sufficient disk space. Free space before continuing. No model request was sent.")
+		}
+		if err == nil && spec.Resume && d.config.Executor == "native" {
 			var saved string
 			resumeErr := d.journal.db.QueryRowContext(ctx, "SELECT value FROM metadata WHERE key=?", "session:"+sessionKey(spec)).Scan(&saved)
-			info, statErr := os.Stat(filepath.Join(d.config.DataDir, "sessions", sourceRevision(sessionKey(spec))))
-			if resumeErr != nil || saved != spec.SessionID || statErr != nil || !info.IsDir() {
+			if resumeErr == nil && saved == spec.SessionID {
+				plainSession, resumeErr = processSession(d.config, sessionKey(spec), saved, true, true, &ArchiveStats{})
+			}
+			if resumeErr != nil || saved != spec.SessionID {
 				result.Status = "interrupted"
-				result.Error = "The private native session is unavailable. Send a new request to rebuild context; this request was not replayed."
-				err = errors.New(result.Error)
+				err = errors.New("The private native session is unavailable. Send a new request to rebuild context. This request was not replayed.")
 			}
 		}
 		if err == nil {
@@ -77,9 +96,7 @@ func (d *Daemon) execute(ctx context.Context, op operation) {
 			if d.config.Executor == "fixture" {
 				result, archive, err = d.fixture(ctx, *spec, directory, emit)
 				if err == nil && result.Intent != nil {
-					if err = d.journal.saveIntent(ctx, id, *result.Intent); err != nil {
-						d.setFailure(err)
-					}
+					err = d.persistIntent(ctx, id, *result.Intent)
 				}
 			} else if d.native == nil {
 				err = errors.New("Native execution is unavailable")
@@ -89,13 +106,9 @@ func (d *Daemon) execute(ctx context.Context, op operation) {
 					err = urlErr
 				} else {
 					persistIntent := func(ctx context.Context, intent p.CoordinationIntent) error {
-						if err := d.journal.saveIntent(ctx, id, intent); err != nil {
-							d.setFailure(err)
-							return err
-						}
-						return nil
+						return d.persistIntent(ctx, id, intent)
 					}
-					request := nativeexecutor.Request{ReadTaskInputs: readInputs, Task: spec.Task, PersistIntent: persistIntent, AttemptID: id, RunID: spec.RunID, ResourceID: spec.ResourceID, BaselineCommit: spec.BaselineCommit, Directory: directory, ReferencesDir: references, Persona: "You are " + spec.AgentName + " in Camp. " + spec.Instructions, Access: spec.Access, Prompt: spec.Prompt, Model: spec.Model, ReasoningEffort: spec.ReasoningEffort, ModelURL: modelURL, ModelToken: spec.ModelToken, MaxTokens: spec.MaxTokens, MaxSteps: spec.MaxSteps, Timeout: time.Duration(spec.TimeoutSeconds) * time.Second, Environment: spec.Environment, SessionID: spec.SessionID, SessionKey: spec.ConversationID + ":" + strconv.FormatInt(spec.Generation, 10), Resume: spec.Resume}
+					request := nativeexecutor.Request{ReadTaskInputs: readInputs, Task: spec.Task, PersistIntent: persistIntent, AttemptID: id, RunID: spec.RunID, ResourceID: spec.ResourceID, BaselineCommit: spec.BaselineCommit, Directory: directory, ReferencesDir: references, Persona: "You are " + spec.AgentName + " in Camp. " + spec.Instructions, Access: spec.Access, Prompt: spec.Prompt, Model: spec.Model, ReasoningEffort: spec.ReasoningEffort, ModelURL: modelURL, ModelToken: spec.ModelToken, MaxTokens: spec.MaxTokens, MaxSteps: spec.MaxSteps, Timeout: time.Duration(spec.TimeoutSeconds) * time.Second, Environment: spec.Environment, SessionID: spec.SessionID, SessionKey: spec.ConversationID + ":" + strconv.FormatInt(spec.Generation, 10), Resume: spec.Resume, PlainSession: plainSession}
 					native := d.native.Execute(ctx, request, emit)
 					result = p.Result{Intent: native.Intent, CompletionID: randomID(), Status: native.Status, Error: native.Error, Summary: native.Assistant, ExitCode: native.ExitCode, TestExitCode: native.TestExitCode, Checks: []p.CheckResult{}, CleanupConfirmed: native.CleanupConfirmed, Resumable: native.SessionResumable}
 					for _, check := range native.Checks {

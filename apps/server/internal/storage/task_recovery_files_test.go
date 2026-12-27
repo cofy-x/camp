@@ -40,6 +40,105 @@ func failedCapturedTaskRound(t *testing.T, s *Store, actor context.Context, task
 	return run, task
 }
 
+func TestInterruptedModelCannotCommitLateTaskSuccess(t *testing.T) {
+	for _, tc := range []struct {
+		name, wantRun, wantTask string
+		recoverable             bool
+	}{
+		{"late success", "interrupted", "needs_attention", true},
+		{"result before proxy", "interrupted", "needs_attention", true},
+		{"stop before failure", "cancelled", "cancelled", false},
+		{"stop during cleanup", "cancelled", "cancelled", false},
+		{"revoked during cleanup", "cancelled", "needs_attention", false},
+		{"unconfirmed cleanup", "interrupted", "needs_attention", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, actor, _, room, writer, reviewer := taskFixture(t)
+			task := startTask(t, s, actor, room, writer, reviewer)
+			run, attempt := prepareTestAttempt(t, s, Run{ID: task.ActiveRunID, RunnerID: task.Participants[0].RunnerID})
+			if err := s.BeginAttemptModel(actor, attempt.ID, run.RunnerID); err != nil {
+				t.Fatal(err)
+			}
+			stop := func() {
+				current, err := s.GetTask(actor, task.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = s.OperateTask(actor, task.ID, "cancel", orchestration.TaskOperation{RequestID: "stop", Revision: current.Revision}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.name == "stop before failure" {
+				stop()
+			}
+			if tc.name != "result before proxy" {
+				if err := s.InterruptAttemptModel(actor, attempt.ID, "Model stream ended early.", true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch tc.name {
+			case "stop during cleanup":
+				stop()
+			case "revoked during cleanup":
+				writer.Enabled = false
+				if _, err := s.SaveAgent(actor, writer); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// This result was assembled before the Server observed the failure.
+			run.Status, run.ResultCommit = "succeeded", strings.Repeat("b", 40)
+			run.Files = []runfiles.File{{Path: "report.md", Status: "added", After: "partial"}}
+			run.Intent = &orchestration.CoordinationIntent{CallID: "late", Kind: "handoff", TargetAgentID: reviewer.ID, Instruction: "Review the report."}
+			finished, err := s.FinishRemoteRun(actor, attempt.ID, run.RunnerID, "late", strings.Repeat("e", 64), run, "Finished.", true, tc.name != "unconfirmed cleanup")
+			if err != nil || finished.Status != tc.wantRun || finished.Published || (tc.recoverable && finished.Intent != nil) {
+				t.Fatal("a late success changed the terminal decision", finished.Status, err)
+			}
+			if err := s.InterruptAttemptModel(actor, attempt.ID, "Late proxy notification.", true); err != nil {
+				t.Fatal(err)
+			}
+			current, err := s.GetTask(actor, task.ID)
+			if err != nil || current.Status != tc.wantTask || current.ActiveRunID != "" || current.CheckpointCommit != task.CheckpointCommit || current.ModelRequestsUsed != 1 {
+				t.Fatal("a late success changed the Task or its allowance", current.Status, err)
+			}
+			candidate, err := s.TaskRecoveryCandidate(actor, task.ID)
+			if err != nil || (candidate != nil) != tc.recoverable {
+				t.Fatal("incorrect private capture eligibility", candidate, err)
+			}
+		})
+	}
+}
+
+func TestModelInterruptionRejectsIneligibleCapture(t *testing.T) {
+	for _, reason := range []string{"shutdown", "expired", "reader"} {
+		t.Run(reason, func(t *testing.T) {
+			s, actor, _, room, writer, reviewer := taskFixture(t)
+			if reason == "reader" {
+				writer = reviewer
+			}
+			task := startTask(t, s, actor, room, writer)
+			run, attempt := prepareTestAttempt(t, s, Run{ID: task.ActiveRunID, RunnerID: task.Participants[0].RunnerID})
+			if err := s.BeginAttemptModel(actor, attempt.ID, run.RunnerID); err != nil {
+				t.Fatal(err)
+			}
+			if reason == "expired" {
+				if _, err := s.db.Exec("UPDATE run_attempts SET lease_expires_at='' WHERE id=?", attempt.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.InterruptAttemptModel(actor, attempt.ID, "The model stream ended.", reason != "shutdown"); err != nil {
+				t.Fatal(err)
+			}
+			closed, err := s.GetAttempt(actor, attempt.ID)
+			if err != nil || closed.Phase != "finished" || closed.ModelInFlight || !strings.Contains(string(closed.Receipt), `"disposition":"rejected"`) {
+				t.Fatal("ineligible attempt retained authority", closed.Phase, err)
+			}
+			if _, err = s.BeginFinalizing(actor, attempt.ID, run.RunnerID); err == nil {
+				t.Fatal("rejected execution reacquired upload authority")
+			}
+		})
+	}
+}
+
 func TestCapturedFilesRecoveryKeepsPartialWorkPrivateAndOriginalReceiptStable(t *testing.T) {
 	s, admin, member, room, writer, reviewer := taskFixture(t)
 	task := startTask(t, s, admin, room, writer, reviewer)

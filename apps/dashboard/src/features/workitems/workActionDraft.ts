@@ -3,6 +3,7 @@ import type { WorkActionInput, WorkActionName } from './api';
 export type WorkActionDraft = Omit<WorkActionInput, 'requestId'> & {
   intent?: WorkActionName | '';
   section?: string;
+  instruction?: string;
 };
 
 const management: Record<string, string> = {
@@ -12,6 +13,7 @@ const management: Record<string, string> = {
   follow: 'context',
   delegate: 'automatic',
   stop: 'stop',
+  input: 'input',
   answer_continue: 'continue',
 };
 
@@ -28,6 +30,7 @@ export function workSectionIntent(
     context: saved === 'follow' ? 'follow' : 'attach',
     automatic: 'delegate',
     stop: 'stop',
+    input: 'input',
     reply: 'answer',
     continue: 'answer_continue',
     start: 'start',
@@ -40,6 +43,7 @@ export function workSectionIntent(
 
 export function workActionDraftPreview(draft: WorkActionDraft | null) {
   if (!draft) return '';
+  if (draft.intent === 'input') return draft.instruction ?? '';
   if (draft.intent === 'complete') return draft.comment ?? '';
   return (
     draft.content ||

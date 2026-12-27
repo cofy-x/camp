@@ -1,4 +1,6 @@
 import { WorkFiles } from './WorkFiles';
+import { WorkReminders } from './WorkReminders';
+import { ScheduleStatus } from './ScheduleStatus';
 import type { FileVersion } from '../../shared/content/fileVersion';
 import { githubDeliveryApi } from '../github-delivery/api';
 import { GitHubDeliveryStatus } from '../github-delivery/GitHubDeliveryStatus';
@@ -9,11 +11,13 @@ import { goalTitle } from '../../shared/content/goal-title';
 import { useTeam, type WorkReturn } from '../../team/TeamContext';
 import { useAccount } from '../../team/AuthContext';
 import { useRead } from '../../shared/reads/useRead';
+import { taskSummaryPath, type TaskSummary } from '../collaboration/api';
 import type { Agent, WorkspaceStatus } from '../workspace/api';
 import type { AutomationPolicy } from '../automation/api';
 import { Report } from '../../shared/content/Report';
 import { WorkItemActivity } from './WorkItemActivity';
 import { WorkItemRecords } from './WorkItemRecords';
+import { RelatedWork } from './RelatedWork';
 import { WorkItemResult } from './WorkItemResult';
 import { WorkItemActions } from './WorkItemActions';
 import { useWorkItemOperation } from './useWorkItemOperation';
@@ -22,6 +26,7 @@ import { confirmedWorkAction, type Pending } from './workRequestRecovery';
 import {
   canReplaceWorkSnapshot,
   currentExecution,
+  currentTaskRecovery,
   workItemOverviewFallback,
   workItemStatus,
 } from './presentation';
@@ -146,6 +151,19 @@ export function WorkItemDetail({
       canReplaceWorkSnapshot(current, item) ? item : current,
     );
   }, [error, itemRead.data]);
+  const recoveryRead = useRead<TaskSummary>(
+    item?.activeTaskId &&
+      item.execution?.status === 'needs_attention' &&
+      active &&
+      view === 'overview'
+      ? taskSummaryPath(item.activeTaskId)
+      : null,
+  );
+  const taskRecovery =
+    item && !recoveryRead.error
+      ? currentTaskRecovery(item, recoveryRead.data)
+      : undefined;
+  const scheduleExhausted = Boolean(item?.schedule && taskRecovery?.exhausted);
   const {
     owner,
     editable,
@@ -159,6 +177,7 @@ export function WorkItemDetail({
     menuItems,
   } = workItemCommands({
     item,
+    canContinueSchedule: taskRecovery?.exhausted === false,
     user,
     policies,
     contextReady,
@@ -194,6 +213,8 @@ export function WorkItemDetail({
     : undefined;
   const activeSession = item && currentExecution(item);
   const execution = item?.activeTaskId ? activeSession : item?.execution;
+  const checkpoint = execution?.checkpoint;
+  const savedFiles = taskRecovery?.files;
   const earlierResult = Boolean(
     item?.result &&
     item.activeTaskId &&
@@ -202,9 +223,17 @@ export function WorkItemDetail({
   const progress =
     !question && activeSession?.activeRunId ? activeSession : null;
   const workAgent = showStatus ? activeSession?.currentAgentName : '';
-  const overviewFallback = item
-    ? workItemOverviewFallback(item, editable)
-    : null;
+  const scheduleSummary =
+    item?.status === 'completed'
+      ? item.decisions.find(
+          (decision) =>
+            decision.kind === 'complete' &&
+            decision.actorKind === 'system' &&
+            decision.actorId === 'timer',
+        )?.reason
+      : undefined;
+  const overviewFallback =
+    item && !scheduleSummary ? workItemOverviewFallback(item, editable) : null;
 
   function openRecords(category?: string) {
     if (category) setRecordCategory(category);
@@ -267,7 +296,10 @@ export function WorkItemDetail({
       readOnly={!editable || closing}
     />
   );
-  const leadWithDecision = Boolean(question && selectedView === 'overview');
+  const leadWithDecision = Boolean(
+    (question || (activeSession && !recovery && !activeSession.error)) &&
+    selectedView === 'overview',
+  );
 
   return (
     <section aria-label="Work item detail" className="work-item-detail">
@@ -333,6 +365,59 @@ export function WorkItemDetail({
                   </span>
                 )}
               </div>
+              {owner &&
+                !item.activeTaskId &&
+                !item.schedule &&
+                (item.archivedAt ||
+                  (!item.githubDelivery?.reconcile &&
+                    !['unknown', 'working', 'queued'].includes(
+                      item.githubDelivery?.status ?? '',
+                    ))) &&
+                ['completed', 'cancelled'].includes(item.status) && (
+                  <div className="work-archive">
+                    {item.archivedAt ? (
+                      <span role="status">
+                        Archived · Files and activity are kept.
+                      </span>
+                    ) : (
+                      confirmation?.kind === 'action' &&
+                      confirmation.action === 'unarchive' &&
+                      confirmation.itemId === item.id && (
+                        <span role="status">
+                          Back in Completed. No work restarted.
+                        </span>
+                      )
+                    )}
+                    <Button
+                      disabled={operation.blocked}
+                      onClick={() =>
+                        void operation.act(
+                          item.id,
+                          item.archivedAt ? 'unarchive' : 'archive',
+                          { revision: item.revision },
+                        )
+                      }
+                    >
+                      {item.archivedAt
+                        ? 'Restore to Completed'
+                        : 'Archive Work'}
+                    </Button>
+                  </div>
+                )}
+              {item.relatedWorkId && (
+                <Button
+                  variant="text"
+                  onClick={() =>
+                    void team.navigate({
+                      app: 'work',
+                      roomId: item.roomId,
+                      workItemId: item.relatedWorkId,
+                    })
+                  }
+                >
+                  Open original work
+                </Button>
+              )}
               {selectedView !== 'activity' &&
                 (due || (progress && onViewProgress)) && (
                   <div className="work-item-state">
@@ -350,6 +435,20 @@ export function WorkItemDetail({
                   </div>
                 )}
             </header>
+            {selectedView === 'overview' &&
+              !item.dispatchPaused &&
+              execution?.waitingReason && (
+                <p role="status">{execution.waitingReason}</p>
+              )}
+            {selectedView === 'overview' &&
+              confirmation?.kind === 'action' &&
+              confirmation.action === 'input' &&
+              confirmation.itemId === id && (
+                <p role="status">
+                  Instruction saved for the next turn. See Activity for the
+                  original text.
+                </p>
+              )}
             {leadWithDecision && actions}
             {answer && (
               <section
@@ -399,12 +498,129 @@ export function WorkItemDetail({
                       {recoveryMessage}
                     </p>
                   )}
+                  {checkpoint && execution && (
+                    <div className="work-checkpoint">
+                      {savedFiles && (
+                        <div className="work-captured-files">
+                          <strong>
+                            Saved separately ·{' '}
+                            {!savedFiles.reviewPath
+                              ? `${savedFiles.fileCount} ${savedFiles.fileCount === 1 ? 'deletion' : 'deletions'}`
+                              : savedFiles.fileCount === 1
+                                ? savedFiles.reviewPath
+                                : `${savedFiles.fileCount} files`}
+                          </strong>
+                          <code>{savedFiles.commit.slice(0, 8)}</code>
+                          {savedFiles.reviewPath && (
+                            <Button
+                              onClick={() =>
+                                void team.navigate({
+                                  app: 'library',
+                                  fromWorkId: item.id,
+                                  resourceId: savedFiles.resourceId,
+                                  commit: savedFiles.commit,
+                                  path: savedFiles.reviewPath,
+                                  contextRoomId: item.roomId,
+                                })
+                              }
+                            >
+                              Review saved files
+                            </Button>
+                          )}
+                          <p>
+                            These changes are unpublished.{' '}
+                            {!savedFiles.reviewPath &&
+                              'Inspect the last turn to review removals. '}
+                            {scheduleExhausted
+                              ? 'You can inspect them without using more requests.'
+                              : 'Choose them explicitly when continuing to keep this work.'}
+                          </p>
+                        </div>
+                      )}
+                      {recoveryRead.error && (
+                        <p role="status">
+                          Could not check for saved files.{' '}
+                          <Button
+                            variant="text"
+                            onClick={() => void recoveryRead.refresh()}
+                          >
+                            Check again
+                          </Button>
+                        </p>
+                      )}
+                      <p>
+                        {checkpoint.acceptedAt
+                          ? `Last accepted checkpoint · ${stamp(checkpoint.acceptedAt)}`
+                          : checkpoint.commit === execution.baselineCommit
+                            ? 'No new checkpoint accepted. Original input'
+                            : 'Current checkpoint'}{' '}
+                        <code>{checkpoint.commit.slice(0, 8)}</code>
+                      </p>
+                      {checkpoint.runStatus !== 'succeeded' && (
+                        <p>
+                          Last turn · {checkpoint.runStatus} · File edit calls{' '}
+                          {checkpoint.editCalls} · Shell calls{' '}
+                          {checkpoint.commandCalls}.{' '}
+                          {!savedFiles && 'Later changes are unconfirmed. '}
+                          Check for side effects before continuing.
+                        </p>
+                      )}
+                      {onViewProgress && (
+                        <Button
+                          variant="text"
+                          onClick={() =>
+                            onViewProgress(execution.taskId, checkpoint.runId)
+                          }
+                        >
+                          Inspect last turn
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  {recoveryControl?.target === 'complete' &&
+                    recovery?.sourceId && (
+                      <>
+                        <Button onClick={() => openRecords('evidence')}>
+                          View context
+                        </Button>
+                        <Button onClick={() => onReviewRule(recovery.sourceId)}>
+                          Review rule…
+                        </Button>
+                      </>
+                    )}
+                  {recoveryControl?.target === 'complete' &&
+                    recovery?.kind === 'reminder' &&
+                    !item.reminder && (
+                      <Button onClick={() => manage('reminder')}>
+                        Snooze…
+                      </Button>
+                    )}
                   {recoveryControl && (
-                    <Button primary onClick={recoveryControl.open}>
-                      {recoveryControl.label}
+                    <Button
+                      primary={!item.reminder}
+                      onClick={recoveryControl.open}
+                    >
+                      {item.reminder && recovery?.kind === 'reminder'
+                        ? 'Mark Work done…'
+                        : recoveryControl.label}
                     </Button>
                   )}
                 </div>
+              )}
+              {item.schedule && (
+                <ScheduleStatus
+                  item={item}
+                  operation={operation}
+                  editable={owner && !closing}
+                />
+              )}
+              {item.reminder && (
+                <WorkReminders
+                  item={item}
+                  operation={operation}
+                  editable={editable && !closing}
+                  visible={active && selectedView === 'overview'}
+                />
               )}
               {item.completionWait === 'delivery' &&
                 (!item.githubDelivery ||
@@ -418,12 +634,19 @@ export function WorkItemDetail({
               {!question &&
                 !item.githubDelivery &&
                 !item.completionWait &&
+                !item.schedule &&
+                !item.reminder &&
                 item.waitCondition && (
                   <p className="work-item-wait">
                     {item.waitCondition}
                     {waitingTimer &&
                       ` · ${item.policyId ? 'Follow-up' : 'Reminder'} ${stamp(waitingTimer.dueAt)}`}
                   </p>
+                )}
+              {scheduleSummary &&
+                !item.result?.summary.includes(scheduleSummary) &&
+                !execution?.summary.includes(scheduleSummary) && (
+                  <p className="work-schedule">{scheduleSummary}</p>
                 )}
               {!question &&
                 execution?.summary &&
@@ -474,7 +697,17 @@ export function WorkItemDetail({
                     active={active && selectedView === 'overview'}
                   />
                 )}
-              {!recovery && overviewFallback && (
+              {owner &&
+                !item.activeTaskId &&
+                !item.githubDelivery &&
+                !item.completionWait && (
+                  <RelatedWork
+                    key={`${item.id}:${item.result?.commit ?? ''}`}
+                    item={item}
+                    members={members}
+                  />
+                )}
+              {!recovery && !item.schedule && overviewFallback && (
                 <div className="work-item-overview-record">
                   <p>
                     {overviewFallback.label}
@@ -499,7 +732,7 @@ export function WorkItemDetail({
             >
               <WorkFiles
                 item={item}
-                editable={editable && !closing}
+                editable={editable && !closing && !item.schedule}
                 onCreate={onCreateFile}
                 suggestedFile={suggestedFile}
               />
@@ -507,7 +740,11 @@ export function WorkItemDetail({
             <GoalDisclosure
               goal={item.goal}
               title={title}
-              hidden={selectedView === 'records' || selectedView === 'activity'}
+              hidden={
+                selectedView === 'records' ||
+                selectedView === 'activity' ||
+                (selectedView === 'manage' && managementSection === 'schedule')
+              }
             />
             <WorkItemRecords
               item={item}

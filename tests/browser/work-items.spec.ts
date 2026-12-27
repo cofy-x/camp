@@ -839,6 +839,64 @@ test('a recorded matter recovers uncertain writes, answers judgment and closes w
   expect(errors.errors).toEqual([]);
 });
 
+test('personal rule preview stays off and a manual series can pause and end without a Runner', async ({
+  page,
+  browserName,
+}) => {
+  const errors = watchPageErrors(page, browserName);
+  await signIn(page);
+  const room = await createRoom(page, `Personal ${randomUUID().slice(0, 8)}`);
+  await openItems(page, room.id);
+  await work(page)
+    .getByRole('button', { name: 'More work list actions' })
+    .click();
+  await page
+    .getByRole('menuitem', { name: `Rules in ${room.name}…`, exact: true })
+    .click();
+  const settings = automation(page);
+  await settings.getByRole('button', { name: 'Use stock template' }).click();
+  await expect(
+    settings.getByRole('radio', { name: 'Off', exact: true }),
+  ).toBeChecked();
+  await expect(settings.getByText(/23 badges needed/)).toContainText(
+    `${room.name}/restock.md`,
+  );
+  await settings.getByRole('button', { name: 'Save Policy' }).click();
+  await expect(settings.getByText('Saved · Revision 1')).toBeVisible();
+  await openApp(page, 'Work');
+  await expect(work(page)).toHaveClass(/is-active/);
+  await openWorkAction(page, 'New work…');
+  await work(page)
+    .getByLabel('What needs to happen?', { exact: true })
+    .fill('Count the remaining badges.');
+  await work(page)
+    .getByRole('button', { name: 'Keep track', exact: true })
+    .click();
+  const panel = detail(page);
+  const click = async (name: string) =>
+    panel.getByRole('button', { name, exact: true }).click();
+  await click('Set reminder…');
+  const date = await page.evaluate(() => {
+    const future = new Date(Date.now() + 86400000);
+    return new Date(future.getTime() - future.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  });
+  await panel.getByLabel('Remind me at', { exact: true }).fill(date);
+  await panel.getByRole('combobox', { name: 'Repeat' }).selectOption('weekly');
+  await expect(panel.getByText(/Next dates/)).toBeVisible();
+  await click('Save reminder');
+  await click('Pause reminders');
+  await expect(panel.getByText('Weekly · Paused')).toBeVisible();
+  await click('Resume reminders');
+  await expect(panel.getByText('Weekly · Scheduled')).toBeVisible();
+  await click('End reminders');
+  await click('Mark done…');
+  await click('Mark done');
+  await expect(panel.getByText('Completed', { exact: true })).toBeVisible();
+  expect(errors.errors).toEqual([]);
+});
+
 test('message follow-up links the original and future replies in one recorded matter', async ({
   page,
   browserName,
@@ -867,7 +925,7 @@ test('message follow-up links the original and future replies in one recorded ma
     .click();
   await expect(
     work(page).getByRole('checkbox', {
-      name: 'Follow Room discussion',
+      name: 'Follow replies',
       exact: true,
     }),
   ).toBeChecked();
@@ -3919,4 +3977,158 @@ test('a denied earlier Work Activity page hides the accepted page and preserves 
     .getByRole('button', { name: 'Back to item', exact: true })
     .click();
   await expect(answer).toHaveValue('Thursday');
+});
+
+test('delegation binds selected attached editions to the reviewed Room version, including on revision', async ({
+  page,
+  browserName,
+}) => {
+  const errors = watchPageErrors(page, browserName);
+  const file = {
+    resourceId: 'pilot',
+    commit: 'a'.repeat(40),
+    path: 'January-plan.md',
+  };
+  const value = await presentation(page, errors.reload, {
+    manualFiles: [
+      {
+        ...file,
+        attachedByUserId: 'owner',
+        attachedByName: 'Lin',
+        createdAt: new Date().toISOString(),
+      },
+    ],
+  });
+  let shared = 'b'.repeat(40);
+  await page.route('**/api/resources/pilot/files', (route) =>
+    route.fulfill({ json: { files: [file.path], commit: shared } }),
+  );
+  await page.route('**/api/resources/pilot/file?*', (route) =>
+    route.fulfill({
+      contentType: 'text/plain',
+      body:
+        new URL(route.request().url()).searchParams.get('commit') ===
+        file.commit
+          ? 'Maple Studio'
+          : 'Cedar Hall',
+    }),
+  );
+  const starts: WorkActionInput[] = [];
+  await page.route(
+    `**/api/work-items/${value.item.id}/actions/start`,
+    (route) => {
+      const body: WorkActionInput = route.request().postDataJSON();
+      starts.push(body);
+      if (starts.length === 1) {
+        shared = 'c'.repeat(40);
+        return route.fulfill({
+          status: 409,
+          json: { error: 'Room files changed.' },
+        });
+      }
+      value.setItem({
+        status: 'waiting_for_person',
+        currentDecision: { kind: 'completion', text: 'Is this work complete?' },
+        revision: value.item.revision + 1,
+        execution: {
+          taskId: 'receipt',
+          revision: 1,
+          currentAgentName: 'Writer',
+          activeRunId: '',
+          status: 'completed',
+          summary: 'Draft ready',
+          error: '',
+          updatedAt: new Date().toISOString(),
+          baselineCommit: shared,
+          inputFiles: body.inputFiles,
+        },
+      });
+      return route.fulfill({ json: { item: value.item } });
+    },
+  );
+
+  await value.open();
+  await detail(page).getByRole('button', { name: 'Delegate to AI…' }).click();
+  const form = detail(page).getByRole('form', { name: 'Next step' });
+  const start = form.getByRole('button', { name: 'Start work', exact: true });
+  const exact = form.getByRole('checkbox', { name: /January-plan.md/ });
+  await expect(exact).not.toBeChecked();
+  await expect(form).toContainText('bbbbbbbb');
+  await expect(form).toContainText('aaaaaaaa');
+  await expect(start).toBeDisabled();
+  await form.getByRole('button', { name: 'Preview attached' }).click();
+  await expect(form).toContainText('Maple Studio');
+  await form.getByRole('button', { name: 'Preview current' }).click();
+  await expect(form).toContainText('Cedar Hall');
+  await exact.check();
+  await capture(page, 'exact-file');
+  await start.click();
+  await expect(form).toContainText('cccccccc');
+  await expect(exact).toBeChecked();
+  await expect(exact).toBeDisabled();
+  await expect(start).toBeDisabled();
+  expect(starts[0]).toMatchObject({
+    baselineCommit: 'b'.repeat(40),
+    inputFiles: [file],
+  });
+  await form.getByRole('button', { name: 'Use new Room version' }).click();
+  await start.click();
+  await expect(detail(page)).toContainText('Used as input');
+  expect(starts[1]).toMatchObject({
+    baselineCommit: shared,
+    inputFiles: [file],
+  });
+  await detail(page).getByRole('button', { name: 'Request changes…' }).click();
+  await expect(exact).not.toBeChecked();
+  await expect(start).toBeDisabled();
+  await form.getByRole('checkbox', { name: 'Use Room files only' }).check();
+  await start.click();
+  await expect.poll(() => starts.length).toBe(3);
+  expect(starts[2]).toMatchObject({ baselineCommit: shared, inputFiles: [] });
+  expect(errors.errors).toEqual([]);
+});
+
+test('closed work can start a related manual goal without reusing its grant', async ({
+  page,
+}) => {
+  await signIn(page);
+  const room = await createRoom(page, 'Related ' + randomUUID().slice(0, 6));
+  const original = 'Archive the check-in plan';
+  const create = await mutate(page, `/rooms/${room.id}/work-items`, {
+    requestId: randomUUID(),
+    goal: original,
+  });
+  expect(create.ok()).toBeTruthy();
+  const { item } = (await create.json()) as { item: WorkItem };
+  const ended = await mutate(page, `/work-items/${item.id}/actions/complete`, {
+    requestId: randomUUID(),
+    revision: item.revision,
+  });
+  expect(ended.ok(), await ended.text()).toBeTruthy();
+  await openItems(page, room.id);
+  await work(page).getByText(original, { exact: true }).first().click();
+  await detail(page).getByRole('button', { name: 'New related work…' }).click();
+  const nextGoal = 'Confirm next Saturday’s shift times';
+  await detail(page).getByLabel('New goal', { exact: true }).fill(nextGoal);
+  const response = page.waitForResponse(
+    (res) =>
+      res.request().method() === 'POST' &&
+      res.url().endsWith(`/rooms/${room.id}/work-items`),
+  );
+  await detail(page).getByRole('button', { name: 'Save related work' }).click();
+  const newWork = (await (await response).json()).item as WorkItem;
+  expect(newWork.relatedWorkId).toBe(item.id);
+  expect(newWork.usage.tasks).toBe(0);
+  await expect(
+    detail(page).getByRole('heading', { name: nextGoal }),
+  ).toBeVisible();
+  await detail(page)
+    .getByRole('button', { name: 'Open original work' })
+    .click();
+  await expect(
+    detail(page).getByRole('heading', { name: original }),
+  ).toBeVisible();
+  await expect(
+    detail(page).getByText('Completed', { exact: true }),
+  ).toBeVisible();
 });

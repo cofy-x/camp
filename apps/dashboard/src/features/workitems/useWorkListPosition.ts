@@ -5,6 +5,7 @@ interface ReadingPosition {
   id: string;
   index: number;
   offset: number;
+  atTop: boolean;
   items: readonly { id: string }[];
   restoredTop?: number;
 }
@@ -34,6 +35,7 @@ export function useWorkListPosition(
       index: Array.from(container.querySelectorAll('[data-work-row]')).indexOf(
         row,
       ),
+      atTop: container.scrollTop === 0,
       offset:
         row.getBoundingClientRect().top - container.getBoundingClientRect().top,
     };
@@ -80,10 +82,16 @@ export function useWorkListPosition(
       Math.max(0, saved.offset),
       Math.max(0, container.clientHeight - target.offsetHeight),
     );
-    container.scrollTop +=
+    const rowTop =
+      container.scrollTop +
       target.getBoundingClientRect().top -
-      container.getBoundingClientRect().top -
-      offset;
+      container.getBoundingClientRect().top;
+    // A wider title or a newly visible queue cause can add lines above this
+    // row while the detail is open. Preserve the top when both still fit.
+    container.scrollTop =
+      saved.atTop && rowTop + target.offsetHeight <= container.clientHeight
+        ? 0
+        : rowTop - offset;
     if (!samePage && items === saved.items) {
       saved.restoredTop = container.scrollTop;
       position.current = saved;
@@ -94,5 +102,30 @@ export function useWorkListPosition(
     )
       target.focus({ preventScroll: true });
   }, [key, visible, items]);
+  useLayoutEffect(() => {
+    const container = pane.current;
+    if (!visible || !container) return;
+    // Window resizing reflows rows after React has restored keyboard focus.
+    // Scroll this pane only, leaving unrelated windows and focus alone.
+    const observer = new ResizeObserver(() => {
+      const focused = document.activeElement;
+      if (
+        !focused?.matches('[data-work-row]') ||
+        !container.contains(focused) ||
+        !container.closest('.p9-window.is-active')
+      )
+        return;
+      const row = focused.getBoundingClientRect();
+      const bounds = container.getBoundingClientRect();
+      if (row.top < bounds.top) container.scrollTop += row.top - bounds.top;
+      else if (row.bottom > bounds.bottom)
+        container.scrollTop += Math.min(
+          row.top - bounds.top,
+          row.bottom - bounds.bottom,
+        );
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [visible]);
   return { pane, remember };
 }

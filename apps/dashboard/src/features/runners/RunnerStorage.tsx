@@ -44,6 +44,15 @@ export function RunnerStorage({
             .join(' · ')}
         </p>
       )}
+      {(storage.freeBytes === null ||
+        storage.warnings.includes('disk-free-low') ||
+        (storage.minFreeBytes !== null &&
+          storage.freeBytes < storage.minFreeBytes)) && (
+        <p>
+          New runs wait until the Runner confirms enough free disk space. Check
+          the disk on the Runner machine.
+        </p>
+      )}
       {(storage.logicalBytes !== null || storage.freeBytes !== null) && (
         <p>
           {storage.logicalBytes === null
@@ -84,6 +93,19 @@ export function RunnerStorage({
           Check the Runner data directory with{' '}
           <code>./dist/camp runner status --data-dir PATH --json</code>
         </p>
+      )}
+      {details && (
+        <details>
+          <summary>Compress older sessions…</summary>
+          <p>
+            New sessions use compression automatically. For older sessions, stop
+            the Runner after pending work finishes. Preview with{' '}
+            <code>camp runner archive --data-dir PATH</code>. Add{' '}
+            <code>--apply</code> to compress or <code>--restore</code> to
+            unpack. Restart the Runner when done. Resuming a session unpacks it
+            automatically.
+          </p>
+        </details>
       )}
     </section>
   );

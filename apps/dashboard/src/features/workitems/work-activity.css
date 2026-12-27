@@ -67,3 +67,19 @@
   font-size: 11px;
   overflow-wrap: anywhere;
 }
+
+.work-activity-run-notes {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
+  min-inline-size: 0;
+}
+
+.work-activity-run-notes > details[open] {
+  flex-basis: 100%;
+}
+
+.work-activity-run-notes .work-activity-event {
+  padding-block: 2px 4px;
+  min-inline-size: 0;
+}

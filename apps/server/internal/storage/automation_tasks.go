@@ -187,10 +187,10 @@ func answerAutomationEvent(ctx context.Context, q *sqlgen.Queries, event orchest
 	if _, err = appendAutomationTaskEvent(ctx, q, &target, event); err != nil {
 		return false, err
 	}
-	if err = enqueueTaskRound(ctx, q, &target, plan.Round.AgentID, plan.Round.Instruction); err != nil {
+	if err = saveQueuedTask(ctx, q, &target, *plan.Round); err != nil {
 		return false, err
 	}
-	return true, saveTask(ctx, q, &target)
+	return true, nil
 }
 
 func taskSubscription(row sqlgen.AutomationSubscription) orchestration.Subscription {
@@ -243,6 +243,9 @@ func (s *Store) SetTaskSubscription(ctx context.Context, id string, in orchestra
 		if e = taskManage(ctx, q, t); e != nil {
 			return e
 		}
+		if err := t.checkSubscription(in.Enabled); err != nil {
+			return err
+		}
 		if in.Enabled && t.StoppingOrFinished() {
 			return problem("task_finished", "A finished collaboration cannot receive new subscribed inputs.")
 		}
@@ -287,7 +290,7 @@ func validateTaskSubscription(ctx context.Context, q *sqlgen.Queries, t Collabor
 			return problem("invalid_subscription", "Choose a Thread in this collaboration's Room.")
 		}
 		root := strings.TrimPrefix(in.ThreadKey, prefix)
-		if root != "room" {
+		if in.Enabled || root != "room" {
 			m, err := q.GetMessage(ctx, root)
 			if err != nil || m.RoomID != t.RoomID || m.ThreadRootID.Valid {
 				return problem("invalid_subscription", "Choose a top-level message in this Room.")

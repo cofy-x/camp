@@ -11,6 +11,8 @@ import type {
 } from '../../apps/dashboard/src/features/workspace/api';
 import { remoteBrowserEnvironment } from './remote-browser-helpers';
 import {
+  campDesktop,
+  work,
   createRoom,
   library,
   openLibraryAction,
@@ -41,7 +43,12 @@ async function runnerPanel(page: Page) {
   return page.locator('[data-window-id="runners:main"]');
 }
 
-async function register(page: Page, remote: Remote, name: string) {
+async function register(
+  page: Page,
+  remote: Remote,
+  name: string,
+  onPaired?: () => Promise<void>,
+) {
   const app = await runnerPanel(page);
   const panel = app.getByRole('region', {
     name: 'Connect Runner',
@@ -70,6 +77,7 @@ async function register(page: Page, remote: Remote, name: string) {
   await app.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(panel).toContainText(`${name} registered.`);
   await expect(credential).toHaveCount(0);
+  await onPaired?.();
   await panel.getByRole('button', { name: 'Open Runner', exact: true }).click();
   await expect(
     app.getByRole('region', { name: 'Runner details', exact: true }),
@@ -323,6 +331,121 @@ test('real fixture work keeps its queued Runner, cancels once, and delivers the 
   await page.screenshot({ path: info.outputPath('remote-delivery.png') });
 });
 
+test('pair once and explicitly approve that same Assistant for an imported Room', async ({
+  page,
+  remote,
+}, info) => {
+  test.setTimeout(90_000);
+  await remote.setup(page);
+  await openApp(page, 'Show Desktop');
+  await expect(
+    campDesktop(page).getByRole('button', { name: 'Set up AI…' }),
+  ).toBeVisible();
+  const goal = 'Read the imported notes and extract the two key decisions.';
+  await campDesktop(page).getByLabel('What needs to happen?').fill(goal);
+  await campDesktop(page).screenshot({
+    path: info.outputPath('setup-desktop.png'),
+  });
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() !== 'GET' &&
+      /^\/api\/rooms\/[^/]+\/(members|agents|work-items)(\/|$)/.test(path)
+    )
+      writes.push(path);
+  });
+  const connected = await register(page, remote, 'notes-host', async () => {
+    const setup = page.getByRole('region', { name: 'Pair the Runner' });
+    await expect(
+      setup.getByRole('button', { name: 'Create and Add' }),
+    ).toBeEnabled();
+    await expect(
+      setup.getByRole('checkbox', {
+        name: 'Allow this Agent to edit Room files',
+      }),
+    ).not.toBeChecked();
+    expect(writes).toEqual([]);
+    await setup.screenshot({ path: info.outputPath('setup-agent.png') });
+    await setup.getByRole('button', { name: 'Create and Add' }).click();
+    await expect(
+      setup.getByRole('button', { name: 'New work…' }),
+    ).toBeEnabled();
+    await expect(setup).toContainText('can read Room files');
+  });
+  const { agents } = (await (await page.request.get('/api/agents')).json()) as {
+    agents: Agent[];
+  };
+  const assistant = agents.find(
+    (agent) => agent.preferredRunnerId === connected.runner.id,
+  )!;
+  const details = page.getByRole('region', {
+    name: 'Runner details',
+    exact: true,
+  });
+  await expect(details).toContainText('1 execution slot');
+  await connected.stop();
+  await connected.changeSlots(2);
+  connected.start();
+  await expect
+    .poll(
+      async () =>
+        (await (await page.request.get('/api/runners')).json()).runners,
+    )
+    .toMatchObject([{ id: connected.runner.id, slots: 2, online: true }]);
+  await expect(details).toContainText('2 execution slots');
+  await details.screenshot({ path: info.outputPath('runner-capacity.png') });
+  expect(assistant.access).toBe('read');
+  expect(writes).toHaveLength(1);
+  await openApp(page, 'Files');
+  const panel = await importPanel(page);
+  await panel
+    .getByLabel('Source Runner', { exact: true })
+    .selectOption(connected.runner.id);
+  await panel
+    .getByLabel('Registered directory', { exact: true })
+    .selectOption('notes');
+  await panel.getByLabel('New Room name', { exact: true }).fill('New project');
+  await panel.getByRole('button', { name: 'Import Snapshot' }).click();
+  const use = panel.getByRole('button', { name: 'Use this Agent here' });
+  await expect(use).toBeEnabled({ timeout: 20_000 });
+  await expect(panel).toContainText(
+    `${assistant.name} to read Room files on notes-host`,
+  );
+  await expect(panel.getByRole('button', { name: 'New work…' })).toHaveCount(0);
+  const { sourceImports } = (await (
+    await page.request.get('/api/source-imports')
+  ).json()) as { sourceImports: SourceImport[] };
+  const roomId = sourceImports[0].roomId!;
+  const members = async () =>
+    (
+      (await (await page.request.get(`/api/rooms/${roomId}/members`)).json())
+        .members as Agent[]
+    ).map((agent) => agent.id);
+  expect(await members()).not.toContain(assistant.id);
+  expect(writes).toHaveLength(1);
+  await panel.screenshot({ path: info.outputPath('import-approve.png') });
+  await use.click();
+  const next = panel.getByRole('button', { name: 'New work…' });
+  await expect(next).toBeEnabled();
+  expect(await members()).toContain(assistant.id);
+  await panel.screenshot({ path: info.outputPath('import-approved.png') });
+  await next.click();
+  await expect(
+    work(page).getByLabel('What needs to happen?', { exact: true }),
+  ).toHaveValue(goal);
+  await expect(
+    work(page).getByRole('checkbox', { name: 'Delegate to AI' }),
+  ).toBeChecked();
+  await expect(
+    work(page).getByRole('group', { name: 'Agent access' }),
+  ).toContainText(assistant.name);
+  expect(writes).toEqual([
+    expect.stringMatching(/\/agents$/),
+    `/api/rooms/${roomId}/members/${assistant.id}`,
+  ]);
+});
+
 test('an offline source import can be recovered and cancelled, then its snapshot runs on another Runner', async ({
   page,
   remote,
@@ -540,7 +663,9 @@ test('an offline source import can be recovered and cancelled, then its snapshot
   await completedImport
     .getByRole('button', { name: 'View Import', exact: true })
     .click();
-  await expect(panel.getByRole('status')).toHaveText('Room created');
+  await expect(
+    panel.getByRole('status').filter({ hasText: 'Room created' }),
+  ).toHaveCount(1);
   await expect(panel).toBeFocused();
   await another.click();
   await expect(panel.getByLabel('Source Runner', { exact: true })).toHaveValue(
@@ -555,7 +680,9 @@ test('an offline source import can be recovered and cancelled, then its snapshot
   await completedImport
     .getByRole('button', { name: 'View Import', exact: true })
     .click();
-  await expect(panel.getByRole('status')).toHaveText('Room created');
+  await expect(
+    panel.getByRole('status').filter({ hasText: 'Room created' }),
+  ).toHaveCount(1);
   await page.setViewportSize(viewport);
   await panel.getByRole('button', { name: 'Open Room', exact: true }).click();
   const agent = await writer(page, imported.roomId!, 'snapshot-writer');

@@ -15,7 +15,7 @@ import (
 )
 
 type Store interface {
-	FireWorkItemTimers(context.Context) error
+	FireWorkItemTimers(context.Context, orchestration.ExecutionBudget) error
 	RecoverAutomationWork(context.Context) error
 	ClaimAutomationEvaluation(context.Context, string, orchestration.ExecutionBudget) (*orchestration.Candidate, error)
 	CompleteAutomationEvaluation(context.Context, string, orchestration.Assessment) error
@@ -110,7 +110,8 @@ func (m *Manager) pause() bool {
 // waits on its provider or retries committing a completed response.
 func (m *Manager) fireTimers() {
 	for m.ctx.Err() == nil {
-		if err := m.store.FireWorkItemTimers(m.ctx); err != nil {
+		revision, model := m.models.Snapshot()
+		if err := m.store.FireWorkItemTimers(m.ctx, model.ExecutionBudget(revision)); err != nil {
 			m.report("fire_timers", "")
 		}
 		if !m.pause() {

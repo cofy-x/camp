@@ -37,6 +37,7 @@ export function Work(props: AppWindowProps) {
         )
       : undefined;
   const showRooms = !!work.roomFilter || work.rooms.length > 1;
+  const rulesRoom = work.rooms.find((room) => room.id === work.defaultRoomId);
   const hideRoom = !showRooms || !!work.roomFilter;
   const openRoom = () => void work.team.navigate({ roomId: work.activeRoomId });
 
@@ -49,7 +50,9 @@ export function Work(props: AppWindowProps) {
           onChange={(event) => work.changeView(event.target.value as WorkView)}
         >
           <option value="mine">My work</option>
+          <option value="scheduled">Scheduled</option>
           <option value="completed">Completed</option>
+          <option value="archived">Archived</option>
           <option value="all">All work</option>
         </Select>
         {showRooms && (
@@ -86,6 +89,17 @@ export function Work(props: AppWindowProps) {
                 [
                   { label: 'New work…', action: work.newWork },
                   { label: 'My Work defaults…', action: work.projectSettings },
+                  {
+                    label: rulesRoom
+                      ? `Rules in ${rulesRoom.name}…`
+                      : 'Room rules…',
+                    disabled: !rulesRoom,
+                    action: () =>
+                      void work.team.navigate({
+                        roomId: work.defaultRoomId,
+                        ruleSourceId: 'room',
+                      }),
+                  },
                   { separator: true },
                   { label: 'Refresh', action: work.refresh },
                 ],
@@ -183,11 +197,15 @@ export function Work(props: AppWindowProps) {
                   <p>
                     {work.search
                       ? 'No matching goals in this view.'
-                      : work.view === 'completed'
-                        ? 'No completed work yet.'
-                        : work.home
-                          ? 'No open work.'
-                          : 'No work in this view.'}
+                      : work.view === 'scheduled'
+                        ? 'No AI schedules here. Choose Schedule AI… in an open Work item to set one up.'
+                        : work.view === 'archived'
+                          ? 'No archived work. Open a finished item in Completed and choose Archive Work.'
+                          : work.view === 'completed'
+                            ? 'No completed work yet.'
+                            : work.home
+                              ? 'No open work.'
+                              : 'No work in this view.'}
                   </p>
                 </div>
               )}

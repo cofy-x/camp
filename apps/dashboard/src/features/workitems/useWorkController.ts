@@ -46,7 +46,7 @@ type Selection =
       suggestedFile?: FileVersion;
     };
 
-export type WorkView = 'mine' | 'completed' | 'all';
+export type WorkView = 'mine' | 'scheduled' | 'completed' | 'archived' | 'all';
 
 interface Inspection {
   taskId: string;
@@ -58,6 +58,8 @@ const pageSize = 20;
 
 const views: Record<WorkView, Pick<WorkListQuery, 'scope' | 'view'>> = {
   mine: { scope: 'mine', view: 'active' },
+  scheduled: { scope: 'mine', view: 'scheduled' },
+  archived: { scope: 'mine', view: 'archived' },
   completed: { scope: 'mine', view: 'done' },
   all: { scope: 'team', view: 'all' },
 };

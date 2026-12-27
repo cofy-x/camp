@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { useRead } from '../../shared/reads/useRead';
 import { useAccount } from '../../team/AuthContext';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import type { AutomationPolicy } from '../automation/api';
@@ -78,6 +79,7 @@ export function useWorkAction({
               : savedIntent
         : '';
   const intent =
+    (item.schedule && !['stop', 'input', 'answer'].includes(selectedIntent)) ||
     (item.completionWait && selectedIntent === 'complete') ||
     (!hasQuestion &&
       (selectedIntent === 'answer' || selectedIntent === 'answer_continue'))
@@ -137,7 +139,24 @@ export function useWorkAction({
       !active &&
       availability?.available !== false,
   );
+  const resource = newExecution && item.manualFiles?.[0]?.resourceId;
+  const shared = useRead<{ files: string[]; commit: string }>(
+    resource ? `/resources/${encodeURIComponent(resource)}/files` : null,
+    { enabled: readsActive && !readOnly },
+  );
+  // The choice and the commit the owner saw travel together. A live refresh
+  // can invalidate this decision, but can never opt into a newer baseline.
+  const inputsReady =
+    !resource ||
+    Boolean(
+      values.inputFiles &&
+      values.baselineCommit &&
+      values.baselineCommit === shared.data?.commit &&
+      !shared.error &&
+      !shared.refreshing,
+    );
   const executionUnavailable =
+    !inputsReady ||
     availability?.available === false ||
     active ||
     expired ||
@@ -145,6 +164,16 @@ export function useWorkAction({
     !limits ||
     !execution.ready;
   const futureReminder = Date.parse(values.resumeAt ?? '') > Date.now();
+  const repeat =
+    intent === 'wait' && !item.policyId && !item.usage.tasks
+      ? values.repeat
+      : undefined;
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const reminderPreview = useRead<{ dates: string[] }>(
+    repeat && futureReminder && values.resumeAt
+      ? `/work-items/${encodeURIComponent(item.id)}/reminder-preview?${new URLSearchParams({ repeat, timeZone, resumeAt: utcDateTime(values.resumeAt) })}`
+      : null,
+  );
 
   const clearDraft = draft.setValue;
   const readDraft = draft.getValue;
@@ -155,7 +184,12 @@ export function useWorkAction({
       const local = readDraft();
       if (local && local.intent !== 'complete') return;
     }
-    if (action && action !== 'authorize' && action !== 'unfollow')
+    if (
+      action &&
+      !action.endsWith('_reminder') &&
+      !action.endsWith('_schedule') &&
+      !['authorize', 'unfollow', 'pause', 'resume', 'schedule'].includes(action)
+    )
       clearDraft(null);
   }, [operation.confirmation, clearDraft, readDraft]);
 
@@ -185,10 +219,15 @@ export function useWorkAction({
     !stale &&
     (!contextDependent || contextReady) &&
     (!newExecution || !executionUnavailable) &&
+    (intent !== 'input' ||
+      (active && !expired && values.instruction?.trim())) &&
     (intent !== 'answer' || !expired) &&
     (!(intent === 'answer' || intent === 'answer_continue') ||
       content.trim()) &&
-    (intent !== 'wait' || futureReminder) &&
+    (intent !== 'wait' ||
+      (futureReminder &&
+        (!repeat ||
+          (reminderPreview.data?.dates.length && !reminderPreview.error)))) &&
     (!(intent === 'attach' || intent === 'follow') ||
       values.evidenceIds?.length) &&
     (intent !== 'delegate' ||
@@ -208,6 +247,7 @@ export function useWorkAction({
     const body: Omit<WorkActionInput, 'requestId'> = {
       revision: values.revision,
     };
+    if (intent === 'input') body.content = values.instruction;
     if (intent === 'answer' || intent === 'answer_continue') {
       Object.assign(body, {
         content,
@@ -223,10 +263,15 @@ export function useWorkAction({
         participantAgentIds: participants,
         firstAgentId: first,
       });
+    if (resource) {
+      body.inputFiles = values.inputFiles;
+      body.baselineCommit = values.baselineCommit;
+    }
     if (intent === 'wait')
       Object.assign(body, {
         waitCondition: values.waitCondition,
         resumeAt: utcDateTime(values.resumeAt ?? ''),
+        ...(repeat ? { repeat, timeZone } : {}),
       });
     if (intent === 'attach' || intent === 'follow')
       Object.assign(body, {
@@ -251,6 +296,7 @@ export function useWorkAction({
   }
 
   const labels: Partial<Record<WorkActionName, string>> = {
+    input: 'Add input',
     start: 'Start work',
     answer: questionId ? 'Answer and continue' : 'Send answer',
     answer_continue: 'Answer and start work',
@@ -280,6 +326,7 @@ export function useWorkAction({
     participants,
     first,
     newExecution,
+    shared,
     execution,
     remaining,
     expired,
@@ -292,6 +339,8 @@ export function useWorkAction({
     policy,
     futureReminder,
     reminderError,
+    reminderPreview,
+    timeZone,
     setReminderError,
     contentId,
     questionTextId,

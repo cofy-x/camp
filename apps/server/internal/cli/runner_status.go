@@ -32,7 +32,7 @@ func runRunnerStatus(ctx context.Context, directory string, output io.Writer, js
 	destination := output
 	var formatted bytes.Buffer
 	output = &formatted
-	if _, err = fmt.Fprintf(output, "Runner: %s\nServer: %s\nConnection: %s\nConfigured workspace: %s\n", report.Name, report.Server, report.Connection, report.Configured.Workspace); err != nil {
+	if _, err = fmt.Fprintf(output, "Runner: %s\nServer: %s\nConnection: %s\nConfigured workspace: %s\nExecution slots: %d\n", report.Name, report.Server, report.Connection, report.Configured.Workspace, report.Configured.Slots); err != nil {
 		return err
 	}
 	if report.Observed != nil {

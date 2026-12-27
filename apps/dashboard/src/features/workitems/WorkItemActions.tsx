@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
+import { useAccount } from '../../team/AuthContext';
 import { DraftRecovery } from '../../team/DraftRecovery';
 import type { AutomationPolicy } from '../automation/api';
 import type { Agent, WorkspaceStatus } from '../workspace/api';
@@ -10,7 +11,8 @@ import { workDeliveryActive } from './presentation';
 import { useWorkAction } from './useWorkAction';
 import { workActionDraftPreview } from './workActionDraft';
 import { WorkActionForm } from './WorkActionForm';
-import { isTrackingWork } from './workItemCommands';
+import { canScheduleAI, isTrackingWork } from './workItemCommands';
+import { ScheduleForm } from './ScheduleForm';
 
 export function WorkItemActions({
   item,
@@ -77,6 +79,7 @@ export function WorkItemActions({
     choose,
   } = action;
   const tracking = isTrackingWork(item);
+  const eligible = canScheduleAI(item, useAccount().user.id);
   const canStop =
     !readOnly && (active || workDeliveryActive(item)) && intent !== 'stop';
   const watches = item.watches?.filter((watch) => watch.enabled) ?? [];
@@ -97,8 +100,46 @@ export function WorkItemActions({
       }
     >
       <DraftRecovery draft={draft} preview={workActionDraftPreview} />
-      {canStop && !(view === 'overview' && intent === 'answer' && active) && (
+      {active && item.dispatchPaused && view === 'overview' && (
+        <p role="status">
+          {item.execution?.status === 'running' &&
+            'The current turn may finish. '}
+          New turns and publication are paused. The original allowance and
+          expiry still apply.
+        </p>
+      )}
+      {canStop && (
         <div className="app-actions">
+          {active && view === 'overview' && !action.expired && (
+            <>
+              {!hasQuestion && (
+                <Button disabled={disabled} onClick={() => onManage('input')}>
+                  Add input…
+                </Button>
+              )}
+              {(item.dispatchPaused ||
+                (!hasQuestion && !item.execution?.error)) && (
+                <Button
+                  disabled={disabled}
+                  onClick={() =>
+                    void operation.act(
+                      item.id,
+                      item.dispatchPaused ? 'resume' : 'pause',
+                      {
+                        revision: item.revision,
+                      },
+                    )
+                  }
+                >
+                  {item.dispatchPaused
+                    ? 'Resume work'
+                    : item.execution?.status === 'running'
+                      ? 'Pause after turn'
+                      : 'Pause work'}
+                </Button>
+              )}
+            </>
+          )}
           <Button disabled={disabled} onClick={() => onManage('stop')}>
             Stop work…
           </Button>
@@ -163,6 +204,7 @@ export function WorkItemActions({
       )}
       {!readOnly &&
         view === 'overview' &&
+        !item.schedule &&
         !recoveryActive &&
         item.completionWait !== 'delivery' &&
         !intent &&
@@ -178,13 +220,29 @@ export function WorkItemActions({
                 Mark done…
               </Button>
             )}
-            {!active && !item.result && !workDeliveryActive(item) && (
+            {tracking && !item.reminder && (
+              <Button disabled={disabled} onClick={() => onManage('reminder')}>
+                Set reminder…
+              </Button>
+            )}
+            {!active &&
+              !item.result &&
+              !item.reminder &&
+              !workDeliveryActive(item) && (
+                <Button
+                  primary={!tracking && !hasNextDecision}
+                  disabled={disabled}
+                  onClick={() => choose('start')}
+                >
+                  {tracking ? 'Delegate to AI…' : 'Start work…'}
+                </Button>
+              )}
+            {eligible && (
               <Button
-                primary={!tracking && !hasNextDecision}
-                disabled={disabled}
-                onClick={() => choose('start')}
+                disabled={disabled || !contextReady}
+                onClick={() => onManage('schedule')}
               >
-                {tracking ? 'Delegate to AI…' : 'Start work…'}
+                Schedule AI…
               </Button>
             )}
             {tracking && (
@@ -206,6 +264,23 @@ export function WorkItemActions({
               )}
           </div>
         )}
+      {!readOnly &&
+        view === 'manage' &&
+        section === 'schedule' &&
+        (eligible ? (
+          <ScheduleForm
+            item={item}
+            members={members}
+            contextReady={contextReady}
+            availability={availability}
+            operation={operation}
+            onAllowance={() => onManage('allowance')}
+          />
+        ) : (
+          <p role="alert">
+            This Work changed. Return to the item to review its current state.
+          </p>
+        ))}
       {!readOnly && intent && (
         <WorkActionForm
           action={action}

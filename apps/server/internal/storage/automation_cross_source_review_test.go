@@ -11,7 +11,7 @@ func TestAutomationDisabledOriginPolicyDoesNotBlockManuallyFollowedOtherSource(t
 	source := testGitHubSource(t, s, actor, room)
 	receiveTestGitHub(t, s, source, testGitHubPayload("Original issue", "A conversation that can be followed."))
 	policy := testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
-	sendAutomationDiscussion(t, s, actor, room, "Prepare a useful document.")
+	sourcePost := sendAutomationDiscussion(t, s, actor, room, "Prepare a useful document.")
 	initial := claimAutomation(t, s)
 	if err := s.CompleteAutomationEvaluation(ctx, initial.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare the document.", Reason: "Requested by an approved member."}); err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestAutomationDisabledOriginPolicyDoesNotBlockManuallyFollowedOtherSource(t
 	if _, err = s.SaveAutomationPolicy(actor, room.ID, "room", orchestration.PolicyInput{RequestID: newID(), Revision: policy.Revision, Enabled: false, Mode: "auto"}); err != nil {
 		t.Fatal(err)
 	}
-	sendAutomationDiscussion(t, s, actor, room, "Room policy is off, so this origin-source input stays paused.")
+	sendAutomationReply(t, s, actor, room, sourcePost.Message.ID, "Room policy is off, so this origin-source input stays paused.")
 	state, err := s.GetTask(ctx, task.ID)
 	if err != nil || state.InputRevision != 1 {
 		t.Fatal("disabling the origin policy stopped guarding its own source", state, err)

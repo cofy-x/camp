@@ -1894,6 +1894,7 @@ test('Recovery storage advisories preserve execution readiness and stay read-onl
   });
   await expect(storage).toContainText('Over retained budget · Low disk space');
   await expect(storage).toContainText('12.0 GiB');
+  await expect(storage).toContainText('New runs wait');
   await expect(storage).not.toContainText('camp runner');
   await expect(storage).not.toContainText('Retained budget');
   await expect(runnerDetail(page)).toContainText(

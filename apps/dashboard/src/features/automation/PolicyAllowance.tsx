@@ -12,6 +12,8 @@ export function PolicyAllowance({
   disabled: boolean;
   edit: (change: Partial<PolicySettings>) => void;
 }) {
+  const reset = new Date();
+  reset.setUTCHours(24, 0, 0, 0);
   return (
     <fieldset disabled={disabled}>
       <legend>Allowance</legend>
@@ -22,12 +24,14 @@ export function PolicyAllowance({
         </dd>
         <dt>Per day</dt>
         <dd>
-          {values.dailyEvaluations} assessments · {values.dailyTasks} tasks
+          {values.dailyEvaluations} assessments · {values.dailyTasks}{' '}
+          {values.dailyTasks === 1 ? 'task' : 'tasks'}
         </dd>
         <dt>Per work item</dt>
         <dd>
           {values.itemBudget.maxEvaluations} assessments ·{' '}
-          {values.itemBudget.maxTasks} tasks ·{' '}
+          {values.itemBudget.maxTasks}{' '}
+          {values.itemBudget.maxTasks === 1 ? 'task' : 'tasks'} ·{' '}
           {values.itemBudget.maxModelRequests} model requests ·{' '}
           {values.itemBudget.maxActions}{' '}
           {values.itemBudget.maxActions === 1 ? 'action' : 'actions'} ·{' '}
@@ -111,8 +115,13 @@ export function PolicyAllowance({
         />
       </details>
       <small>
-        Daily limits reset at 00:00 UTC. Request allowances are not billing
-        caps.
+        Daily limits reset at 00:00 UTC (
+        {reset.toLocaleTimeString(undefined, {
+          hour: 'numeric',
+          minute: '2-digit',
+          timeZoneName: 'short',
+        })}
+        ). Request allowances are not billing caps.
       </small>
     </fieldset>
   );

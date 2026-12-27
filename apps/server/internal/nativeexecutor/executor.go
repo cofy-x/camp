@@ -173,7 +173,7 @@ func (e *Executor) Execute(ctx context.Context, input Request, emit Emit) (resul
 			}
 			persona := input.Persona + executionGuidance(active.Directory(), references)
 			overlay, err = dsh.Overlay(dsh.OverlayConfig{
-				Persona: persona, ReadOnly: input.Access == "read",
+				Persona: persona, ReadOnly: input.Access == "read", PlainSession: input.Resume && input.PlainSession,
 				Paths:         executionPaths(active.Directory(), stateDir, e.config.RuntimeDir),
 				Collaboration: input.Task != nil, TaskInputs: input.Task != nil && input.Task.Inputs != nil,
 			})

@@ -26,6 +26,7 @@ func (w *WorkItemState) SettleTask(taskID, criteria string, task TaskState, now 
 		return result
 	}
 	w.ActiveTaskID = ""
+	w.DispatchPaused = false
 	if w.StopRequested || w.Status == "stopping" {
 		w.enter("cancelled")
 		result.Notice = WorkNotice{Kind: "work_item_finished", Text: "Further follow-ups are stopped. Collaboration ended with status " + task.Status + ". Its recorded cleanup outcome remains available."}
@@ -35,6 +36,9 @@ func (w *WorkItemState) SettleTask(taskID, criteria string, task TaskState, now 
 		return result
 	}
 	w.enter("open")
+	if w.Schedule != nil {
+		return result
+	}
 	if task.Status != "completed" {
 		recovery := workTaskRecovery(taskID)
 		if w.Expired(now) {

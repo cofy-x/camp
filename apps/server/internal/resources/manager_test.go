@@ -442,3 +442,37 @@ func BenchmarkPreviewProjection(b *testing.B) {
 		}
 	}
 }
+
+func TestChangedPathsReportsNetEditsAcrossCheckpoints(t *testing.T) {
+	ctx := t.Context()
+	manager := New(filepath.Join(t.TempDir(), "resources"))
+	source := nodeProject(t)
+	writeFile(t, source, "delete.txt", "obsolete")
+	base, err := manager.Import(ctx, testProjectID, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := t.TempDir()
+	if err = manager.Prepare(ctx, testProjectID, base.Commit, draft); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(draft, "project")
+	writeFile(t, root, "receipt.js", "fix")
+	writeFile(t, root, "greet.js", "temporary change")
+	if err = os.Remove(filepath.Join(root, "delete.txt")); err != nil {
+		t.Fatal(err)
+	}
+	first, _, err := manager.Capture(ctx, testProjectID, base.Commit, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "greet.js", readFile(t, filepath.Join(source, "greet.js")))
+	last, _, err := manager.Capture(ctx, testProjectID, first, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	net, err := manager.ChangedPaths(ctx, testProjectID, base.Commit, last, 21)
+	if err != nil || len(net) != 2 || net[0].Path != "receipt.js" || net[0].Status != "added" || net[1].Path != "delete.txt" || net[1].Status != "deleted" {
+		t.Fatal(net, err)
+	}
+}

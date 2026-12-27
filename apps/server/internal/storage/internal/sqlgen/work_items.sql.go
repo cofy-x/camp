@@ -46,11 +46,18 @@ func (q *Queries) CreateWorkInbox(ctx context.Context, arg CreateWorkInboxParams
 }
 
 const dueWorkTimers = `-- name: DueWorkTimers :many
-SELECT seq, id, work_item_id, due_at, condition, status, event_id, created_at FROM work_item_timers WHERE status='pending' AND due_at<=? ORDER BY due_at,id LIMIT 100
+SELECT seq, id, work_item_id, due_at, condition, status, event_id, created_at FROM work_item_timers WHERE status='pending'
+ AND due_at<=(substr(CAST(?1 AS TEXT),1,19)||'Z')
+ AND rtrim(due_at,'Z')<=rtrim(CAST(?1 AS TEXT),'Z')
+ AND NOT EXISTS (SELECT 1 FROM schedule_storage_holds h WHERE h.work_item_id=work_item_timers.work_item_id)
+ AND NOT EXISTS (SELECT 1 FROM waiting_schedule_writers busy WHERE busy.work_item_id=work_item_timers.work_item_id)
+ORDER BY rtrim(due_at,'Z'),id LIMIT 100
 `
 
-func (q *Queries) DueWorkTimers(ctx context.Context, dueAt string) ([]WorkItemTimer, error) {
-	rows, err := q.db.QueryContext(ctx, dueWorkTimers, dueAt)
+// Keep the indexed UTC second bound. RFC3339Nano may omit a fractional
+// suffix, so compare the significant digits without the terminal Z.
+func (q *Queries) DueWorkTimers(ctx context.Context, nowAt string) ([]WorkItemTimer, error) {
+	rows, err := q.db.QueryContext(ctx, dueWorkTimers, nowAt)
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +166,25 @@ func (q *Queries) GetWorkWatch(ctx context.Context, arg GetWorkWatchParams) (Wor
 		&i.Enabled,
 	)
 	return i, err
+}
+
+const hasScheduledOccurrence = `-- name: HasScheduledOccurrence :one
+SELECT EXISTS(SELECT 1 FROM orchestration_records
+ WHERE json_extract(value,'$.trigger.actorKind')='system' AND json_extract(value,'$.trigger.actorId')='timer'
+ AND json_extract(value,'$.trigger.workItemId')=CAST(?1 AS TEXT)
+ AND json_extract(value,'$.trigger.schedule.dueAt')=CAST(?2 AS TEXT))
+`
+
+type HasScheduledOccurrenceParams struct {
+	WorkItemID string
+	DueAt      string
+}
+
+func (q *Queries) HasScheduledOccurrence(ctx context.Context, arg HasScheduledOccurrenceParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasScheduledOccurrence, arg.WorkItemID, arg.DueAt)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const insertWorkAction = `-- name: InsertWorkAction :exec
@@ -379,6 +405,17 @@ func (q *Queries) RetireWorkTimerFollowUps(ctx context.Context, arg RetireWorkTi
 	return items, nil
 }
 
+const runnerSpaceHeld = `-- name: RunnerSpaceHeld :one
+SELECT EXISTS(SELECT 1 FROM runner_storage_holds WHERE id=?1)
+`
+
+func (q *Queries) RunnerSpaceHeld(ctx context.Context, runnerID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, runnerSpaceHeld, runnerID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const saveWorkItem = `-- name: SaveWorkItem :execrows
 UPDATE work_items SET policy_id=?,status=?,revision=revision+1,value=?,updated_at=? WHERE id=? AND revision=?
 `
@@ -449,6 +486,51 @@ func (q *Queries) SaveWorkWatch(ctx context.Context, arg SaveWorkWatchParams) er
 		arg.Enabled,
 	)
 	return err
+}
+
+const scheduleStorageHold = `-- name: ScheduleStorageHold :one
+SELECT CAST(coalesce((SELECT location FROM schedule_storage_holds WHERE work_item_id=?1),'') AS TEXT)
+`
+
+func (q *Queries) ScheduleStorageHold(ctx context.Context, workItemID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, scheduleStorageHold, workItemID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const scheduleWriterWaiting = `-- name: ScheduleWriterWaiting :one
+SELECT EXISTS(SELECT 1 FROM waiting_schedule_writers WHERE work_item_id=CAST(?1 AS TEXT))
+`
+
+func (q *Queries) ScheduleWriterWaiting(ctx context.Context, workItemID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, scheduleWriterWaiting, workItemID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const serverSpaceHeld = `-- name: ServerSpaceHeld :one
+SELECT held FROM server_storage WHERE id=1
+`
+
+func (q *Queries) ServerSpaceHeld(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, serverSpaceHeld)
+	var held int64
+	err := row.Scan(&held)
+	return held, err
+}
+
+const setServerSpaceHeld = `-- name: SetServerSpaceHeld :execrows
+UPDATE server_storage SET held=?1 WHERE id=1 AND held<>?1
+`
+
+func (q *Queries) SetServerSpaceHeld(ctx context.Context, held int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setServerSpaceHeld, held)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const watchingWorkItems = `-- name: WatchingWorkItems :many

@@ -656,11 +656,26 @@ type RunnerEventReceipt struct {
 	Kind        string
 	Text        string
 	CreatedAt   string
+	EventRunID  sql.NullString
+}
+
+type RunnerStorageHold struct {
+	ID string
+}
+
+type ScheduleStorageHold struct {
+	WorkItemID string
+	Location   string
 }
 
 type ServerIdentity struct {
 	ID    int64
 	Value string
+}
+
+type ServerStorage struct {
+	ID   int64
+	Held int64
 }
 
 type Session struct {
@@ -762,6 +777,10 @@ type UserLayout struct {
 type UserPreference struct {
 	UserID string
 	Value  string
+}
+
+type WaitingScheduleWriter struct {
+	WorkItemID string
 }
 
 type WorkActionReceipt struct {

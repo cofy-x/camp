@@ -6,7 +6,7 @@ const labels: Record<InboxItem['kind'], string> = {
   run_finished: 'An agent finished your request',
   review_requested: 'A document needs your review',
   review_updated: 'A document review was updated',
-  task_question: 'Work needs your answer',
+  task_question: 'An Agent asked a question',
   task_attention: 'Work needs attention',
   task_finished: 'Work is ready for review',
   work_item_attention: 'Work needs attention',

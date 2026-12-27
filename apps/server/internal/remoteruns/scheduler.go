@@ -2,10 +2,9 @@ package remoteruns
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"time"
 
-	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
@@ -42,9 +41,13 @@ func (m *Manager) schedule() {
 	}
 }
 func (m *Manager) tick(ctx context.Context) error {
-	// A recoverable activation failure retains its command for retry, while
-	// unrelated cancellation, expiry and committed dispatch still reconcile.
-	preparationErr := m.advancePreparation(ctx)
+	// Reconciliation commits one task at a time. A failed publication retains
+	// its checkpoint for the next tick. Keep servicing independent rooms,
+	// including lease expiry, cancellation and already committed commands.
+	var failures []error
+	if err := m.advancePreparation(ctx); err != nil {
+		failures = append(failures, err)
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -54,12 +57,15 @@ func (m *Manager) tick(ctx context.Context) error {
 	}
 	for _, id := range taskIDs {
 		if e = m.store.ReconcileTask(ctx, id); e != nil {
-			return e
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			failures = append(failures, e)
 		}
 	}
 	if time.Since(m.lastGC) > time.Minute {
 		if err := m.collectTerminalScratch(ctx); err != nil {
-			return err
+			failures = append(failures, err)
 		}
 		m.lastGC = time.Now()
 	}
@@ -81,16 +87,11 @@ func (m *Manager) tick(ctx context.Context) error {
 				a.CancelRequested = true
 			}
 		}
-		runner, e := m.store.GetRunner(ctx, a.RunnerID)
-		if expired(a.LeaseUntil) || e != nil || runner.Revoked || !runner.Enabled {
-			reason := "Execution authorization expired before a final receipt; the request was not replayed."
-			if e == nil && (runner.Revoked || !runner.Enabled) {
-				reason = "The assigned runner was disabled or revoked before completion."
-			}
-			m.stopProxy(a.ID)
-			if _, err = m.store.InterruptAttempt(ctx, a.ID, reason); err != nil {
-				return err
-			}
+		terminal, err := m.reconcileAttemptLease(ctx, a)
+		if err != nil {
+			return err
+		}
+		if terminal {
 			continue
 		}
 		count++
@@ -109,46 +110,14 @@ func (m *Manager) tick(ctx context.Context) error {
 			}
 		}
 	}
-	queued, err := m.store.ListQueuedRuns(ctx)
-	if err != nil {
-		return err
-	}
-	canPrepare := count < m.config.Concurrency && m.currentPreparation() == nil
-	for _, run := range queued {
-		if !canPrepare || !m.IsOnline(run.RunnerID) {
-			continue
-		}
-		runner, err := m.store.GetRunner(ctx, run.RunnerID)
-		if err != nil {
-			return err
-		}
-		var caps p.Capabilities
-		_ = json.Unmarshal(runner.Capabilities, &caps)
-		if !runner.Enabled || runner.Revoked || !caps.Ready || (caps.Executor == "fixture" && !m.config.AllowFixture) {
-			continue
-		}
-		claimed, a, err := m.store.ClaimRemoteRun(ctx, run.ID, run.RunnerID, m.config.LeaseDuration)
-		if err != nil {
-			switch errorCode(err) {
-			case "runner_unavailable", "run_busy", "resource_busy", "run_finished", "agent_unavailable":
-				continue
-			default:
-				return err
-			}
-		}
-		if err = m.startPreparation(ctx, claimed, a); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if _, err = m.store.InterruptAttempt(ctx, a.ID, "Execution input could not be prepared: "+m.redact(err.Error())); err != nil {
-				return err
-			}
-			continue
-		}
-		canPrepare = false
+	if err = m.scheduleQueued(ctx, count); err != nil {
+		failures = append(failures, err)
 	}
 	if err = m.scheduleSources(ctx); err != nil {
-		return err
+		failures = append(failures, err)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	m.mu.Lock()
 	peers := make([]*peer, 0, len(m.peers))
@@ -161,7 +130,22 @@ func (m *Manager) tick(ctx context.Context) error {
 			peer.close()
 		}
 	}
-	return preparationErr
+	return errors.Join(failures...)
+}
+
+func (m *Manager) reconcileAttemptLease(ctx context.Context, a storage.Attempt) (bool, error) {
+	runner, err := m.store.GetRunner(ctx, a.RunnerID)
+	if err != nil {
+		return false, err
+	}
+	if !expired(a.LeaseUntil) && runner.Enabled && !runner.Revoked {
+		return false, nil
+	}
+	terminal, err := m.store.ReconcileAttemptLease(ctx, a.ID)
+	if terminal {
+		m.stopProxy(a.ID)
+	}
+	return terminal, err
 }
 
 func (m *Manager) Cancel(ctx context.Context, id string) (storage.Run, error) {

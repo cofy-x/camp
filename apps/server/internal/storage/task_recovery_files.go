@@ -14,10 +14,11 @@ import (
 // TaskRecoveryRun describes retained partial work, never a successful checkpoint
 // or permission to execute. The continuation transaction rechecks its provenance.
 type TaskRecoveryRun struct {
-	RunID     string `json:"runId"`
-	Commit    string `json:"commit"`
-	AgentName string `json:"agentName"`
-	FileCount int    `json:"fileCount"`
+	RunID      string `json:"runId"`
+	Commit     string `json:"commit"`
+	AgentName  string `json:"agentName"`
+	FileCount  int    `json:"fileCount"`
+	ReviewPath string `json:"reviewPath,omitempty"`
 }
 
 func recoverableTaskRun(ctx context.Context, q *sqlgen.Queries, task CollaborationTask, id string) (Run, error) {
@@ -79,7 +80,16 @@ func (s *Store) TaskRecoveryCandidate(ctx context.Context, id string) (*TaskReco
 	if err != nil {
 		return nil, err
 	}
-	return &TaskRecoveryRun{RunID: run.ID, Commit: run.ResultCommit, AgentName: run.AgentSnapshot.Name, FileCount: len(run.Files)}, nil
+	candidate := &TaskRecoveryRun{RunID: run.ID, Commit: run.ResultCommit, AgentName: run.AgentSnapshot.Name, FileCount: len(run.Files)}
+	// A deletion has no file to open in the captured tree. In that case
+	// omit the path so the UI can show the Run with its removals.
+	for _, file := range run.Files {
+		if file.Status != "deleted" {
+			candidate.ReviewPath = file.Path
+			break
+		}
+	}
+	return candidate, nil
 }
 
 // RecoveryRunFiles is a preflight for immutable file verification. The owning

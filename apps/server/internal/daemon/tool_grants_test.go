@@ -8,7 +8,7 @@ import (
 )
 
 func TestChangingToolGrantsRetainsIdentityAndRequiresStoppedRunner(t *testing.T) {
-	config := Config{DataDir: t.TempDir(), ServerURL: "https://camp.example", RunnerID: "saved-runner", StorageID: "saved-storage", RegistrationID: "saved-registration", Credential: "saved-credential", Executor: "native"}
+	config := Config{DataDir: t.TempDir(), ServerURL: "https://camp.example", RunnerID: "saved-runner", StorageID: "saved-storage", RegistrationID: "saved-registration", Credential: "saved-credential", Executor: "native", Slots: 1}
 	original := config
 	if err := saveConfig(config); err != nil {
 		t.Fatal(err)

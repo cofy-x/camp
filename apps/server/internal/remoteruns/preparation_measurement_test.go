@@ -200,7 +200,7 @@ func TestRemoteInputPreparationMeasurements(t *testing.T) {
 				if err == nil && run.TaskID != "" {
 					var task storage.CollaborationTask
 					task, err = h.store.GetTask(h.ctx, run.TaskID)
-					prompt = runinput.TaskBrief(task, run) + "\nRoom context:\n" + prompt
+					prompt += "\n" + runinput.TaskBrief(task, run)
 				}
 				row.PromptBytes = len(prompt)
 				return err

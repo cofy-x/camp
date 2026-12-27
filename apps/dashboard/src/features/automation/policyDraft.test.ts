@@ -4,6 +4,7 @@ import {
   policyPreview,
   policyProblem,
   policySettings,
+  stockNoteSettings,
   reviewPolicy,
   type PolicyDraft,
 } from './policyDraft';
@@ -15,6 +16,38 @@ const room = {
     ['two', 'Reviewer'],
   ]),
 };
+
+it('previews a personal stock rule with no authority until enabled', () => {
+  const draft = stockNoteSettings('member', 'one');
+  const input = policyInput(draft);
+  expect(input).toMatchObject({
+    enabled: false,
+    mode: 'auto',
+    allowedActorIds: ['member'],
+    participantAgentIds: ['one'],
+    firstAgentId: 'one',
+    dailyTasks: 1,
+    roomPostPrefix: 'STOCK:',
+    allowAnswers: false,
+    allowComments: false,
+    itemBudget: { maxTasks: 1, maxFollowUps: 0 },
+  });
+  expect(input.rules).toContain('restock.md');
+  const agents = new Set(['one']);
+  expect(policyProblem({ ...input, enabled: true }, agents)).toBeNull();
+  expect(
+    policyProblem(
+      { ...input, enabled: true, roomPostPrefix: '星'.repeat(22) },
+      agents,
+    )?.field,
+  ).toBe('roomPostPrefix');
+  expect(
+    policyProblem(
+      { ...policyInput(stockNoteSettings('member')), enabled: true },
+      agents,
+    )?.field,
+  ).toBe('participantAgentIds');
+});
 
 const base = {
   ...policySettings(),

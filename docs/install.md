@@ -121,9 +121,30 @@ Omitting source flags retains existing grants. Local config output includes abso
 
 On Mac, repeated `--tool-root /absolute/tool/directory` arguments replace native read and execute grants. `--clear-tool-roots` revokes them. Omission retains the saved grants. Choose a specific tool installation and keep credentials outside the grant. See [Mac execution](native-runner.md#mac-native-execution).
 
-### Inspect Mac recovery storage
+### Inspect Runner recovery storage
 
-Interrupted Mac workspaces can remain in private `native-recovery` storage after process cleanup. While the Runner is active it samples file metadata and free space every five minutes, with a five-second budget and a 20,000-entry limit. Diagnostics and `runner status --json` expose the last observation. A partial count is a lower bound. The 10 GiB retained budget and 2 GiB free-space threshold are advisory. They never authorize deletion or change readiness.
+The native Runner counts private model sessions on Linux and macOS, plus any interrupted Mac workspaces retained under `native-recovery`. A new scheduled occurrence can create its own session even when it reuses the same files. A successful Runner receipt can precede final publication or a follow-up turn. Keep the sessions with the journal when backing up the Runner.
+
+Diagnostics and `runner status --json` show the last observation. A five-minute scan counts file bytes in the two trees within five seconds and 20,000 entries. A partial count is a lower bound. It excludes SQLite, the journal, operation scratch and the LayerFS cache. The 10 GiB retained budget triggers advice only.
+
+Keep at least **2 GiB free** on both data volumes. The native Runner checks its free space on startup, every five seconds and before local execution. Changes cross the network on a heartbeat. The Server checks its data volume on timer scans and again before admission and claim. If either reports low space or explicitly cannot measure it, a new scheduled start waits without spending allowance. New Run claims wait too. Reads, cancellation, receipt processing and existing work remain available. Keep headroom for work already in progress.
+
+### Compress older Runner sessions
+
+New native sessions use the pinned harness's compressed format. Previously confirmed plaintext sessions can be compressed in place while the Runner is stopped. Wait for transfers and pending recovery to finish, stop the service or foreground process and keep a backup of the **whole** private directory. Use the same installation and account. Run the preview first.
+
+```sh
+./dist/camp runner archive --data-dir /private/camp-runner
+./dist/camp runner archive --data-dir /private/camp-runner --apply
+```
+
+Restart the Runner normally. Continuing an eligible conversation automatically unpacks its log. To unpack all Camp archives instead, run the following while stopped.
+
+```sh
+./dist/camp runner archive --data-dir /private/camp-runner --restore
+```
+
+The preview reports logical bytes for eligible logs. The command visits confirmed session IDs in the journal. It skips native Zstandard logs, unknown versions and plaintext logs larger than 64 MiB. It leaves unconfirmed data, recovery workspaces and operation receipts in place. Allow space for the new copy and for future restores. Each file commits separately. A second invocation can finish an interrupted batch. If copies disagree or verification fails, keep both, check free space and compare with the private backup. Never remove the journal or create a replacement identity to recover space.
 
 ## Background services
 

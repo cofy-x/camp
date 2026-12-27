@@ -86,6 +86,20 @@
   flex-direction: column;
   gap: 14px;
 }
+.collaboration-recovery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--p9-shadow);
+  background: var(--p9-light);
+}
+.collaboration-recovery p {
+  margin: 0;
+}
+.collaboration-recovery .app-actions {
+  margin: 4px 0 0;
+}
 .collaboration-limits {
   display: flex;
   gap: 16px;

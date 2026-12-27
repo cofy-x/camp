@@ -19,9 +19,10 @@ func coldRunJSON(run Run) ([]byte, error) {
 	// cannot accidentally retain a second, stale copy of the streaming tail.
 	return json.Marshal(struct {
 		Run
-		LeaseID string  `json:"attemptId,omitempty"`
-		Output  *string `json:"output,omitempty"`
-	}{Run: run, LeaseID: run.AttemptID})
+		LeaseID          string  `json:"attemptId,omitempty"`
+		ModelInterrupted bool    `json:"modelInterrupted,omitempty"`
+		Output           *string `json:"output,omitempty"`
+	}{Run: run, LeaseID: run.AttemptID, ModelInterrupted: run.modelInterrupted})
 }
 func createRun(ctx context.Context, q *sqlgen.Queries, run Run) error {
 	raw, err := coldRunJSON(run)

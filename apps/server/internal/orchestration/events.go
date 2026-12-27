@@ -3,6 +3,7 @@ package orchestration
 // Policy is a versioned delegation by a Camp administrator. Source actors remain
 // independent identities; OwnerUserID is the member whose authority is checked.
 type Policy struct {
+	RoomPostPrefix       string     `json:"roomPostPrefix,omitempty"`
 	ItemBudget           WorkBudget `json:"itemBudget,omitzero"`
 	ID                   string     `json:"id"`
 	RoomID               string     `json:"roomId"`
@@ -28,6 +29,7 @@ type Policy struct {
 }
 
 type PolicyInput struct {
+	RoomPostPrefix      string      `json:"roomPostPrefix,omitempty"`
 	ItemBudget          *WorkBudget `json:"itemBudget,omitempty"`
 	RequestID           string      `json:"requestId"`
 	Revision            int64       `json:"revision"`

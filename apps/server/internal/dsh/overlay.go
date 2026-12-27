@@ -14,6 +14,7 @@ type OverlayConfig struct {
 	ReadOnly      bool
 	Collaboration bool
 	TaskInputs    bool
+	PlainSession  bool
 }
 
 // Overlay is the only sdk-minimal profile used by Camp. The authenticated
@@ -34,10 +35,16 @@ func Overlay(config OverlayConfig) ([]byte, error) {
 	if config.ReadOnly {
 		mode = "read-only"
 	}
+	// The pinned JSONL backend appends checksummed Zstandard frames. An
+	// existing plaintext generation must keep its original encoding.
+	compression := "zstd"
+	if config.PlainSession {
+		compression = "none"
+	}
 	rows := []map[string]any{
 		{"id": "sandbox-policy", "config": map[string]any{"mode": mode, "workspaceRoot": paths.Workspace}},
 		{"id": "system-prompt", "config": map[string]any{"personaPrefix": config.Persona}},
-		{"id": "sessions", "config": map[string]any{"root": filepath.Join(paths.State, "sessions"), "compression": "none"}},
+		{"id": "sessions", "config": map[string]any{"root": filepath.Join(paths.State, "sessions"), "compression": compression}},
 		{"id": "attachment-local", "config": map[string]any{"dshHome": paths.State}},
 		{"id": "session-log-deepseek", "disabled": true},
 		{"id": "llm-retry", "disabled": true},

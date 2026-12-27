@@ -55,12 +55,13 @@ func runRunner(ctx context.Context, args []string, output io.Writer) error {
 
 func runRunnerWithInput(ctx context.Context, args []string, output io.Writer, input runnerInput) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" || (len(args) == 2 && (args[1] == "--help" || args[1] == "-h")) {
-		_, err := fmt.Fprint(output, `Usage: camp runner <setup|run|status|config|service> [options]
+		_, err := fmt.Fprint(output, `Usage: camp runner <setup|run|status|archive|config|service> [options]
 
   setup             Guided setup in a terminal
   setup --server https://camp.example --name linux-a --data-dir /private/camp-runner --code-file /private/connect-code
   run --data-dir /private/camp-runner
   status --data-dir /private/camp-runner [--json]
+  archive --data-dir /private/camp-runner [--apply | --restore] (stop the Runner first)
   config show --data-dir /private/camp-runner [--json]
   service <install|start|stop|status|enable-boot|disable-boot|remove> --data-dir /private/camp-runner
 
@@ -79,7 +80,7 @@ Options:
   --name name        Runner display name
   --code-file path   Private connection code file; - reads stdin (default)
   --ca-file path     Additional CA trust bundle; TLS verification remains enabled
-  --slots count      Concurrent local operations (default 1)
+  --slots count      Concurrent local operations (default 1, retained on repeat setup)
   --source alias=path Register an authorized snapshot source (repeatable)
   --replace-sources Replace existing aliases with the supplied --source map
   --clear-sources   Revoke all saved source aliases during stopped setup
@@ -92,6 +93,9 @@ running it at boot are separate explicit actions. Removing a service keeps data.
 On Mac use service enable-login / disable-login to choose login startup.
 `)
 		return err
+	}
+	if args[0] == "archive" {
+		return runRunnerArchive(ctx, args[1:], output)
 	}
 	if args[0] == "service" {
 		return runRunnerService(ctx, args[1:], output)
@@ -140,7 +144,7 @@ On Mac use service enable-login / disable-login to choose login startup.
 	if flags.NArg() != 0 {
 		return errors.New("Runner commands do not accept positional arguments")
 	}
-	explicitCode, explicitDocker, explicitCA, explicitExecutor := false, false, false, false
+	var explicitCode, explicitDocker, explicitCA, explicitExecutor, explicitSlots bool
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "code-file":
@@ -151,6 +155,8 @@ On Mac use service enable-login / disable-login to choose login startup.
 			explicitCA = true
 		case "executor":
 			explicitExecutor = true
+		case "slots":
+			explicitSlots = true
 		}
 	})
 	interactive := input.isTerminal(input.reader)
@@ -207,6 +213,9 @@ On Mac use service enable-login / disable-login to choose login startup.
 		return runner.Run(ctx, output)
 	}
 	if previous != nil {
+		if !explicitSlots {
+			slots = previous.Slots
+		}
 		if !explicitExecutor {
 			executor = previous.Executor
 		}
@@ -219,6 +228,9 @@ On Mac use service enable-login / disable-login to choose login startup.
 		if !explicitCA {
 			caFile = previous.CAFile
 		}
+	}
+	if slots < 1 || slots > p.MaxSlots {
+		return fmt.Errorf("Runner slots must be between 1 and %d", p.MaxSlots)
 	}
 	if clearToolRoots && len(toolRoots) > 0 {
 		return errors.New("Choose --tool-root or --clear-tool-roots")
@@ -342,6 +354,7 @@ On Mac use service enable-login / disable-login to choose login startup.
 		return err
 	}
 	fmt.Fprintln(output, "Connected account:", registration.Config.Name, "— registration saved.")
+	fmt.Fprintln(output, "Execution slots:", registration.Config.Slots)
 	if registration.Config.Executor == "native" {
 		report, err := saveRunnerReadiness(ctx, registration)
 		if err != nil {

@@ -185,8 +185,9 @@ func TestAutomationActivityLinksAppliedGitHubDecisionsToTheirWork(t *testing.T) 
 func TestAutomationActivityEncodedByteLimitAndCursorValidation(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	testRoomAutomationPolicy(t, s, actor, room, writer, "observe")
-	for index := range 20 {
-		sendAutomationDiscussion(t, s, actor, room, fmt.Sprintf("Original %d", index))
+	root := sendAutomationDiscussion(t, s, actor, room, "Original 0").Message.ID
+	for index := 1; index < 20; index++ {
+		sendAutomationReply(t, s, actor, room, root, fmt.Sprintf("Original %d", index))
 	}
 	candidate := claimAutomation(t, s)
 	if err := s.CompleteAutomationEvaluation(ctx, candidate.ID, orchestration.Assessment{Outcome: "ignore", Reason: strings.Repeat("<", 4096)}); err != nil {

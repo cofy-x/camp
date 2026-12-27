@@ -127,6 +127,14 @@ func TestGitHubDeliveryStopPreservesAnUnknownEffectAndItsAttention(t *testing.T)
 	if w.Status != "cancelled" || w.GitHubDelivery.Status != "unknown" {
 		t.Fatal(w)
 	}
+	for _, view := range []string{"done", "needs_you", "all"} {
+		work, err := s.ListWorkItems(actor, WorkListOptions{View: view})
+		if err != nil || len(work.Items) != 1 || work.Items[0].ID != w.ID || !work.Items[0].NeedsYou {
+			t.Fatal("filing hid uncertain delivery", view, err)
+		}
+	}
+	_, err := s.OperateWorkItem(actor, w.ID, orchestration.WorkItemOperation{Kind: "archive", RequestID: newID(), Revision: w.Revision}, roomBudget)
+	requireCode(t, err, "invalid_work_item")
 	page := attentionFor(t, s, actor)
 	if page.Total != 1 || page.Items[0].Target.WorkItemID != w.ID {
 		t.Fatal("stop hid an unresolved external effect", page)

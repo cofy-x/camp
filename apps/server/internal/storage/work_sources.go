@@ -24,10 +24,6 @@ func ensureWorkSource(ctx context.Context, q *sqlgen.Queries, room, sourceID, me
 		sourceID = canonical
 		_, e = q.GetAutomationEvent(ctx, canonical)
 		if errors.Is(e, sql.ErrNoRows) {
-			thread := m.ThreadRootID.String
-			if thread == "" {
-				thread = "room"
-			}
 			actorID := m.AuthorUserID
 			if m.AuthorKind == "agent" {
 				actorID = m.AgentID.String
@@ -35,7 +31,7 @@ func ensureWorkSource(ctx context.Context, q *sqlgen.Queries, room, sourceID, me
 			if m.AuthorKind == "system" {
 				actorID = "system"
 			}
-			ev := orchestration.SourceEvent{ID: canonical, RoomID: room, SourceID: "room", ThreadKey: room + ":" + thread, Kind: "room.message", ActorKind: m.AuthorKind, ActorID: actorID, ActorLogin: m.AuthorName, MessageID: m.ID, Content: m.Content, OccurredAt: m.CreatedAt, Status: "context"}
+			ev := orchestration.SourceEvent{ID: canonical, RoomID: room, SourceID: "room", ThreadKey: roomConversation(room, m.ID, m.ThreadRootID.String), Kind: "room.message", ActorKind: m.AuthorKind, ActorID: actorID, ActorLogin: m.AuthorName, MessageID: m.ID, Content: m.Content, OccurredAt: m.CreatedAt, Status: "context"}
 			if _, e = insertAutomationEvent(ctx, q, ev); e != nil {
 				return "", e
 			}
@@ -73,6 +69,9 @@ func workObservedConversation(ctx context.Context, q *sqlgen.Queries, w orchestr
 func setWorkConversation(ctx context.Context, q *sqlgen.Queries, w orchestration.WorkItem, source, thread string, enabled bool) error {
 	if !validText(source, 128, false) || !validText(thread, 512, false) {
 		return problem("invalid_work_item", "Choose an observed source conversation.")
+	}
+	if enabled && source == "room" && thread == w.RoomID+":room" {
+		return problem("invalid_work_item", "Choose a specific Room message to follow its replies.")
 	}
 	observed, e := workObservedConversation(ctx, q, w, source, thread)
 	if e != nil {
@@ -133,11 +132,7 @@ func bindWorkSource(ctx context.Context, q *sqlgen.Queries, w *orchestration.Wor
 		if e != nil {
 			return e
 		}
-		anchor := m.ThreadRootID.String
-		if anchor == "" {
-			anchor = m.ID
-		}
-		source, thread = "room", w.RoomID+":"+anchor
+		source, thread = "room", roomConversation(w.RoomID, m.ID, m.ThreadRootID.String)
 	}
 	return setWorkConversation(ctx, q, *w, source, thread, true)
 }

@@ -73,23 +73,27 @@ func applyAutomationWorkDecisionTx(ctx context.Context, q *sqlgen.Queries, c orc
 	return a, d.TaskID, commitWorkDecision(ctx, q, &w, d, work.DueAt)
 }
 
+// A watched conversation supplies context, not authority to change every
+// follower. A targeted follow-up keeps its original Work. A source request
+// may use one unambiguous idle Work under the same rule, or needs its own
+// human decision. Never overwrite a running Task or an unrelated question.
 func recordAssessmentAttention(ctx context.Context, q *sqlgen.Queries, c orchestration.Candidate, plan orchestration.AssessmentPlan) error {
-	ids := c.EvidenceIDs()
-	items := c.WorkItems
-	if len(items) == 0 {
-		w, e := insertWorkItem(ctx, q, c.Policy.RoomID, c.Policy.OwnerUserID, orchestration.WorkItemInput{Goal: "Review incoming events", CompletionCriteria: "Record a judgment on the linked source events.", EvidenceIDs: ids})
-		if e != nil {
-			return e
-		}
-		items = []orchestration.WorkItemSummary{workSummary(w)}
-	}
-	for _, summary := range items {
-		w, e := getWorkItem(ctx, q, summary.ID)
-		if e != nil {
-			return e
-		}
-		if w.Terminal() || w.ActiveTaskID != "" {
+	for _, summary := range c.WorkItems {
+		targeted := c.TargetsWork(summary.ID)
+		if !targeted && len(c.WorkItems) != 1 {
 			continue
+		}
+		w, err := getWorkItem(ctx, q, summary.ID)
+		if err != nil {
+			return err
+		}
+		if !targeted && (w.OwnerUserID != c.Policy.OwnerUserID || w.PolicyID != c.Policy.ID || !w.CanAssess(time.Now())) {
+			continue
+		}
+		// A late internal assessment cannot resurrect stopped work or
+		// interfere with an execution started by the owner in the meantime.
+		if w.Terminal() || w.ActiveTaskID != "" {
+			return nil
 		}
 		if frontier := plan.FollowUpFrontier(c, w, summary, time.Now()); frontier > 0 {
 			superseded, err := workAssessmentSuperseded(ctx, q, c, w.ID, frontier)
@@ -97,38 +101,47 @@ func recordAssessmentAttention(ctx context.Context, q *sqlgen.Queries, c orchest
 				return err
 			}
 			if superseded {
-				if e = appendWorkDecision(ctx, q, w, c.AssessmentDecision("superseded", "Newer targeted evidence is pending under the same current delegation. This assessment was retained without applying its proposal.")); e != nil {
-					return e
+				if err = appendWorkDecision(ctx, q, w, c.AssessmentDecision("superseded", "Newer targeted evidence is pending under the same current delegation. This assessment was retained without applying its proposal.")); err != nil {
+					return err
 				}
-				if e = event(ctx, q, "work_item.updated", w.RoomID, w.ID); e != nil {
-					return e
-				}
-				continue
+				return event(ctx, q, "work_item.updated", w.RoomID, w.ID)
 			}
 		}
-		needsRecovery := w.Status != "waiting_for_person" && (w.Status != "needs_attention" || (w.Question == "" && w.WorkRecovery == nil))
-		decisionKind := "superseded"
-		if needsRecovery {
-			decisionKind = "request_judgment"
-			// Only a targeted candidate charges its assessment before apply.
-			limit := orchestration.AssessmentRecoveryLimit(w, c.TargetsWork(w.ID), plan.Proposal.Outcome)
-			if e = markWorkFailure(ctx, q, &w, plan.Reason, limit); e != nil {
-				return e
+		if w.Status == "waiting_for_person" || (w.Status == "needs_attention" && (w.Question != "" || w.WorkRecovery != nil)) {
+			if err = appendWorkDecision(ctx, q, w, c.AssessmentDecision("superseded", plan.Reason)); err != nil {
+				return err
 			}
+			return saveWorkItem(ctx, q, &w)
 		}
-		if e = appendWorkDecision(ctx, q, w, c.AssessmentDecision(decisionKind, plan.Reason)); e != nil {
-			return e
-		}
-		if needsRecovery {
-			if e = workNotice(ctx, q, &w, "work_item_attention", w.WorkRecovery.Message); e != nil {
-				return e
-			}
-		}
-		if e = saveWorkItem(ctx, q, &w); e != nil {
-			return e
-		}
+		return requireAssessmentReview(ctx, q, w, c, plan)
 	}
-	return nil
+
+	// Creation, original links, reason and notification commit atomically
+	// with the source claim. No policy, watch or execution grant is inherited.
+	w, err := insertWorkItem(ctx, q, c.Policy.RoomID, c.Policy.OwnerUserID, orchestration.WorkItemInput{
+		Goal: "Review incoming events", CompletionCriteria: "Record a judgment on the linked source events.", EvidenceIDs: c.EvidenceIDs(),
+	})
+	if err != nil {
+		return err
+	}
+	return requireAssessmentReview(ctx, q, w, c, plan)
+}
+
+func requireAssessmentReview(ctx context.Context, q *sqlgen.Queries, w orchestration.WorkItem, c orchestration.Candidate, plan orchestration.AssessmentPlan) error {
+	limit := orchestration.AssessmentRecoveryLimit(w, c.TargetsWork(w.ID), plan.Proposal.Outcome)
+	if err := markWorkFailure(ctx, q, &w, plan.Reason, limit); err != nil {
+		return err
+	}
+	if w.PolicyID == "" && w.WorkRecovery.NeedsPolicySource() {
+		w.WorkRecovery.SourceID = c.Policy.SourceID
+	}
+	if err := appendWorkDecision(ctx, q, w, c.AssessmentDecision("request_judgment", plan.Reason)); err != nil {
+		return err
+	}
+	if err := workNotice(ctx, q, &w, "work_item_attention", w.WorkRecovery.Message); err != nil {
+		return err
+	}
+	return saveWorkItem(ctx, q, &w)
 }
 
 // A changed matter frontier can reflect ordinary new source evidence. Its new

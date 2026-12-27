@@ -864,6 +864,9 @@
     display: none;
   }
   .workspace-members {
+    flex: 1;
+    min-width: 0;
+    max-height: 74px;
     border: 0;
     padding: 0;
     background: none;
@@ -871,16 +874,16 @@
     scrollbar-width: thin;
   }
   .workspace-contact-list {
-    display: flex;
-    gap: 4px;
-    width: max-content;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr));
+    gap: 2px 4px;
   }
   .workspace-contact {
-    max-width: 170px;
-    border-right: 1px solid #aaa;
+    min-width: 0;
+    border-left: 1px solid #aaa;
   }
   .workspace-contact button {
-    padding: 2px 4px;
+    padding: 6px 4px;
     gap: 4px;
   }
   .workspace-ask small {

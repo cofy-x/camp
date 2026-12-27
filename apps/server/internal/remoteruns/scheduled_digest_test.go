@@ -115,7 +115,7 @@ func TestScheduledRoomFeedbackDigestPublishesOncePerPeriod(t *testing.T) {
 			t.Fatal(err)
 		}
 		for range 2 {
-			if err = h.store.FireWorkItemTimers(h.ctx); err != nil {
+			if err = h.store.FireWorkItemTimers(h.ctx, orchestration.ExecutionBudget{}); err != nil {
 				t.Fatal(err)
 			}
 		}

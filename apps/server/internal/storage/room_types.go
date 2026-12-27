@@ -101,6 +101,13 @@ type Message struct {
 	UpdatedAt    string             `json:"updatedAt"`
 }
 type Run struct {
+	// The Server requested cleanup after an interrupted model stream.
+	// Keep this pending decision private until the Runner returns its result.
+	modelInterrupted bool
+	// A later writer starts from a checkpoint. Keep the net change since
+	// delegation distinct from this turn's own file previews, even when empty.
+	TaskChanges         *[]runfiles.Change                `json:"taskChanges,omitempty"`
+	TaskBaseCommit      string                            `json:"taskBaseCommit,omitempty"`
 	TaskInputAfter      int64                             `json:"taskInputAfter,omitempty"`
 	Executor            string                            `json:"executor,omitempty"`
 	ContextThroughSeq   int64                             `json:"contextThroughSeq,omitempty"`

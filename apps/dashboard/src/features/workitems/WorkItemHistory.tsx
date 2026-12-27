@@ -29,13 +29,20 @@ export function WorkItemHistory<K extends Kind>({
   kind,
   title,
   render,
+  groupPage,
   active,
   refreshKey,
 }: {
   itemId: string;
   kind: K;
   title: string;
-  render: (item: Histories[K][number]) => ReactNode;
+  render: (
+    item: Histories[K][number],
+    related: Histories[K][number][],
+  ) => ReactNode;
+  groupPage?: (
+    items: readonly Histories[K][number][],
+  ) => [Histories[K][number], ...Histories[K][number][]][];
   active: boolean;
   refreshKey: number;
 }) {
@@ -129,6 +136,7 @@ export function WorkItemHistory<K extends Kind>({
   }
 
   const items = page?.items ?? [];
+  const rows = groupPage ? groupPage(items) : items.map((entry) => [entry]);
   const timeline = kind === 'timeline';
   return (
     <section
@@ -202,7 +210,7 @@ export function WorkItemHistory<K extends Kind>({
           </Button>
         </nav>
       )}
-      {items.map((entry, index) => (
+      {rows.map(([entry, ...related], index) => (
         <div
           data-history-record
           key={
@@ -214,7 +222,7 @@ export function WorkItemHistory<K extends Kind>({
           }
           tabIndex={-1}
         >
-          {render(entry)}
+          {render(entry, related)}
         </div>
       ))}
       {page && !items.length && !error && (

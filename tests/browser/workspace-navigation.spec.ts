@@ -482,6 +482,9 @@ test('Inbox identifies the actual matter and opens it from a linked execution no
   const inbox = await openInboxActivity(page);
   const activity = inbox.getByRole('list', { name: 'Activity' });
   await expect(activity.getByText(goal, { exact: true })).toBeVisible();
+  await expect(
+    activity.getByText('Question asked', { exact: true }),
+  ).toBeVisible();
   await expect(activity.getByText(question, { exact: true })).toBeVisible();
   await expect(activity).not.toContainText('An older execution summary.');
   await page.screenshot({ path: info.outputPath('inbox-actual-matter.png') });

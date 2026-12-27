@@ -1,10 +1,12 @@
 import { useId, useState } from 'react';
 import { Button, Tabs, type DesktopAPI } from '@cofy-x/camp-platinum';
 import { taskFinished, taskStatusLabel } from '../../shared/api/taskStatus';
+import { useRead } from '../../shared/reads/useRead';
+import { workItemDetailPath, type WorkItem } from '../workitems/api';
 import { Report } from '../../shared/content/Report';
 import { TaskHistory } from './TaskHistory';
 import { useTaskController } from './useTaskController';
-import { TaskContinuation } from './TaskContinuation';
+import { TaskContinuation, TaskRecoveryFiles } from './TaskContinuation';
 import { TaskSetup } from './TaskSetup';
 import { TaskAllowanceNotice } from './TaskAllowanceNotice';
 import { GoalHeading } from '../../shared/content/GoalHeading';
@@ -39,7 +41,10 @@ export function TaskDetail({
     setContent,
     continueOpen,
     setContinueOpen,
+    fromLatest,
+    setFromLatest,
     fromRunId,
+    setFromRunId,
     recoveryRun,
     recoveryLoaded,
     retryAvailable,
@@ -61,7 +66,52 @@ export function TaskDetail({
     task && (user.role === 'admin' || task.requestedByUserId === user.id),
   );
   const stopped = task && taskFinished(task.status);
-  const canContinue = manage && task && task.status === 'needs_attention';
+  const recovering = task?.status === 'needs_attention';
+  const work = useRead<{ item: WorkItem }>(
+    recovering ? workItemDetailPath(ownerId) : null,
+  );
+  const owner = work.data?.item;
+  const activeOwner =
+    owner?.id === ownerId &&
+    owner.roomId === roomId &&
+    owner.activeTaskId === id;
+  const scheduled = Boolean(activeOwner && owner.schedule);
+  const limitReached =
+    scheduled &&
+    task &&
+    (task.turnsUsed >= task.maxTurns ||
+      task.modelRequestsUsed >= task.maxModelRequests);
+  const canReview = manage && recovering && !task?.activeRunId;
+  const canContinue = canReview && activeOwner && !limitReached;
+  const savedFiles =
+    canReview &&
+    recoveryRun?.commit &&
+    recoveryRun.runId &&
+    !fromLatest &&
+    (!fromRunId || fromRunId === recoveryRun.runId)
+      ? recoveryRun
+      : null;
+
+  function openContinuation(runId = '') {
+    setFromLatest(false);
+    setFromRunId(runId);
+    setContinueOpen(true);
+  }
+
+  function closeContinuation() {
+    setContinueOpen(false);
+    setFromRunId('');
+    setFromLatest(false);
+  }
+
+  const submitDisabled =
+    mutationLocked ||
+    !content.trim() ||
+    (continueOpen &&
+      (!canContinue ||
+        invalidParticipants ||
+        invalidStartingFiles ||
+        Boolean(fromRunId && !recoveryLoaded)));
   const question =
     task?.status === 'waiting_for_person' &&
     task.question &&
@@ -74,7 +124,7 @@ export function TaskDetail({
         className="collaboration-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void submit(continueOpen ? 'continue' : 'input');
+          if (!submitDisabled) void submit(continueOpen ? 'continue' : 'input');
         }}
       >
         <div className="collaboration-input">
@@ -95,23 +145,14 @@ export function TaskDetail({
           />
         </div>
         <div className="app-actions">
-          <Button
-            type="submit"
-            primary
-            disabled={
-              mutationLocked ||
-              !content.trim() ||
-              invalidStartingFiles ||
-              (continueOpen && invalidParticipants)
-            }
-          >
+          <Button type="submit" primary disabled={submitDisabled}>
             {pending ? 'Saving…' : continueOpen ? 'Continue work' : 'Add Input'}
           </Button>
           {continueOpen && (
             <Button
               type="button"
               disabled={mutationLocked}
-              onClick={() => setContinueOpen(false)}
+              onClick={closeContinuation}
             >
               Cancel
             </Button>
@@ -165,7 +206,31 @@ export function TaskDetail({
               )}
             </p>
           </header>
-          <TaskAllowanceNotice task={task} canContinue={Boolean(canContinue)} />
+          {canReview && !activeOwner ? (
+            <p className="collaboration-budget" role="status">
+              {owner || work.error ? (
+                <>
+                  Check the current Work session before continuing.{' '}
+                  <Button onClick={() => void work.refresh()}>
+                    Refresh Work
+                  </Button>
+                </>
+              ) : (
+                'Checking the current allowance…'
+              )}
+            </p>
+          ) : scheduled ? (
+            <p className="collaboration-budget" role="status">
+              {limitReached && 'This scheduled run reached its limit. '}
+              Return to Work and end the schedule before changing the allowance,
+              Agent, Runner or model.
+            </p>
+          ) : (
+            <TaskAllowanceNotice
+              task={task}
+              canContinue={Boolean(canContinue)}
+            />
+          )}
           {task.error && (
             <p className="app-error" role="alert">
               {task.error}
@@ -197,7 +262,9 @@ export function TaskDetail({
             {canContinue && (
               <Button
                 disabled={mutationLocked}
-                onClick={() => setContinueOpen(!continueOpen)}
+                onClick={
+                  continueOpen ? closeContinuation : () => openContinuation()
+                }
               >
                 Continue…
               </Button>
@@ -208,6 +275,28 @@ export function TaskDetail({
               Task draft · Room files have not been changed by this
               collaboration.
             </p>
+          )}
+          {savedFiles && (
+            <TaskRecoveryFiles
+              saved={savedFiles}
+              selected={Boolean(fromRunId)}
+              onReview={() =>
+                !savedFiles.reviewPath
+                  ? onInspect(savedFiles.runId)
+                  : void team.navigate({
+                      app: 'library',
+                      resourceId: task.resourceId,
+                      commit: savedFiles.commit,
+                      path: savedFiles.reviewPath,
+                      contextRoomId: task.roomId,
+                    })
+              }
+              onChoose={
+                canContinue && !continueOpen && !mutationLocked
+                  ? openContinuation
+                  : undefined
+              }
+            />
           )}
           {question && (
             <section
@@ -221,6 +310,7 @@ export function TaskDetail({
           {continueOpen && manage && (
             <TaskContinuation
               controller={controller}
+              scheduled={scheduled}
               task={task}
               mutationLocked={mutationLocked}
               invalidStartingFiles={invalidStartingFiles}

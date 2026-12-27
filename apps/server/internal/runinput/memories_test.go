@@ -61,3 +61,20 @@ func TestTaskBriefKeepsParentCompletionCriteriaSeparateFromGoal(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskBriefKeepsScheduleAndCriteriaThroughHandoffs(t *testing.T) {
+	task := storage.CollaborationTask{
+		Goal: "Check the roster.", WorkItemCompletionCriteria: "Count uncovered shifts.",
+		TaskState: orchestration.TaskState{WorkItemCompletionAuthorized: true},
+		Schedule:  &orchestration.ScheduleRef{Grant: "private-test-fingerprint", DueAt: "2027-01-02T03:00:00Z", TimeZone: "Asia/Shanghai", Number: 2, Runs: 3},
+	}
+	brief := TaskBrief(task, storage.Run{Prompt: "Validate the count."})
+	for _, fragment := range []string{"2 of 3", task.Schedule.DueAt, task.Schedule.TimeZone, task.Goal, task.WorkItemCompletionCriteria, "workItemCompletion", "Validate the count."} {
+		if !strings.Contains(brief, fragment) {
+			t.Fatal("missing scheduled context", fragment)
+		}
+	}
+	if strings.Contains(brief, task.Schedule.Grant) {
+		t.Fatal("approval metadata leaked into model instructions")
+	}
+}

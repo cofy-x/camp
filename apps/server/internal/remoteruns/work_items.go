@@ -12,8 +12,19 @@ func (m *Manager) OperateWorkItem(ctx context.Context, id string, in orchestrati
 	if old, found, err := m.store.FindWorkItemOperation(ctx, id, in); err != nil || found {
 		return old, err
 	}
+	if in.InputFiles != nil && (in.Kind == "execute" || in.Kind == "answer_continue") {
+		refs, err := m.store.PreflightWorkFiles(ctx, id, in)
+		if err != nil {
+			return orchestration.WorkItem{}, err
+		}
+		for _, ref := range refs {
+			if _, err = m.files.ReadFile(ctx, ref.ResourceID, ref.Commit, ref.Path); err != nil {
+				return orchestration.WorkItem{}, problem("invalid_reference", "An attached version is unavailable. Review the selected files before starting.")
+			}
+		}
+	}
 	var budget orchestration.ExecutionBudget
-	if in.RequiresNewTask() {
+	if in.RequiresNewTask() || in.Kind == "schedule" || in.Kind == "resume_schedule" {
 		var err error
 		budget, err = m.executionBudget()
 		if err != nil {
@@ -35,6 +46,14 @@ func (m *Manager) OperateWorkItem(ctx context.Context, id string, in orchestrati
 		m.Wake()
 	}
 	return w, err
+}
+
+func (m *Manager) PreviewWorkSchedule(ctx context.Context, id string, revision int64, req orchestration.ScheduleRequest) (orchestration.WorkSchedule, error) {
+	b, err := m.executionBudget()
+	if err != nil {
+		return orchestration.WorkSchedule{}, err
+	}
+	return m.store.PreviewWorkSchedule(ctx, id, revision, req, b)
 }
 
 func (m *Manager) CreateWorkItem(ctx context.Context, room string, in orchestration.WorkItemInput) (orchestration.WorkItem, error) {

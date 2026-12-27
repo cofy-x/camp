@@ -101,6 +101,15 @@ func (m *Manager) complete(w http.ResponseWriter, r *http.Request, runner storag
 			m.rejectResult(w, r, a, problem("invalid_artifact", "The result archive failed the resource policy: "+m.redact(err.Error())))
 			return
 		}
+		if run.TaskBaseCommit != "" && run.TaskBaseCommit != run.BaselineCommit && run.Status == "succeeded" {
+			// One extra entry tells Work that its twenty-item preview is partial.
+			changes, e := m.files.ChangedPaths(r.Context(), run.ResourceID, run.TaskBaseCommit, run.ResultCommit, 21)
+			if e != nil {
+				m.disposition(w, e)
+				return
+			}
+			run.TaskChanges = &changes
+		}
 		for i := range run.Files {
 			run.Files[i].Before = m.redact(run.Files[i].Before)
 			run.Files[i].After = m.redact(run.Files[i].After)

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/configuration"
@@ -43,6 +44,7 @@ type Manager struct {
 	done          chan struct{}
 	wake          chan struct{}
 	mu            sync.Mutex
+	waiting       atomic.Pointer[map[string]string] // immutable last scheduler decisions, keyed by queued Run
 	peers         map[string]*peer
 	proxyCalls    map[string]map[string]context.CancelFunc
 	closed        bool
@@ -172,7 +174,7 @@ func (m *Manager) Send(ctx context.Context, room string, input storage.SendMessa
 func (m *Manager) GetRun(ctx context.Context, id string) (storage.Run, error) {
 	run, err := m.store.GetRun(ctx, id)
 	if err == nil && run.Status == "queued" {
-		run.WaitingReason = m.queueReason(run.RunnerID)
+		run.WaitingReason = m.queueReason(run.ID, run.RunnerID)
 	}
 	return run, err
 }

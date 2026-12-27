@@ -27,7 +27,7 @@ export interface DesktopOverview {
   runningCount: number;
   running: (DesktopWork & {
     id: string;
-    status: 'queued' | 'running' | 'publishing';
+    status: 'queued' | 'running' | 'publishing' | 'paused' | 'pausing';
     agentName?: string;
     updatedAt: string;
   })[];

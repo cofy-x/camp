@@ -2,6 +2,11 @@ package orchestration
 
 // WorkItemState holds the durable facts about a matter across finite execution grants.
 type WorkItemState struct {
+	ArchivedAt                  string                 `json:"archivedAt,omitempty"`
+	RelatedWorkID               string                 `json:"relatedWorkId,omitempty"`
+	Schedule                    *WorkSchedule          `json:"schedule,omitempty"`
+	Reminder                    *ReminderSeries        `json:"reminder,omitempty"`
+	DispatchPaused              bool                   `json:"dispatchPaused,omitempty"`
 	ProjectRevision             int64                  `json:"projectRevision,omitempty"`
 	QuestionKind                WorkQuestionKind       `json:"questionKind,omitempty"`
 	WorkRecovery                *WorkRecovery          `json:"workRecovery,omitempty"`
@@ -112,21 +117,22 @@ type WorkEvidence struct {
 }
 
 type WorkDecision struct {
-	PolicyID       string      `json:"policyId,omitempty"`
-	ReasonSource   string      `json:"reasonSource,omitempty"`
-	Budget         *WorkBudget `json:"budget,omitempty"`
-	ExpiresAt      string      `json:"expiresAt,omitempty"`
-	Seq            int64       `json:"seq"`
-	ID             string      `json:"id"`
-	Kind           string      `json:"kind"`
-	Reason         string      `json:"reason"`
-	ActorKind      string      `json:"actorKind"`
-	ActorID        string      `json:"actorId"`
-	EvaluationID   string      `json:"evaluationId,omitempty"`
-	PolicyRevision int64       `json:"policyRevision,omitempty"`
-	TaskID         string      `json:"taskId,omitempty"`
-	EvidenceIDs    []string    `json:"evidenceIds"`
-	CreatedAt      string      `json:"createdAt"`
+	Schedule       *WorkSchedule `json:"schedule,omitempty"`
+	PolicyID       string        `json:"policyId,omitempty"`
+	ReasonSource   string        `json:"reasonSource,omitempty"`
+	Budget         *WorkBudget   `json:"budget,omitempty"`
+	ExpiresAt      string        `json:"expiresAt,omitempty"`
+	Seq            int64         `json:"seq"`
+	ID             string        `json:"id"`
+	Kind           string        `json:"kind"`
+	Reason         string        `json:"reason"`
+	ActorKind      string        `json:"actorKind"`
+	ActorID        string        `json:"actorId"`
+	EvaluationID   string        `json:"evaluationId,omitempty"`
+	PolicyRevision int64         `json:"policyRevision,omitempty"`
+	TaskID         string        `json:"taskId,omitempty"`
+	EvidenceIDs    []string      `json:"evidenceIds"`
+	CreatedAt      string        `json:"createdAt"`
 }
 
 type WorkTask struct {
@@ -173,6 +179,8 @@ type ReferenceInput struct {
 }
 
 type WorkItemInput struct {
+	RelatedWorkID       string              `json:"relatedWorkId,omitempty"`
+	ReadOnly            bool                `json:"readOnly,omitempty"`
 	MaxTurns            int                 `json:"maxTurns,omitempty"`
 	GitHubEventID       string              `json:"githubEventId,omitempty"`
 	ThreadRootID        string              `json:"threadRootId,omitempty"`
@@ -198,30 +206,37 @@ type WorkItemInput struct {
 }
 
 type WorkItemOperation struct {
-	DeliveryRevision    int64       `json:"deliveryRevision,omitempty"`
-	CompletionMode      string      `json:"completionMode,omitempty"`
-	CompletionCriteria  string      `json:"completionCriteria,omitempty"`
-	Comment             string      `json:"comment,omitempty"`
-	Content             string      `json:"content,omitempty"`
-	QuestionID          string      `json:"questionId,omitempty"`
-	ExpiresAt           string      `json:"expiresAt,omitempty"`
-	PolicyID            string      `json:"policyId,omitempty"`
-	PolicyRevision      int64       `json:"policyRevision,omitempty"`
-	Follow              bool        `json:"follow,omitempty"`
-	SourceEventID       string      `json:"sourceEventId,omitempty"`
-	MessageID           string      `json:"messageId,omitempty"`
-	Budget              *WorkBudget `json:"budget,omitempty"`
-	RequestID           string      `json:"requestId"`
-	Revision            int64       `json:"revision"`
-	Kind                string      `json:"-"`
-	EvidenceIDs         []string    `json:"evidenceIds,omitempty"`
-	WaitCondition       string      `json:"waitCondition,omitempty"`
-	ResumeAt            string      `json:"resumeAt,omitempty"`
-	Question            string      `json:"question,omitempty"`
-	SourceID            string      `json:"sourceId,omitempty"`
-	ThreadKey           string      `json:"threadKey,omitempty"`
-	ParticipantAgentIDs []string    `json:"participantAgentIds,omitempty"`
-	FirstAgentID        string      `json:"firstAgentId,omitempty"`
+	Schedule *ScheduleRequest `json:"schedule,omitempty"`
+	Repeat   string           `json:"repeat,omitempty"`
+	TimeZone string           `json:"timeZone,omitempty"`
+	// nil means the attachments were never reviewed. An empty selection
+	// explicitly authorizes starting with the shared files alone.
+	InputFiles          *[]WorkFileVersion `json:"inputFiles,omitempty"`
+	BaselineCommit      string             `json:"baselineCommit,omitempty"`
+	DeliveryRevision    int64              `json:"deliveryRevision,omitempty"`
+	CompletionMode      string             `json:"completionMode,omitempty"`
+	CompletionCriteria  string             `json:"completionCriteria,omitempty"`
+	Comment             string             `json:"comment,omitempty"`
+	Content             string             `json:"content,omitempty"`
+	QuestionID          string             `json:"questionId,omitempty"`
+	ExpiresAt           string             `json:"expiresAt,omitempty"`
+	PolicyID            string             `json:"policyId,omitempty"`
+	PolicyRevision      int64              `json:"policyRevision,omitempty"`
+	Follow              bool               `json:"follow,omitempty"`
+	SourceEventID       string             `json:"sourceEventId,omitempty"`
+	MessageID           string             `json:"messageId,omitempty"`
+	Budget              *WorkBudget        `json:"budget,omitempty"`
+	RequestID           string             `json:"requestId"`
+	Revision            int64              `json:"revision"`
+	Kind                string             `json:"-"`
+	EvidenceIDs         []string           `json:"evidenceIds,omitempty"`
+	WaitCondition       string             `json:"waitCondition,omitempty"`
+	ResumeAt            string             `json:"resumeAt,omitempty"`
+	Question            string             `json:"question,omitempty"`
+	SourceID            string             `json:"sourceId,omitempty"`
+	ThreadKey           string             `json:"threadKey,omitempty"`
+	ParticipantAgentIDs []string           `json:"participantAgentIds,omitempty"`
+	FirstAgentID        string             `json:"firstAgentId,omitempty"`
 }
 
 type WorkItemSummary struct {

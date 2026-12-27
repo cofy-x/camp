@@ -179,8 +179,9 @@ func TestAutomationTaskRoutingFactsFreezeOnlyCurrentBatchReceipts(t *testing.T) 
 func TestAutomationOversizedContextPersistsOnlyUnavailableBoundedEvidence(t *testing.T) {
 	s, actor, member, room, writer, _ := taskFixture(t)
 	testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
-	for range 3 {
-		sendAutomationDiscussion(t, s, actor, room, strings.Repeat("<", 8000))
+	root := sendAutomationDiscussion(t, s, actor, room, strings.Repeat("<", 8000)).Message.ID
+	for range 2 {
+		sendAutomationReply(t, s, actor, room, root, strings.Repeat("<", 8000))
 	}
 	candidate, err := s.ClaimAutomationEvaluation(ctx, "model-revision", roomBudget)
 	if err != nil || candidate != nil {
@@ -215,14 +216,15 @@ func TestAutomationOversizedContextPersistsOnlyUnavailableBoundedEvidence(t *tes
 func TestAutomationOversizedTaskContextRetainsHonestOmissionMetadata(t *testing.T) {
 	s, actor, member, room, writer, _ := taskFixture(t)
 	testRoomAutomationPolicy(t, s, actor, room, writer, "observe")
+	root := sharedRoomThread(t, s, actor, room)
 	for index := range 5 {
 		task, err := startStoredSession(s, actor, room.ID, orchestration.WorkItemInput{RequestID: newID(), Goal: fmt.Sprintf("%d %s", index, strings.Repeat("<", 8000)), ParticipantAgentIDs: []string{writer.ID}, FirstAgentID: writer.ID}, roomBudget)
 		if err != nil {
 			t.Fatal(err)
 		}
-		subscribeTaskTest(t, s, actor, task, "room", room.ID+":room")
+		subscribeTaskTest(t, s, actor, task, "room", room.ID+":"+root)
 	}
-	sendAutomationDiscussion(t, s, actor, room, "An explicitly new request.")
+	sendAutomationReply(t, s, actor, room, root, "An explicitly new request.")
 	candidate, err := s.ClaimAutomationEvaluation(ctx, "model-revision", roomBudget)
 	if err != nil || candidate != nil {
 		t.Fatal(candidate, err)

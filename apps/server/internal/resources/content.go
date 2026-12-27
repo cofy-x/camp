@@ -6,6 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+
+	"github.com/cofy-x/camp/apps/server/internal/runfiles"
 )
 
 // Create provisions a resource without a source directory or native runtime.
@@ -77,4 +80,46 @@ func (manager *Manager) ReadFile(ctx context.Context, id, commit, name string) (
 		return nil, os.ErrNotExist
 	}
 	return readBlob(ctx, repository, file.object)
+}
+
+// ChangedPaths compares immutable Git entries including the executable bit.
+// Only metadata for a bounded result page is needed. Never diff truncated
+// previews or treat an Agent's declared paths as evidence of a write.
+func (manager *Manager) ChangedPaths(ctx context.Context, id, base, result string, limit int) ([]runfiles.Change, error) {
+	repository, err := manager.repository(id)
+	if err != nil {
+		return nil, err
+	}
+	before, err := listCommit(ctx, repository, base)
+	if err != nil {
+		return nil, err
+	}
+	after, err := listCommit(ctx, repository, result)
+	if err != nil {
+		return nil, err
+	}
+	changes := make([]runfiles.Change, 0)
+	for path, entry := range after {
+		old, exists := before[path]
+		if !exists {
+			changes = append(changes, runfiles.Change{Path: path, Status: "added"})
+		} else if old != entry {
+			changes = append(changes, runfiles.Change{Path: path, Status: "modified"})
+		}
+	}
+	for path := range before {
+		if _, exists := after[path]; !exists {
+			changes = append(changes, runfiles.Change{Path: path, Status: "deleted"})
+		}
+	}
+	slices.SortFunc(changes, func(a, b runfiles.Change) int {
+		if a.Status == "deleted" && b.Status != "deleted" {
+			return 1
+		}
+		if a.Status != "deleted" && b.Status == "deleted" {
+			return -1
+		}
+		return strings.Compare(a.Path, b.Path)
+	})
+	return changes[:min(limit, len(changes))], nil
 }

@@ -16,11 +16,13 @@ import (
 func runFromSnapshot(snapshot string) (Run, error) {
 	var record struct {
 		Run
-		LeaseID string `json:"attemptId"`
+		LeaseID          string `json:"attemptId"`
+		ModelInterrupted bool   `json:"modelInterrupted"`
 	}
 	e := json.Unmarshal([]byte(snapshot), &record)
 	r := record.Run
 	r.AttemptID = record.LeaseID
+	r.modelInterrupted = record.ModelInterrupted
 	if r.References == nil {
 		r.References = []Reference{}
 	}
@@ -47,12 +49,28 @@ func getRun(ctx context.Context, q *sqlgen.Queries, id string) (Run, error) {
 func (s *Store) GetRun(ctx context.Context, id string) (Run, error) {
 	return getRun(ctx, s.queries(), id)
 }
-func (s *Store) ListQueuedRuns(ctx context.Context) ([]Run, error) {
-	rows, e := s.queries().ListQueuedRuns(ctx)
-	if e != nil {
-		return nil, e
+
+// QueuedRun adds scheduling observations without ever saving them into a Run.
+// ClaimRemoteRun independently enforces all gates in its write transaction.
+type QueuedRun struct {
+	Run
+	Paused, AgentBusy bool
+}
+
+func (s *Store) ListQueuedRuns(ctx context.Context) ([]QueuedRun, error) {
+	rows, err := s.queries().ListQueuedRuns(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return runsFromSnapshots(rows)
+	items := make([]QueuedRun, 0, len(rows))
+	for _, row := range rows {
+		run, err := runFromSnapshot(row.Snapshot)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, QueuedRun{Run: run, Paused: row.Paused != 0, AgentBusy: row.AgentBusy})
+	}
+	return items, nil
 }
 func (s *Store) ListRoomRuns(ctx context.Context, room string) ([]Run, error) {
 	if _, e := s.GetRoom(ctx, room); e != nil {
@@ -146,6 +164,7 @@ func claimRun(ctx context.Context, q *sqlgen.Queries, id string) (out Run, err e
 			if e != nil {
 				return e
 			}
+			r.TaskBaseCommit = t.BaseSharedCommit
 			r.BaselineCommit = t.CheckpointCommit
 			r.InputCommit = t.CheckpointCommit
 			r.TaskInputAfter = t.CoveredInputRevision
@@ -176,6 +195,7 @@ func immutableRun(previous Run, r *Run) {
 	r.ContextThroughSeq = previous.ContextThroughSeq
 	r.PreviousDraftCommit = previous.PreviousDraftCommit
 	r.TaskID = previous.TaskID
+	r.TaskBaseCommit = previous.TaskBaseCommit
 	r.InputCommit = previous.InputCommit
 	r.TaskInputRevision = previous.TaskInputRevision
 
@@ -245,6 +265,7 @@ func finishRun(ctx context.Context, q *sqlgen.Queries, r Run, summary string, re
 			return nil
 		}
 		immutableRun(old, &r)
+		r.modelInterrupted = false
 		r.UpdatedAt = now()
 		r.FinishedAt = r.UpdatedAt
 		if r.Status == "succeeded" {
@@ -258,7 +279,7 @@ func finishRun(ctx context.Context, q *sqlgen.Queries, r Run, summary string, re
 				resumable = false
 			}
 		}
-		if r.TaskID == "" && r.Status == "succeeded" && r.AgentSnapshot.Access == "write" && r.ResultCommit != "" {
+		if r.TaskID == "" && r.Status == "succeeded" && r.AgentSnapshot.Access == "write" && r.ResultCommit != "" && r.ResultCommit != r.BaselineCommit {
 			if !commitValid(r.ResultCommit) {
 				return problem("invalid_run", "The result commit is invalid.")
 			}
@@ -279,10 +300,8 @@ func finishRun(ctx context.Context, q *sqlgen.Queries, r Run, summary string, re
 				if e := q.CreateResourcePublication(ctx, sqlgen.CreateResourcePublicationParams{ID: newID(), ResourceID: r.ResourceID, PreviousCommit: r.BaselineCommit, CommitID: r.ResultCommit, AuthorUserID: nullableParent(r.RequestedByUserID), RunID: nullableParent(r.ID), Kind: "agent", ChecksStatus: checks, CreatedAt: r.UpdatedAt}); e != nil {
 					return e
 				}
-				if r.ResultCommit != r.BaselineCommit {
-					if e := event(ctx, q, "resource.updated", "", r.ResourceID); e != nil {
-						return e
-					}
+				if e := event(ctx, q, "resource.updated", "", r.ResourceID); e != nil {
+					return e
 				}
 			}
 		}
@@ -375,15 +394,11 @@ func completionCancellation(ctx context.Context, q *sqlgen.Queries, r Run) (stri
 // Revocation records durable intent before the supervisor stops processes. A
 // later re-enable or rejoin cannot revive requests that were already revoked.
 func revokeRuns(ctx context.Context, q *sqlgen.Queries, reason string, matches func(Run) bool) error {
-	queued, err := q.ListQueuedRuns(ctx)
+	unfinished, err := q.ListUnfinishedRuns(ctx)
 	if err != nil {
 		return err
 	}
-	active, err := q.ListUnfinishedRuns(ctx)
-	if err != nil {
-		return err
-	}
-	for _, snapshot := range append(queued, active...) {
+	for _, snapshot := range unfinished {
 		run, err := runFromSnapshot(snapshot)
 		if err != nil {
 			return err

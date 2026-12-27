@@ -4,6 +4,7 @@ import type { AttentionItem } from './api';
 import './attention.css';
 
 function actionLabel(item: AttentionItem) {
+  if (item.workRecovery?.kind === 'reminder') return 'Open reminder…';
   if (item.source === 'delivery') return 'Check delivery…';
   if (item.source === 'review') {
     return item.kind === 'review' ? 'Review…' : 'Open review…';

@@ -39,3 +39,23 @@
 .work-file-picker .work-file-actions {
   justify-content: flex-end;
 }
+
+.work-input-files {
+  min-width: 0;
+}
+.work-input-files .p9-checkbox {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.work-input-files > .p9-checkbox {
+  margin-top: 8px;
+}
+.work-input-files .workspace-file-preview {
+  flex-basis: 100%;
+}
+.work-input-files .work-file-actions {
+  margin-inline-start: auto;
+}
+.work-input-files .p9-button[aria-pressed='true'] {
+  text-decoration: underline;
+}

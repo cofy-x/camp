@@ -388,6 +388,8 @@ func (q *Queries) FinishConversation(ctx context.Context, arg FinishConversation
 const firstQueuedAgentRun = `-- name: FirstQueuedAgentRun :one
 SELECT id FROM runs WHERE agent_id=? AND status='queued'
     AND COALESCE(json_extract(snapshot,'$.cancellationReason'),'')=''
+    AND NOT EXISTS (SELECT 1 FROM work_item_tasks l JOIN work_items w ON w.id=l.work_item_id
+        WHERE l.task_id=json_extract(runs.snapshot,'$.taskId') AND json_extract(w.value,'$.dispatchPaused')=1)
     ORDER BY created_at,id LIMIT 1
 `
 
@@ -962,22 +964,34 @@ func (q *Queries) ListMissingAgentAvatars(ctx context.Context) ([]string, error)
 }
 
 const listQueuedRuns = `-- name: ListQueuedRuns :many
-SELECT snapshot FROM run_records WHERE status='queued' ORDER BY created_at,id
+SELECT r.snapshot, CAST(coalesce(json_extract(w.value,'$.dispatchPaused'),0) AS INTEGER) AS paused,
+ EXISTS(SELECT 1 FROM runs a WHERE a.agent_id=r.agent_id
+        AND a.status IN ('preparing','running','checking','cancelling')) AS agent_busy
+FROM run_records r
+LEFT JOIN work_item_tasks wt ON wt.task_id=json_extract(r.snapshot,'$.taskId')
+LEFT JOIN work_items w ON w.id=wt.work_item_id
+WHERE r.status='queued' ORDER BY r.created_at,r.id
 `
 
-func (q *Queries) ListQueuedRuns(ctx context.Context) ([]string, error) {
+type ListQueuedRunsRow struct {
+	Snapshot  string
+	Paused    int64
+	AgentBusy bool
+}
+
+func (q *Queries) ListQueuedRuns(ctx context.Context) ([]ListQueuedRunsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listQueuedRuns)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListQueuedRunsRow{}
 	for rows.Next() {
-		var snapshot string
-		if err := rows.Scan(&snapshot); err != nil {
+		var i ListQueuedRunsRow
+		if err := rows.Scan(&i.Snapshot, &i.Paused, &i.AgentBusy); err != nil {
 			return nil, err
 		}
-		items = append(items, snapshot)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1196,7 +1210,8 @@ func (q *Queries) ListRunStates(ctx context.Context) ([]ListRunStatesRow, error)
 }
 
 const listUnfinishedRuns = `-- name: ListUnfinishedRuns :many
-SELECT snapshot FROM run_records WHERE status IN ('preparing','running','checking','cancelling') ORDER BY created_at,id
+SELECT snapshot FROM run_records WHERE status IN ('queued','preparing','running','checking','cancelling')
+ORDER BY CASE WHEN status='queued' THEN 0 ELSE 1 END,created_at,id
 `
 
 func (q *Queries) ListUnfinishedRuns(ctx context.Context) ([]string, error) {
@@ -1538,6 +1553,11 @@ const taskContextMessages = `-- name: TaskContextMessages :many
 SELECT m.id, m.room_id, m.thread_root_id, m.seq, m.author_kind, m.agent_id, m.run_id, m.content, m.request_id, m.fingerprint, m.created_at, m.updated_at, m.references_json, m.author_user_id, m.author_name, m.review_id, m.task_id FROM messages m
 WHERE m.room_id=?1 AND (COALESCE(m.thread_root_id,'')=?2 OR m.id=?2)
 AND m.seq>?3 AND m.seq<=?4
+AND (m.task_id=?5 OR NOT EXISTS (
+ SELECT 1 FROM collaboration_tasks t WHERE t.id=?5 AND (
+  coalesce(json_extract(t.snapshot,'$.automationPolicyId'),'')<>'' OR json_type(t.snapshot,'$.schedule')='object'
+ )
+))
 AND NOT EXISTS (SELECT 1 FROM task_inputs i WHERE i.message_id=m.id AND i.task_id=?5 AND i.seq>?6)
 AND NOT EXISTS (
  SELECT 1 FROM task_inputs copy JOIN task_inputs pending
@@ -1557,6 +1577,9 @@ type TaskContextMessagesParams struct {
 	InputThrough int64
 }
 
+// An automated task gets source messages through its frozen input batch.
+// Only include its own transcript here. In particular a denied second
+// request must not reach the next turn as ambient Room history.
 func (q *Queries) TaskContextMessages(ctx context.Context, arg TaskContextMessagesParams) ([]Message, error) {
 	rows, err := q.db.QueryContext(ctx, taskContextMessages,
 		arg.RoomID,

@@ -9,6 +9,97 @@ import (
 	"context"
 )
 
+const closedWorkListPage = `-- name: ClosedWorkListPage :many
+SELECT w.seq,w.id,w.room_id,w.owner_user_id,w.policy_id,w.status,w.revision,w.value,w.created_at,w.updated_at,r.name AS room_name,
+ CAST(CASE WHEN EXISTS(SELECT 1 FROM github_publications g WHERE g.work_item_id=w.id)
+ THEN EXISTS(SELECT 1 FROM personal_attention a WHERE a.source='work_item' AND a.entity_id=w.id AND a.responsible_user_id=?1) ELSE 0 END AS INTEGER) AS needs_you
+FROM work_items w JOIN rooms r ON r.id=w.room_id
+WHERE w.status IN ('completed','cancelled')
+ AND (json_extract(w.value,'$.archivedAt') IS NOT NULL)= +CAST(?2 AS INTEGER)
+ AND w.seq<=?3
+ AND (?4='team' OR w.owner_user_id=?1)
+ AND (?5='' OR w.room_id=?5)
+ AND (?6='' OR instr(lower(json_extract(w.value,'$.goal')),lower(?6))>0)
+ AND (?7=0 OR (rtrim(w.updated_at,'Z'),w.seq)<(rtrim(?8,'Z'),?7))
+ORDER BY rtrim(w.updated_at,'Z') DESC,w.seq DESC LIMIT ?9
+`
+
+type ClosedWorkListPageParams struct {
+	ActorID    string
+	Archived   int64
+	ThroughSeq int64
+	Scope      interface{}
+	RoomID     interface{}
+	SearchText interface{}
+	BeforeSeq  interface{}
+	BeforeTime string
+	PageLimit  int64
+}
+
+type ClosedWorkListPageRow struct {
+	Seq         int64
+	ID          string
+	RoomID      string
+	OwnerUserID string
+	PolicyID    string
+	Status      string
+	Revision    int64
+	Value       string
+	CreatedAt   string
+	UpdatedAt   string
+	RoomName    string
+	NeedsYou    int64
+}
+
+// A stopped delivery can still need receipt reconciliation. Consult the
+// attention projection only for a matter with a delivery.
+// Removing Z orders an exact second before its fractions without rounding.
+func (q *Queries) ClosedWorkListPage(ctx context.Context, arg ClosedWorkListPageParams) ([]ClosedWorkListPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, closedWorkListPage,
+		arg.ActorID,
+		arg.Archived,
+		arg.ThroughSeq,
+		arg.Scope,
+		arg.RoomID,
+		arg.SearchText,
+		arg.BeforeSeq,
+		arg.BeforeTime,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClosedWorkListPageRow{}
+	for rows.Next() {
+		var i ClosedWorkListPageRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.ID,
+			&i.RoomID,
+			&i.OwnerUserID,
+			&i.PolicyID,
+			&i.Status,
+			&i.Revision,
+			&i.Value,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RoomName,
+			&i.NeedsYou,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const workListFrontier = `-- name: WorkListFrontier :one
 SELECT CAST(coalesce(max(seq),0) AS INTEGER) FROM work_items
 `
@@ -21,20 +112,26 @@ func (q *Queries) WorkListFrontier(ctx context.Context) (int64, error) {
 }
 
 const workListPage = `-- name: WorkListPage :many
-WITH attention(seq,id,room_id,owner_user_id,policy_id,status,revision,value,created_at,updated_at,room_name,needs_you,sort_time) AS (
+WITH included(seq) AS (
+ SELECT h.seq FROM work_items h WHERE h.status NOT IN ('completed','cancelled') AND h.seq<=?6
+ UNION ALL
+ SELECT h.seq FROM work_items h WHERE ?1='all' AND h.status IN ('completed','cancelled')
+  AND (json_extract(h.value,'$.archivedAt') IS NOT NULL)=0 AND h.seq<=?6
+ UNION ALL
+ SELECT h.seq FROM github_publications g JOIN work_items h ON h.id=g.work_item_id
+ WHERE ?1='needs_you' AND h.status IN ('completed','cancelled') AND h.seq<=?6
+), attention(seq,id,room_id,owner_user_id,policy_id,status,revision,value,created_at,updated_at,room_name,needs_you) AS (
  SELECT w.seq,w.id,w.room_id,w.owner_user_id,w.policy_id,w.status,w.revision,w.value,w.created_at,w.updated_at,r.name AS room_name,
- CAST(EXISTS(SELECT 1 FROM personal_attention a WHERE a.source='work_item' AND a.entity_id=w.id AND a.responsible_user_id=?2) AS INTEGER) AS needs_you,
- CAST(CASE WHEN ?1='done' THEN rtrim(w.updated_at,'Z') ELSE '' END AS TEXT) AS sort_time
- FROM work_items w JOIN rooms r ON r.id=w.room_id
- WHERE w.seq<=?7
-  AND (?8='team' OR w.owner_user_id=?2)
-  AND (?9='' OR w.room_id=?9)
-  AND (?10='' OR instr(lower(json_extract(w.value,'$.goal')),lower(?10))>0)
+ CAST(w.id IN (SELECT a.entity_id FROM personal_attention a WHERE a.source='work_item' AND a.responsible_user_id=?2) AS INTEGER) AS needs_you
+ FROM included i JOIN work_items w ON w.seq=i.seq JOIN rooms r ON r.id=w.room_id
+ WHERE (?7='team' OR w.owner_user_id=?2)
+  AND (?8='' OR w.room_id=?8)
+  AND (?9='' OR instr(lower(json_extract(w.value,'$.goal')),lower(?9))>0)
 )
-SELECT seq, id, room_id, owner_user_id, policy_id, status, revision, value, created_at, updated_at, room_name, needs_you, sort_time FROM attention
-WHERE (?1='all'
-  OR (?1='active' AND status NOT IN ('completed','cancelled'))
-  OR (?1='followable' AND status NOT IN ('completed','cancelled')
+SELECT seq, id, room_id, owner_user_id, policy_id, status, revision, value, created_at, updated_at, room_name, needs_you FROM attention
+WHERE (?1='all' OR ?1='active'
+  OR (?1='scheduled' AND json_type(value,'$.schedule')='object')
+  OR (?1='followable'
       AND coalesce(json_extract(value,'$.stopRequested'),0)=0
       AND EXISTS (
         SELECT 1 FROM collaboration_tasks t
@@ -43,18 +140,15 @@ WHERE (?1='all'
           AND (t.requested_by_user_id=?2
             OR EXISTS (SELECT 1 FROM users WHERE id=?2 AND role='admin'))
       ))
-  OR (?1='done' AND status IN ('completed','cancelled'))
   OR (?1='needs_you' AND needs_you=1))
-AND (?3=0 OR (sort_time,needs_you,seq) <
- (rtrim(?4,'Z'),CAST(?5 AS INTEGER),?3))
-ORDER BY sort_time DESC,needs_you DESC,seq DESC LIMIT ?6
+AND (?3=0 OR (needs_you,seq)<(CAST(?4 AS INTEGER),?3))
+ORDER BY needs_you DESC,seq DESC LIMIT ?5
 `
 
 type WorkListPageParams struct {
 	View           interface{}
 	ActorID        string
 	BeforeSeq      interface{}
-	BeforeTime     string
 	BeforePriority int64
 	PageLimit      int64
 	ThroughSeq     int64
@@ -76,17 +170,15 @@ type WorkListPageRow struct {
 	UpdatedAt   string
 	RoomName    string
 	NeedsYou    int64
-	SortTime    string
 }
 
-// UTC RFC3339Nano timestamps have variable fractional precision. Removing Z
-// orders an exact second before its fractions without rounding nanoseconds.
+// The second branch only participates in All work. All other views can
+// walk the small open index even after years of completed schedules.
 func (q *Queries) WorkListPage(ctx context.Context, arg WorkListPageParams) ([]WorkListPageRow, error) {
 	rows, err := q.db.QueryContext(ctx, workListPage,
 		arg.View,
 		arg.ActorID,
 		arg.BeforeSeq,
-		arg.BeforeTime,
 		arg.BeforePriority,
 		arg.PageLimit,
 		arg.ThroughSeq,
@@ -114,7 +206,6 @@ func (q *Queries) WorkListPage(ctx context.Context, arg WorkListPageParams) ([]W
 			&i.UpdatedAt,
 			&i.RoomName,
 			&i.NeedsYou,
-			&i.SortTime,
 		); err != nil {
 			return nil, err
 		}

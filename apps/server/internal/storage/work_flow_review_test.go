@@ -43,7 +43,7 @@ func reviewFireWorkTimer(t *testing.T, s *Store, w orchestration.WorkItem) {
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
-			if err := s.FireWorkItemTimers(ctx); err != nil {
+			if err := s.FireWorkItemTimers(ctx, orchestration.ExecutionBudget{}); err != nil {
 				t.Error(err)
 			}
 		})
@@ -326,7 +326,7 @@ func TestWorkFlowReviewUnfollowAndSourceDisableFenceInflightWatchedAssessment(t 
 func TestWorkFlowReviewExplicitRunAddsContextWithoutAnotherAssessment(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	w, _ := reviewWaitingWork(t, s, actor, room, writer, false)
-	request, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: "@" + writer.Handle + " prepare the release explicitly.", RecipientAgentIDs: []string{writer.ID}, RunnerRevision: &room.RunnerRevision}, roomExecution)
+	request, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: strings.TrimPrefix(w.Watches[0].ThreadKey, room.ID+":"), Content: "@" + writer.Handle + " prepare the release explicitly.", RecipientAgentIDs: []string{writer.ID}, RunnerRevision: &room.RunnerRevision}, roomExecution)
 	if err != nil || len(request.Runs) != 1 {
 		t.Fatal(request, err)
 	}
@@ -418,7 +418,7 @@ func TestWorkFlowReviewTaskCancellationCannotResumeThroughWatchedBacklog(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	sendAutomationDiscussion(t, s, actor, room, "Old review context queued before cancellation.")
+	sendAutomationReply(t, s, actor, room, strings.TrimPrefix(w.Watches[0].ThreadKey, room.ID+":"), "Old review context queued before cancellation.")
 	task, err = s.GetTask(ctx, task.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -434,7 +434,7 @@ func TestWorkFlowReviewTaskCancellationCannotResumeThroughWatchedBacklog(t *test
 	if c, err := s.ClaimAutomationEvaluation(ctx, "unused", roomBudget); err != nil || c != nil {
 		t.Fatal("cancelled task resumed from old source backlog", c, err)
 	}
-	if err := s.FireWorkItemTimers(ctx); err != nil {
+	if err := s.FireWorkItemTimers(ctx, orchestration.ExecutionBudget{}); err != nil {
 		t.Fatal(err)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM collaboration_tasks", 1)
@@ -548,7 +548,7 @@ func TestWorkFlowReviewDisabledOwningPolicyRetainsArrivalForHumanJudgment(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	sendAutomationDiscussion(t, s, actor, room, "A review arrived after the owning delegation was disabled.")
+	sendAutomationReply(t, s, actor, room, strings.TrimPrefix(w.Watches[0].ThreadKey, room.ID+":"), "A review arrived after the owning delegation was disabled.")
 	w, err = s.GetWorkItem(actor, w.ID)
 	if err != nil || w.Status != "needs_attention" || w.Question != "" || w.WorkRecovery == nil || w.WorkRecovery.Kind != orchestration.WorkRecoveryReviewRule {
 		t.Fatal("disabled policy stranded watched evidence", w, err)
@@ -572,9 +572,9 @@ func TestWorkFlowReviewManualWaitArrivalNotifiesOnceWithoutGrantingWork(t *testi
 	s, actor, _, room, _, _ := taskFixture(t)
 	first := sendAutomationDiscussion(t, s, actor, room, "A manually tracked matter.")
 	w := createTestWork(t, s, actor, room, "room:"+first.Message.ID)
-	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "follow", SourceID: "room", ThreadKey: room.ID + ":room"})
+	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "follow", SourceID: "room", ThreadKey: room.ID + ":" + first.Message.ID})
 	w = decideTestWork(t, s, actor, w, orchestration.WorkItemOperation{Kind: "wait", WaitCondition: "A person reviews the new evidence.", ResumeAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)})
-	input := SendMessageInput{RequestID: newID(), Content: "New evidence for the manually tracked matter."}
+	input := SendMessageInput{RequestID: newID(), ThreadRootID: first.Message.ID, Content: "New evidence for the manually tracked matter."}
 	for range 2 {
 		if _, err := s.SendMessage(actor, room.ID, input, roomExecution); err != nil {
 			t.Fatal(err)
@@ -602,7 +602,7 @@ func TestWorkFlowReviewSourceFanOutDoesNotLoseTheHundredAndFirstMatter(t *testin
 			if err != nil {
 				return err
 			}
-			if err := q.SaveWorkWatch(ctx, sqlgen.SaveWorkWatchParams{WorkItemID: w.ID, SourceID: "room", ThreadKey: room.ID + ":room", Enabled: 1}); err != nil {
+			if err := q.SaveWorkWatch(ctx, sqlgen.SaveWorkWatchParams{WorkItemID: w.ID, SourceID: "room", ThreadKey: room.ID + ":" + first.Message.ID, Enabled: 1}); err != nil {
 				return err
 			}
 		}
@@ -610,7 +610,7 @@ func TestWorkFlowReviewSourceFanOutDoesNotLoseTheHundredAndFirstMatter(t *testin
 	}); err != nil {
 		t.Fatal(err)
 	}
-	arrival := sendAutomationDiscussion(t, s, actor, room, "Evidence relevant to every explicitly followed matter.")
+	arrival := sendAutomationReply(t, s, actor, room, first.Message.ID, "Evidence relevant to every explicitly followed matter.")
 	var count int
 	if err := s.db.QueryRow("SELECT count(*) FROM work_item_evidence WHERE event_id=?", "room:"+arrival.Message.ID).Scan(&count); err != nil || count != 101 {
 		t.Fatal("source intake silently omitted part of its explicit fan-out", count, err)

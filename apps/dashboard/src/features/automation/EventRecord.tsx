@@ -40,9 +40,10 @@ const attentionReasons: Record<string, string> = {
     'The policy or collaboration changed during assessment. Review this event.',
 };
 
-function eventStatus(event: AutomationActivityItem) {
+export function eventStatus(event: AutomationActivityItem) {
   if (event.sourceId === 'task') return eventLabels[event.kind] ?? event.kind;
   if (event.reason === 'explicit_run') return 'Agent run started';
+  if (event.reason === 'outside_trigger') return 'Outside rule trigger';
   if (event.reason === 'post_only') return 'Discussion only';
   if (event.reason === 'recovered_delivery') return 'Recovered event';
   if (event.reason === 'follow_up_replaced') return 'Follow-up replaced';

@@ -70,6 +70,14 @@ func insertWorkItem(ctx context.Context, q *sqlgen.Queries, room, owner string, 
 	if _, err = q.GetRoom(ctx, room); err != nil {
 		return w, missing(err, "The Room")
 	}
+	if in.RelatedWorkID != "" {
+		source, err := getWorkItem(ctx, q, in.RelatedWorkID)
+		if err != nil || source.RoomID != room {
+			return w, problem("invalid_reference", "Choose related work from the same Room.")
+		}
+		// A navigation link confers no authority, subscriptions or inputs.
+		w.RelatedWorkID = source.ID
+	}
 	if in.PolicyID != "" || in.PolicyRevision != 0 {
 		if err := bindWorkDelegation(ctx, q, &w, owner, in.PolicyID, in.PolicyRevision); err != nil {
 			return w, err

@@ -21,6 +21,7 @@ const (
 // Trigger identifies an immutable source event. Content remains with its owning
 // Message or task request; source metadata cannot widen an execution grant.
 type Trigger struct {
+	Schedule       *ScheduleRef       `json:"schedule,omitempty"`
 	WorkItemID     string             `json:"workItemId,omitempty"`
 	Source         string             `json:"source"`
 	EventID        string             `json:"eventId"`
@@ -37,6 +38,15 @@ type Trigger struct {
 	DeliveryRepair *DeliveryRepairRef `json:"deliveryRepair,omitempty"`
 	InputRevision  int64              `json:"inputRevision,omitempty"`
 	OccurredAt     string             `json:"occurredAt"`
+}
+
+// ScheduleRef ties an occurrence to the owner's reviewed scope.
+type ScheduleRef struct {
+	TimeZone string `json:"timeZone"`
+	Runs     int    `json:"runs"`
+	Grant    string `json:"grant"`
+	DueAt    string `json:"dueAt"`
+	Number   int    `json:"number"`
 }
 
 // DeliveryRepairRef binds finite repair admission to an immutable delivery

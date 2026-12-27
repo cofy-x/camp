@@ -20,6 +20,16 @@ import (
 //go:embed schema.sql
 var journalSchema string
 
+//go:embed schema_v2.sql
+var journalActiveQueue string
+
+// Entries run in order and each sets user_version to its one-based position.
+var journalMigrations = [...]string{journalSchema, journalActiveQueue}
+
+// The control reader can close an operation while its worker is winding down.
+// Reject late output without mistaking a durable decision for a storage fault.
+var errOperationClosed = errors.New("This operation no longer accepts output")
+
 type journal struct{ db *sql.DB }
 type operation struct {
 	Command     p.Command
@@ -53,18 +63,18 @@ func openJournal(directory string) (*journal, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	// Opening an existing journal for inspection needs no writer transaction.
-	// Only an empty database may be initialized with the current schema.
+	// A current journal needs no writer transaction. Only an empty database
+	// may be initialized without a known schema version.
 	var version int
 	var populated bool
 	if err := db.QueryRow("SELECT user_version, EXISTS(SELECT 1 FROM sqlite_schema) FROM pragma_user_version").Scan(&version, &populated); err != nil {
 		db.Close()
 		return nil, err
 	}
-	if version == 1 {
+	if version == len(journalMigrations) {
 		return &journal{db}, nil
 	}
-	if version != 0 || populated {
+	if version < 0 || version > len(journalMigrations) || (version == 0 && populated) {
 		db.Close()
 		return nil, errors.New("Unsupported Runner journal. Use a fresh data directory for a new Runner")
 	}
@@ -73,10 +83,12 @@ func openJournal(directory string) (*journal, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err = tx.Exec(journalSchema); err != nil {
-		tx.Rollback()
-		db.Close()
-		return nil, err
+	for _, migration := range journalMigrations[version:] {
+		if _, err = tx.Exec(migration); err != nil {
+			tx.Rollback()
+			db.Close()
+			return nil, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		db.Close()
@@ -115,8 +127,10 @@ func (j *journal) accept(ctx context.Context, command p.Command) (bool, error) {
 	return true, tx.Commit()
 }
 
+const activeOperationsSQL = "SELECT body,state,result,archive_path,cancelled FROM commands WHERE state<>'terminal' ORDER BY created_at,id"
+
 func (j *journal) operations(ctx context.Context) ([]operation, error) {
-	rows, err := j.db.QueryContext(ctx, "SELECT body,state,result,archive_path,cancelled FROM commands WHERE state<>'terminal' ORDER BY created_at,id")
+	rows, err := j.db.QueryContext(ctx, activeOperationsSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -222,15 +236,16 @@ func (j *journal) appendEvent(ctx context.Context, id, kind, text string) error 
 	}
 	defer tx.Rollback()
 	var count, total int64
+	var state string
 	err = tx.QueryRowContext(ctx, `
-		SELECT COALESCE(event_usage.event_count,0), COALESCE(event_usage.text_bytes,0)
+		SELECT commands.state, COALESCE(event_usage.event_count,0), COALESCE(event_usage.text_bytes,0)
 		FROM commands LEFT JOIN event_usage USING(operation_id)
-		WHERE commands.operation_id=? AND commands.state<>'terminal'`, id).Scan(&count, &total)
-	if errors.Is(err, sql.ErrNoRows) {
-		return errors.New("This operation cannot retain more events")
-	}
+		WHERE commands.operation_id=?`, id).Scan(&state, &count, &total)
 	if err != nil {
 		return err
+	}
+	if state == "terminal" {
+		return errOperationClosed
 	}
 	// Log pressure stops the execution instead of losing lifecycle observations.
 	if count >= 100000 || total+int64(len(text)) > 32<<20 {
@@ -285,7 +300,10 @@ func (j *journal) saveIntent(ctx context.Context, id string, intent p.Coordinati
 	if err = tx.QueryRowContext(ctx, "SELECT state,cancelled FROM commands WHERE operation_id=?", id).Scan(&state, &cancelled); err != nil {
 		return err
 	}
-	if state != "running" || cancelled {
+	if state == "terminal" || cancelled {
+		return errOperationClosed
+	}
+	if state != "running" {
 		return errors.New("This operation cannot accept a coordination decision")
 	}
 	var previous []byte

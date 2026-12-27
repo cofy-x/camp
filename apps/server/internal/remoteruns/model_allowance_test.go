@@ -1,8 +1,8 @@
 package remoteruns
 
 import (
+	"context"
 	"encoding/json"
-	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,18 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
+	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
-func TestTaskModelProxyExhaustionIsPreciseAndUncharged(t *testing.T) {
-	var calls atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
-	}))
-	defer upstream.Close()
-	manager, store, actor, priorAttempt, _ := proxyFixture(t, upstream.URL)
+func prepareTaskProxy(t *testing.T, manager *Manager, actor context.Context, priorAttempt storage.Attempt) (storage.CollaborationTask, storage.Run, storage.Attempt, p.Command) {
+	t.Helper()
+	store := manager.store
 	prior, err := store.InterruptAttempt(actor, priorAttempt.ID, "Release isolated proxy fixture.")
 	if err != nil {
 		t.Fatal(err)
@@ -46,6 +42,20 @@ func TestTaskModelProxyExhaustionIsPreciseAndUncharged(t *testing.T) {
 	if err = json.Unmarshal(attempt.Command, &command); err != nil {
 		t.Fatal(err)
 	}
+	return task, run, attempt, command
+}
+
+func TestTaskModelProxyExhaustionIsPreciseAndUncharged(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+	}))
+	defer upstream.Close()
+	manager, store, actor, priorAttempt, _ := proxyFixture(t, upstream.URL)
+	task, run, attempt, command := prepareTaskProxy(t, manager, actor, priorAttempt)
+	var err error
 	// Storage charges earlier requests; only the final allowed request is sent
 	// through this synthetic HTTP provider. No real model is configured.
 	for range task.MaxModelRequests - 1 {

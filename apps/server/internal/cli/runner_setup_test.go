@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -165,5 +166,42 @@ func TestSetupRetainsOwnershipAfterEnrollment(t *testing.T) {
 	saved, err := daemon.LoadConfig(config.DataDir)
 	if err != nil || saved.DockerSocket != "/selected.sock" {
 		t.Fatal("Setup lost its selected socket", err)
+	}
+}
+
+func TestStoppedSetupChangesSlotsWithoutReenrolling(t *testing.T) {
+	config := daemon.Config{DataDir: t.TempDir(), ServerURL: "https://camp.example", RunnerID: "runner", StorageID: "storage", RegistrationID: "registration", Name: "Fixture", Executor: "fixture", Slots: 1, Sources: map[string]string{"notes": t.TempDir()}}
+	writeTestSetupConfig(t, config)
+	journal := filepath.Join(config.DataDir, "journal.sqlite")
+	if err := os.WriteFile(journal, []byte("previous execution"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		value string
+		want  int
+		fail  bool
+	}{{"2", 2, false}, {"", 2, false}, {"0", 2, true}, {"17", 2, true}, {"1", 1, false}} {
+		args := []string{"setup", "--data-dir", config.DataDir}
+		if tc.value != "" {
+			args = append(args, "--slots", tc.value)
+		}
+		var output bytes.Buffer
+		err := runRunnerWithInput(t.Context(), args, &output, runnerInput{reader: strings.NewReader(""), isTerminal: func(io.Reader) bool { return false }})
+		if (err != nil) != tc.fail {
+			t.Fatalf("setup slots %q: %v", tc.value, err)
+		}
+		got, err := daemon.LoadConfig(config.DataDir)
+		if err != nil || got.Slots != tc.want {
+			t.Fatalf("setup slots %q saved %d, want %d (%v)", tc.value, got.Slots, tc.want, err)
+		}
+		if got.RunnerID != config.RunnerID || got.RegistrationID != config.RegistrationID || got.StorageID != config.StorageID || got.Sources["notes"] != config.Sources["notes"] {
+			t.Fatal("setup changed the registration or grants")
+		}
+		if body, err := os.ReadFile(journal); err != nil || string(body) != "previous execution" {
+			t.Fatal("setup changed the journal")
+		}
+		if !tc.fail && !strings.Contains(output.String(), "Execution slots: "+strconv.Itoa(tc.want)) {
+			t.Fatal("setup did not confirm effective capacity")
+		}
 	}
 }

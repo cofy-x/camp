@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { TaskSummary } from '../collaboration/api';
 import {
   canReplaceWorkSnapshot,
+  currentTaskRecovery,
   workItemExecutionError,
   workItemOverviewFallback,
   workItemQuestion,
@@ -32,6 +34,77 @@ const ready: PresentedWork = {
     files: [{ path: 'weekly-plan.md', status: 'added' }],
   },
 };
+
+describe('saved files after interruption', () => {
+  const item = {
+    id: 'work',
+    roomId: 'room',
+    activeTaskId: 'latest-task',
+    execution: {
+      ...ready.execution!,
+      status: 'needs_attention',
+      checkpoint: {
+        runId: 'last',
+        commit: 'input',
+        runStatus: 'interrupted',
+        acceptedAt: '',
+        editCalls: 1,
+        commandCalls: 0,
+      },
+    },
+  };
+  const summary: TaskSummary = {
+    task: {
+      id: 'latest-task',
+      workItemId: 'work',
+      roomId: 'room',
+      revision: 4,
+      resourceId: 'room-files',
+      turnsUsed: 1,
+      maxTurns: 3,
+      modelRequestsUsed: 1,
+      maxModelRequests: 1,
+      status: 'needs_attention',
+      activeRunId: '',
+    } as TaskSummary['task'],
+    recoveryRun: {
+      runId: 'last',
+      commit: 'capture',
+      fileCount: 1,
+      agentName: 'Writer',
+    },
+  };
+  it('offers exactly the captured version on the selected execution', () => {
+    expect(currentTaskRecovery(item, summary)?.exhausted).toBe(true);
+    expect(currentTaskRecovery(item, summary)?.files).toEqual({
+      ...summary.recoveryRun,
+      resourceId: 'room-files',
+    });
+    expect(
+      currentTaskRecovery(item, { task: summary.task })?.files,
+    ).toBeUndefined();
+    expect(
+      currentTaskRecovery(item, {
+        ...summary,
+        recoveryRun: { ...summary.recoveryRun!, runId: 'stale' },
+      })?.files,
+    ).toBeUndefined();
+  });
+  it.each([
+    { revision: 5 },
+    { roomId: 'other' },
+    { workItemId: 'other' },
+    { id: 'previous-task' },
+    { activeRunId: 'next' },
+  ])('hides a mismatched or active task %o', (patch) => {
+    expect(
+      currentTaskRecovery(item, {
+        ...summary,
+        task: { ...summary.task, ...patch },
+      }),
+    ).toBeUndefined();
+  });
+});
 
 describe('work result status', () => {
   it.each<{
@@ -95,6 +168,20 @@ describe('work result status', () => {
       },
       expected: 'Working',
     },
+    ...[
+      ['queued', 'Paused'],
+      ['publishing', 'Paused'],
+      ['running', 'Pausing'],
+    ].map(([status, expected]) => ({
+      name: `dispatch hold while ${status}`,
+      changes: {
+        dispatchPaused: true,
+        status: 'running',
+        activeTaskId: 'latest-task',
+        execution: { ...ready.execution!, status },
+      },
+      expected,
+    })),
     ...[
       ['queued', 'Queued'],
       ['needs_attention', 'Needs attention'],

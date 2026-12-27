@@ -40,6 +40,15 @@ func attachWorkTask(ctx context.Context, q *sqlgen.Queries, w *orchestration.Wor
 	if e := q.InsertWorkTask(ctx, sqlgen.InsertWorkTaskParams{WorkItemID: w.ID, TaskID: t.ID, ReservedRequests: int64(t.MaxModelRequests), CreatedAt: now()}); e != nil {
 		return e
 	}
+	if w.Schedule != nil {
+		// Each occurrence starts from the current Room snapshot with its own thread.
+		if t.Schedule == nil || t.Schedule.Grant != w.Schedule.Grant || t.Schedule.DueAt != w.Schedule.LastDueAt {
+			return problem("invalid_task", "Only the approved occurrence may start a scheduled session.")
+		}
+		t.WorkItemCompletionCriteria = w.ScheduledCriteria()
+		t.WorkItemCompletionAuthorized = true
+		return q.CancelWorkTimers(ctx, w.ID)
+	}
 	t.WorkItemCompletionCriteria = w.CompletionCriteria
 	t.WorkItemCompletionAuthorized = w.CompletionMode == "automatic"
 	evs, e := q.WorkExecutionEvidence(ctx, w.ID)
@@ -146,7 +155,9 @@ func recordWorkTaskResult(ctx context.Context, q *sqlgen.Queries, t Collaboratio
 			return e
 		}
 	}
-	settlement := w.SettleTask(t.ID, t.WorkItemCompletionCriteria, t.TaskState, time.Now())
+	at := time.Now().UTC()
+	scheduled := w.Schedule != nil && w.ActiveTaskID == t.ID && !w.StopRequested
+	settlement := w.SettleTask(t.ID, t.WorkItemCompletionCriteria, t.TaskState, at)
 	id := "task-result:" + t.ID
 	content := fmt.Sprintf("Collaboration %s ended with status %s.\n%s\n%s\nPublished version: %s", t.ID, t.Status, t.Summary, t.Error, t.PublishedCommit)
 	ev := orchestration.SourceEvent{ID: id, RoomID: w.RoomID, SourceID: "task", ThreadKey: "workitem:" + w.ID, WorkItemID: w.ID, CausationID: t.ID, Kind: "task.result", ActorKind: "system", ActorID: "task", Content: content, OccurredAt: now(), Status: settlement.EventStatus}
@@ -158,6 +169,9 @@ func recordWorkTaskResult(ctx context.Context, q *sqlgen.Queries, t Collaboratio
 	}
 	if e = appendWorkDecision(ctx, q, w, orchestration.WorkDecision{Kind: "result", Reason: content, ActorKind: "system", ActorID: "task", TaskID: t.ID, EvidenceIDs: []string{id}}); e != nil {
 		return e
+	}
+	if scheduled {
+		return settleScheduledWork(ctx, q, &w, t, at)
 	}
 	if settlement.CancelTimers {
 		if e = q.CancelWorkTimers(ctx, w.ID); e != nil {
@@ -182,6 +196,13 @@ func recordWorkTaskResult(ctx context.Context, q *sqlgen.Queries, t Collaboratio
 
 // Final tasks cannot spend their unused grant. Keep the original task and its
 // admission receipts intact while releasing only that unspent reservation.
+func workCount(n int, label string) string {
+	if n != 1 {
+		label += "s"
+	}
+	return fmt.Sprintf("%d %s", n, label)
+}
+
 func releaseWorkTaskReservation(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, t CollaborationTask) error {
 	n, err := q.ReleaseWorkTaskReservation(ctx, t.ID)
 	if err != nil || n == 0 {
@@ -191,7 +212,7 @@ func releaseWorkTaskReservation(ctx context.Context, q *sqlgen.Queries, w *orche
 	if err != nil {
 		return err
 	}
-	return appendWorkDecision(ctx, q, *w, orchestration.WorkDecision{Kind: "allowance_released", Reason: fmt.Sprintf("Execution ended. Released %d unused model requests. %d charged requests remain accounted for.", unused, t.ModelRequestsUsed), ActorKind: "system", ActorID: "task", TaskID: t.ID})
+	return appendWorkDecision(ctx, q, *w, orchestration.WorkDecision{Kind: "allowance_released", Reason: fmt.Sprintf("Execution ended. Released %s. Charged %s to this session.", workCount(unused, "unused model request"), workCount(t.ModelRequestsUsed, "model request")), ActorKind: "system", ActorID: "task", TaskID: t.ID})
 }
 
 func startWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, in orchestration.SessionInput, comment, requestID, hash string, b orchestration.ExecutionBudget) (string, error) {
@@ -247,15 +268,22 @@ func startWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration
 	return t.ID, nil
 }
 
-func answerWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, in orchestration.WorkItemOperation, hash string) error {
+func addWorkExecutionInput(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, in orchestration.WorkItemOperation, hash string) error {
 	t, e := getTask(ctx, q, w.ActiveTaskID)
 	if e != nil {
 		return e
 	}
 	if t.WorkItemID != w.ID || t.RoomID != w.RoomID {
-		return problem("forbidden", "The question does not belong to this work item.")
+		return problem("forbidden", "The session does not belong to this work item.")
 	}
-	plan, e := t.PlanWorkAnswer(in, actorID(ctx))
+	kind := orchestration.TaskAnswer
+	var plan orchestration.TaskCommandPlan
+	if in.Kind == "input" {
+		kind = orchestration.TaskInput
+		plan, e = t.PlanCommand(orchestration.TaskCommand{Kind: kind, Operation: orchestration.TaskOperation{Content: in.Content}})
+	} else {
+		plan, e = t.PlanWorkAnswer(in, actorID(ctx))
+	}
 	if e != nil {
 		return e
 	}
@@ -266,7 +294,7 @@ func answerWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestratio
 	if e != nil {
 		return e
 	}
-	if e = recordTaskAdmission(ctx, q, t, orchestration.TaskAnswer, orchestration.RequestRef{Scope: "work-item:" + w.ID, ID: in.RequestID, Hash: hash}, messageID); e != nil {
+	if e = recordTaskAdmission(ctx, q, t, kind, orchestration.RequestRef{Scope: "work-item:" + w.ID, ID: in.RequestID, Hash: hash}, messageID); e != nil {
 		return e
 	}
 	return nil

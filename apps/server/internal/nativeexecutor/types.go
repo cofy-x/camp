@@ -34,7 +34,7 @@ type Request struct {
 	Timeout                                      time.Duration
 	Environment                                  json.RawMessage
 	SessionID, SessionKey                        string
-	Resume                                       bool
+	Resume, PlainSession                         bool
 }
 
 type Result struct {

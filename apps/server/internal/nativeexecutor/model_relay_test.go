@@ -39,6 +39,9 @@ func TestNativeRelayFreezesRouteAuthorityAndNeverFollowsRedirects(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer relay.close()
+	if relay.transport.ResponseHeaderTimeout != 0 {
+		t.Fatal("the relay must honor the enclosing execution deadline while waiting for inference")
+	}
 	request := func(method, path, token, body string) (int, string) {
 		t.Helper()
 		r, err := http.NewRequest(method, relay.endpoint()+path, strings.NewReader(body))

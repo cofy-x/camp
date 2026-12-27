@@ -1,13 +1,86 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 )
+
+func TestJournalUpgradeIndexesOnlyActiveOperations(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "journal.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(journalSchema); err != nil {
+		t.Fatal(err)
+	}
+	old := &journal{db}
+	finished := testCommand()
+	if _, err := old.accept(ctx, finished); err != nil {
+		t.Fatal(err)
+	}
+	receipt := runnerprotocol.Receipt{Disposition: "committed", Status: "succeeded", RunID: finished.Spec.RunID}
+	if err := old.receipt(ctx, finished.OperationID, receipt); err != nil {
+		t.Fatal(err)
+	}
+	pending := testCommand()
+	pending.ID, pending.OperationID, pending.Spec.AttemptID = "command-2", "attempt-2", "attempt-2"
+	if _, err := old.accept(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	j, err := openJournal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.db.Close()
+	if created, err := j.accept(ctx, finished); err != nil || created {
+		t.Fatal("upgrade replayed a completed command", err)
+	}
+	var got []byte
+	want, err := json.Marshal(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.db.QueryRow("SELECT receipt FROM commands WHERE operation_id=?", finished.OperationID).Scan(&got); err != nil || !bytes.Equal(got, want) {
+		t.Fatal("upgrade lost the original receipt", err)
+	}
+	if ops, err := j.operations(ctx); err != nil || len(ops) != 1 || ops[0].Command.ID != pending.ID || ops[0].State != "accepted" {
+		t.Fatal("upgrade changed the active queue", err)
+	}
+	rows, err := j.db.Query("EXPLAIN QUERY PLAN " + activeOperationsSQL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) != 1 || !strings.Contains(plan[0], "active_journal_commands") {
+		t.Fatal("scheduler should scan active commands in dispatch order", plan)
+	}
+}
 
 func TestJournalReplacementConnectionPreservesConstraints(t *testing.T) {
 	j, err := openJournal(t.TempDir())

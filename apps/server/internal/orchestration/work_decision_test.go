@@ -89,3 +89,36 @@ func TestReceiptProjectionDistinguishesWaitingForAResult(t *testing.T) {
 		t.Fatal("Stale waiting state", w.CompletionWait)
 	}
 }
+
+func TestRenewalPrecedesReviewOfAnExpiredPausedSession(t *testing.T) {
+	now := time.Unix(50, 0).UTC()
+	w := WorkItem{WorkItemState: WorkItemState{Status: "running", ActiveTaskID: "active", ExpiresAt: now.Format(time.RFC3339)}}
+	w.Execution = &WorkExecution{TaskID: "active", Status: "needs_attention", Error: "Check the last command."}
+	for _, status := range []string{"needs_attention", "interrupted"} {
+		w.Execution.Status = status
+		w.ProjectDecision(now, false)
+		if w.WorkRecovery == nil || w.WorkRecovery.Kind != WorkRecoveryRenewAuthorization || w.WorkRecovery.TaskID != "active" {
+			t.Fatal("expected renewal before continuation", w.WorkRecovery)
+		}
+		w.ProjectDecision(now.Add(-time.Second), false)
+		if w.WorkRecovery != nil || w.Execution.Error != "Check the last command." || w.Execution.ActiveRunID != "" {
+			t.Fatal("the original failure must remain available for review")
+		}
+	}
+	for _, change := range []func(*WorkItem){
+		func(w *WorkItem) { w.Execution.Status = "queued" },
+		func(w *WorkItem) { w.Execution.Status = "publishing" },
+		func(w *WorkItem) { w.Execution.ActiveRunID = "still-running" },
+		func(w *WorkItem) { w.Execution.TaskID = "earlier" },
+		func(w *WorkItem) { w.Execution = nil },
+		func(w *WorkItem) { w.StopRequested = true },
+		func(w *WorkItem) { w.GitHubDelivery = &GitHubDelivery{Reconcile: true} },
+	} {
+		copy, execution := w, *w.Execution
+		copy.Execution = &execution
+		change(&copy)
+		if recovery := copy.CurrentRecovery(now); recovery != nil {
+			t.Fatal("renewal requires a paused session awaiting review", recovery)
+		}
+	}
+}

@@ -48,6 +48,22 @@ func populateWorkView(ctx context.Context, q *sqlgen.Queries, w *orchestration.W
 		return err
 	}
 	observedAt := time.Now()
+	if s := w.Schedule; s != nil && !s.Paused && w.Status == "waiting" && w.ActiveTaskID == "" {
+		hold, err := q.ScheduleStorageHold(ctx, w.ID)
+		if err != nil {
+			return err
+		}
+		s.StorageHold = hold
+	}
+	if s := w.Schedule; s != nil && !s.Paused && s.Access == "write" && len(s.Dates) > 0 {
+		if due, err := time.Parse(time.RFC3339Nano, s.Dates[0]); err == nil && !due.After(observedAt) {
+			busy, err := q.ScheduleWriterWaiting(ctx, w.ID)
+			if err != nil {
+				return err
+			}
+			s.WaitingForFiles = busy
+		}
+	}
 	candidate := *w
 	awaiting, err := checkWorkCompletion(ctx, q, &candidate, observedAt)
 	if err != nil {

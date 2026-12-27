@@ -47,6 +47,17 @@ func (s *Store) CreateWorkItem(ctx context.Context, room string, in orchestratio
 				return problem("revision_conflict", "Project settings changed. Review the current proposal before starting.")
 			}
 		}
+		// Bind the participant access the owner reviewed inside the same
+		// transaction that freezes its snapshot. Never substitute a writer.
+		if in.ReadOnly {
+			if !in.Start || len(in.ParticipantAgentIDs) != 1 || in.GitHubDelivery != nil || in.PolicyID != "" || in.Follow {
+				return problem("invalid_work_item", "Choose one read-only Agent without automatic follow-up or delivery.")
+			}
+			a, err := q.GetAgent(ctx, in.ParticipantAgentIDs[0])
+			if err != nil || agentRow(a).Access != "read" {
+				return problem("agent_unavailable", "The selected Agent is no longer read-only. Choose another reviewer.")
+			}
+		}
 		out, e = insertWorkItem(ctx, q, room, actorID(ctx), in)
 		if e != nil {
 			return e
@@ -111,7 +122,7 @@ func (s *Store) OperateWorkItem(ctx context.Context, id string, in orchestration
 			return e
 		}
 		// A delivery can require reconciliation without changing the Work revision.
-		if in.IsAnswer() {
+		if in.IsAnswer() || in.Kind == "archive" {
 			if e = populateGitHubDelivery(ctx, q, &w); e != nil {
 				return e
 			}
@@ -144,6 +155,10 @@ func applyWorkChange(ctx context.Context, q *sqlgen.Queries, change *orchestrati
 		return err
 	}
 	switch in.Kind {
+	case "archive":
+		return q.CompactWorkReceipts(ctx, w.ID)
+	case "schedule", "pause_schedule", "resume_schedule", "end_schedule":
+		return applyScheduleChange(ctx, q, change, in, b)
 	case "completion":
 		body, err := json.Marshal(struct {
 			Mode     string `json:"completionMode"`
@@ -184,16 +199,20 @@ func applyWorkChange(ctx context.Context, q *sqlgen.Queries, change *orchestrati
 		return retryGitHubDelivery(ctx, q, w, in.DeliveryRevision)
 	case "repair_delivery":
 		return repairGitHubDelivery(ctx, q, w, in.DeliveryRevision, b)
-	case "answer", "answer_continue":
+	case "input", "answer", "answer_continue":
 		if d.TaskID != "" {
-			return answerWorkExecution(ctx, q, w, in, hash)
+			return addWorkExecutionInput(ctx, q, w, in, hash)
 		}
 		if err := recordWorkHumanAnswer(ctx, q, w, in.Content, !in.RequiresNewTask()); err != nil {
 			return err
 		}
 	}
 	if in.RequiresNewTask() {
-		taskID, err := startWorkExecution(ctx, q, w, orchestration.SessionInput{ParticipantAgentIDs: in.ParticipantAgentIDs, FirstAgentID: in.FirstAgentID}, in.Comment, in.RequestID, hash, b)
+		refs, err := workExecutionFiles(ctx, q, *w, in)
+		if err != nil {
+			return err
+		}
+		taskID, err := startWorkExecution(ctx, q, w, orchestration.SessionInput{References: refs, ParticipantAgentIDs: in.ParticipantAgentIDs, FirstAgentID: in.FirstAgentID}, in.Comment, in.RequestID, hash, b)
 		d.TaskID = taskID
 		return err
 	}
@@ -207,7 +226,7 @@ func commitWorkDecision(ctx context.Context, q *sqlgen.Queries, w *orchestration
 	reason := d.Reason
 	var outcome orchestration.CompletionOutcome
 	switch d.Kind {
-	case "wait":
+	case "schedule", "pause_schedule", "resume_schedule", "end_schedule", "wait", "pause_reminder", "resume_reminder", "next_reminder", "end_reminder":
 		if err := scheduleWorkWait(ctx, q, *w, d.EvaluationID, due); err != nil {
 			return err
 		}
@@ -243,6 +262,10 @@ func commitWorkDecision(ctx context.Context, q *sqlgen.Queries, w *orchestration
 }
 
 func appendWorkDecision(ctx context.Context, q *sqlgen.Queries, w orchestration.WorkItem, d orchestration.WorkDecision) error {
+	return appendWorkDecisionForID(ctx, q, w.ID, d)
+}
+
+func appendWorkDecisionForID(ctx context.Context, q *sqlgen.Queries, workID string, d orchestration.WorkDecision) error {
 	d.ID = newID()
 	d.CreatedAt = now()
 	if d.EvidenceIDs == nil {
@@ -252,7 +275,7 @@ func appendWorkDecision(ctx context.Context, q *sqlgen.Queries, w orchestration.
 	if e != nil {
 		return e
 	}
-	return q.InsertWorkDecision(ctx, sqlgen.InsertWorkDecisionParams{ID: d.ID, WorkItemID: w.ID, Value: string(raw)})
+	return q.InsertWorkDecision(ctx, sqlgen.InsertWorkDecisionParams{ID: d.ID, WorkItemID: workID, Value: string(raw)})
 }
 
 func workNotice(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, kind, text string) error {

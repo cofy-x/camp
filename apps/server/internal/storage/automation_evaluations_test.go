@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -19,9 +20,22 @@ func testRoomAutomationPolicy(t *testing.T, s *Store, actor context.Context, roo
 	}
 	return p
 }
+func sharedRoomThread(t *testing.T, s *Store, actor context.Context, room Room) string {
+	t.Helper()
+	result, err := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: "Shared conversation.", PostOnly: true}, RoomExecution{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result.Message.ID
+}
+
 func sendAutomationDiscussion(t *testing.T, s *Store, actor context.Context, room Room, body string) SendResult {
 	t.Helper()
-	r, e := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), Content: body, RunnerRevision: &room.RunnerRevision}, roomExecution)
+	return sendAutomationReply(t, s, actor, room, "", body)
+}
+func sendAutomationReply(t *testing.T, s *Store, actor context.Context, room Room, root, body string) SendResult {
+	t.Helper()
+	r, e := s.SendMessage(actor, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: root, Content: body, RunnerRevision: &room.RunnerRevision}, roomExecution)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -48,7 +62,7 @@ func TestAutomationClaimSkipsBusyRoomBeforeCandidateLimit(t *testing.T) {
 	// One watched source creates pending events in two source lanes in this
 	// Room, both referring to the same Work as the in-flight timer.
 	for range 101 {
-		sendAutomationDiscussion(t, s, actor, room, "Additional release evidence.")
+		sendAutomationReply(t, s, actor, room, strings.TrimPrefix(work.Watches[0].ThreadKey, room.ID+":"), "Additional release evidence.")
 	}
 	assertScalar(t, s, "SELECT count(*) FROM automation_events WHERE status='pending'", 202)
 	other, err := s.CreateRoom(actor, Room{Name: "Independent requests", ResourceID: room.ResourceID, DefaultAgentID: writer.ID})
@@ -209,14 +223,14 @@ func TestAutomationPostOnlyExplicitRunsAndDailyLimits(t *testing.T) {
 func TestAutomationCancellationRetiresPendingThreadFrontier(t *testing.T) {
 	s, actor, _, room, writer, _ := taskFixture(t)
 	testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
-	sendAutomationDiscussion(t, s, actor, room, "Prepare a document.")
+	source := sendAutomationDiscussion(t, s, actor, room, "Prepare a document.")
 	c := claimAutomation(t, s)
 	if err := s.CompleteAutomationEvaluation(ctx, c.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare document", Reason: "Requested"}); err != nil {
 		t.Fatal(err)
 	}
 	tasks, _ := s.ListRoomTasks(ctx, room.ID)
 	task := tasks[0]
-	sendAutomationDiscussion(t, s, actor, room, "An old follow-up queued before cancellation.")
+	sendAutomationReply(t, s, actor, room, source.Message.ID, "An old follow-up queued before cancellation.")
 	task, _ = s.GetTask(ctx, task.ID)
 	if _, err := s.OperateTask(actor, task.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: task.Revision}); err != nil {
 		t.Fatal(err)
@@ -224,7 +238,7 @@ func TestAutomationCancellationRetiresPendingThreadFrontier(t *testing.T) {
 	if candidate, err := s.ClaimAutomationEvaluation(ctx, "model-revision", roomBudget); err != nil || candidate != nil {
 		t.Fatal("Cancellation left an old event able to recreate work", candidate, err)
 	}
-	sendAutomationDiscussion(t, s, actor, room, "A genuinely new request after cancellation.")
+	sendAutomationReply(t, s, actor, room, source.Message.ID, "A genuinely new request after cancellation.")
 	if candidate, err := s.ClaimAutomationEvaluation(ctx, "model-revision", roomBudget); err != nil || candidate == nil {
 		t.Fatal(candidate, err)
 	}

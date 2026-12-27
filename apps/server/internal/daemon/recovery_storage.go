@@ -9,20 +9,23 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/diskspace"
 	p "github.com/cofy-x/camp/apps/server/internal/runnerprotocol"
 	"golang.org/x/sys/unix"
 )
 
-// sampleRecoveryStorage samples the Mac Runner's retained recovery trees. Reading
+// sampleRecoveryStorage samples private sessions and retained workspaces. Reading
 // metadata never grants deletion authority or changes execution readiness.
 func sampleRecoveryStorage(ctx context.Context, directory string) (*p.StorageHealth, error) {
-	var disk unix.Statfs_t
-	if err := unix.Statfs(directory, &disk); err != nil {
+	free, err := diskspace.Available(directory)
+	if err != nil {
 		return nil, err
 	}
-	free := int64(disk.Bavail) * int64(disk.Bsize)
 	retained, complete := recoveryBytes(ctx, directory, 20_000)
-	budget, minFree := int64(10<<30), int64(2<<30)
+	return storageHealth(free, retained, complete)
+}
+func storageHealth(free, retained int64, complete bool) (*p.StorageHealth, error) {
+	budget, minFree := int64(10<<30), diskspace.MinimumFree
 	value := &p.StorageHealth{
 		Schema:              1,
 		ObservedAt:          time.Now().UTC().Format(time.RFC3339Nano),
@@ -57,8 +60,9 @@ func sampleRecoveryStorage(ctx context.Context, directory string) (*p.StorageHea
 	return value, nil
 }
 
-// Read small batches so a directory with many files cannot consume the
-// monitor's entire entry budget before the first cancellation check.
+// Walk depth first so a large number of session roots still yields a useful
+// lower bound. Both trees share a time and entry budget. Limit open handles
+// even for an unusually deep retained workspace.
 func recoveryBytes(ctx context.Context, directory string, limit int) (int64, bool) {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
@@ -66,45 +70,42 @@ func recoveryBytes(ctx context.Context, directory string, limit int) (int64, boo
 	}
 	defer root.Close()
 	var total int64
-	pending := []string{"native-recovery"}
-	for len(pending) > 0 {
-		if ctx.Err() != nil {
-			return total, false
+	var walk func(string, int) bool
+	walk = func(name string, depth int) bool {
+		if ctx.Err() != nil || depth >= 64 {
+			return false
 		}
-		name := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
 		dir, err := root.OpenFile(name, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
 		if err != nil {
-			return total, name == "native-recovery" && errors.Is(err, fs.ErrNotExist)
+			return depth == 0 && errors.Is(err, fs.ErrNotExist)
 		}
+		defer dir.Close()
 		for {
 			items, readErr := dir.ReadDir(128)
 			for _, item := range items {
-				if limit == 0 || ctx.Err() != nil {
-					dir.Close()
-					return total, false
+				if limit <= 0 || ctx.Err() != nil {
+					return false
 				}
 				limit--
 				child := filepath.Join(name, item.Name())
 				info, err := root.Lstat(child)
 				if err != nil {
-					dir.Close()
-					return total, false
+					return false
 				}
 				if info.IsDir() {
-					pending = append(pending, child)
+					if !walk(child, depth+1) {
+						return false
+					}
 				} else if info.Mode().IsRegular() {
 					total += info.Size()
 				}
 			}
 			if readErr != nil {
-				dir.Close()
-				if readErr != io.EOF {
-					return total, false
-				}
-				break
+				return readErr == io.EOF
 			}
 		}
 	}
-	return total, true
+	workspaces := walk("native-recovery", 0)
+	sessions := walk("sessions", 0)
+	return total, workspaces && sessions
 }

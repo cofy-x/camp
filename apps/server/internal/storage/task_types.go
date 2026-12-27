@@ -29,24 +29,25 @@ type TaskInput struct {
 // authorization. Shared-resource publication is a separate durable transition.
 type CollaborationTask struct {
 	orchestration.TaskState
-	WorkItemID                 string            `json:"workItemId"`
-	WorkItemCompletionCriteria string            `json:"workItemCompletionCriteria,omitempty"`
-	ID                         string            `json:"id"`
-	RoomID                     string            `json:"roomId"`
-	ThreadRootID               string            `json:"threadRootId"`
-	OriginMessageID            string            `json:"originMessageId"`
-	SourceEventID              string            `json:"sourceEventId,omitempty"`
-	AutomationSourceEventID    string            `json:"automationSourceEventId,omitempty"`
-	AutomationPolicyID         string            `json:"automationPolicyId,omitempty"`
-	AutomationPolicyRevision   int64             `json:"automationPolicyRevision,omitempty"`
-	AutomationScope            string            `json:"automationScope,omitempty"`
-	ResourceID                 string            `json:"resourceId"`
-	RequestedByUserID          string            `json:"requestedByUserId"`
-	Goal                       string            `json:"goal"`
-	Participants               []TaskParticipant `json:"participants"`
-	Inputs                     []TaskInput       `json:"inputs,omitempty"`
-	Environment                json.RawMessage   `json:"environment"`
-	References                 []Reference       `json:"references"`
-	CreatedAt                  string            `json:"createdAt"`
-	UpdatedAt                  string            `json:"updatedAt"`
+	Schedule                   *orchestration.ScheduleRef `json:"schedule,omitempty"`
+	WorkItemID                 string                     `json:"workItemId"`
+	WorkItemCompletionCriteria string                     `json:"workItemCompletionCriteria,omitempty"`
+	ID                         string                     `json:"id"`
+	RoomID                     string                     `json:"roomId"`
+	ThreadRootID               string                     `json:"threadRootId"`
+	OriginMessageID            string                     `json:"originMessageId"`
+	SourceEventID              string                     `json:"sourceEventId,omitempty"`
+	AutomationSourceEventID    string                     `json:"automationSourceEventId,omitempty"`
+	AutomationPolicyID         string                     `json:"automationPolicyId,omitempty"`
+	AutomationPolicyRevision   int64                      `json:"automationPolicyRevision,omitempty"`
+	AutomationScope            string                     `json:"automationScope,omitempty"`
+	ResourceID                 string                     `json:"resourceId"`
+	RequestedByUserID          string                     `json:"requestedByUserId"`
+	Goal                       string                     `json:"goal"`
+	Participants               []TaskParticipant          `json:"participants"`
+	Inputs                     []TaskInput                `json:"inputs,omitempty"`
+	Environment                json.RawMessage            `json:"environment"`
+	References                 []Reference                `json:"references"`
+	CreatedAt                  string                     `json:"createdAt"`
+	UpdatedAt                  string                     `json:"updatedAt"`
 }

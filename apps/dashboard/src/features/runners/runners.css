@@ -170,12 +170,13 @@
   border-top: 1px solid var(--p9-shadow);
   box-shadow: 0 -1px #fff;
 }
-.camp-runner-connect label {
+.camp-runner-connect form > label,
+.camp-runner-code > label {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.camp-runner-connect input {
+.camp-runner-connect form input {
   width: 100%;
   max-width: 320px;
 }
@@ -295,4 +296,8 @@
   .camp-runner-facts {
     gap: 8px 12px;
   }
+}
+
+.camp-runner-next-step > .p9-button {
+  margin: 4px 12px 4px 0;
 }

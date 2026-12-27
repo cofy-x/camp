@@ -140,6 +140,20 @@ export async function remoteBrowserEnvironment(
           running.kill('SIGTERM');
           await exited;
         },
+        async changeSlots(count: number) {
+          const setup = launch([
+            'runner',
+            'setup',
+            '--data-dir',
+            data,
+            '--slots',
+            String(count),
+          ]);
+          const done = once(setup, 'exit');
+          setup.stdin?.end();
+          const [code] = await done;
+          expect(code).toBe(0);
+        },
         start() {
           running = launch(['runner', 'run', '--data-dir', data]);
         },

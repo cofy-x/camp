@@ -197,6 +197,9 @@ func createTaskTx(ctx context.Context, q *sqlgen.Queries, w orchestration.WorkIt
 	if e != nil {
 		return out, e
 	}
+	if e = validateReferencesInput(in.References); e != nil {
+		return out, e
+	}
 	refs, e := snapshotReferences(ctx, q, roomID, in.References)
 	if e != nil {
 		return out, e
@@ -322,6 +325,15 @@ func (s *Store) operateTask(ctx context.Context, id, action string, in orchestra
 		if e != nil {
 			return e
 		}
+		if in.AddTurns > 0 || in.AddModelRequests > 0 || in.RefreshModelSettings || len(in.ParticipantAgentIDs) > 0 {
+			w, err := getWorkItem(ctx, q, out.WorkItemID)
+			if err != nil {
+				return err
+			}
+			if w.Schedule != nil {
+				return problem("invalid_work_item", "End the schedule before changing a run’s allowance, model or participants.")
+			}
+		}
 		kind := orchestration.Kind("task." + action)
 		command := orchestration.TaskCommand{
 			Kind: kind, Operation: in, CurrentModel: model,
@@ -370,9 +382,7 @@ func applyTaskCommand(ctx context.Context, q *sqlgen.Queries, t *CollaborationTa
 		}
 	}
 	if round := plan.Round; round != nil {
-		if err := enqueueTaskRound(ctx, q, t, round.AgentID, round.Instruction); err != nil {
-			return "", err
-		}
+		return messageID, saveQueuedTask(ctx, q, t, *round)
 	}
 	return messageID, saveTask(ctx, q, t)
 }

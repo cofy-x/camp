@@ -288,6 +288,74 @@ func TestWorkDesktopRetainsExactExecutionQuestionAndSavedResult(t *testing.T) {
 	}
 }
 
+func TestScheduledWorkFiltersBeforePagingAndIncludesPausedSeries(t *testing.T) {
+	f := newTestSchedule(t)
+	f.authorize(t)
+	f.decide(t, "pause_schedule")
+	newItem := func(goal string) orchestration.WorkItem {
+		t.Helper()
+		w, err := f.s.CreateWorkItem(f.owner, f.w.RoomID, orchestration.WorkItemInput{RequestID: newID(), Goal: goal}, f.b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	next := *f
+	next.w = newItem("Inventory report")
+	next.authorize(t)
+	// A newer reminder and a schedule outside the search must not consume a page.
+	reminder := newItem("Inventory reminder")
+	decideTestWork(t, f.s, f.owner, reminder, orchestration.WorkItemOperation{
+		Kind: "wait", WaitCondition: "Review inventory", ResumeAt: f.req.ResumeAt, Repeat: "daily", TimeZone: "UTC",
+	})
+	unrelated := *f
+	unrelated.w = newItem("Reconcile payments")
+	if _, err := f.s.OperateWorkItem(f.owner, unrelated.w.ID, unrelated.reviewed(t), f.b); err != nil {
+		t.Fatal(err)
+	}
+	opts := WorkListOptions{RoomID: f.w.RoomID, Query: "inventory", View: "scheduled", Limit: 1}
+	if got, err := f.s.ListWorkItems(f.other, opts); err != nil || len(got.Items) != 0 {
+		t.Fatal("another owner's schedule leaked into My Work", got, err)
+	}
+	first, err := f.s.ListWorkItems(f.owner, opts)
+	if err != nil || !first.HasMore || first.NextCursor == "" || len(first.Items) != 1 || first.Items[0].ID != next.w.ID {
+		t.Fatal("expected the matching waiting schedule", first, err)
+	}
+	opts.Cursor = first.NextCursor
+	_, err = f.s.ListWorkItems(f.other, opts)
+	requireCode(t, err, "invalid_page")
+	changed := opts
+	changed.View = "active"
+	_, err = f.s.ListWorkItems(f.owner, changed)
+	requireCode(t, err, "invalid_page")
+	second, err := f.s.ListWorkItems(f.owner, opts)
+	if err != nil || second.HasMore || len(second.Items) != 1 || second.Items[0].ID != f.w.ID ||
+		second.Items[0].Schedule == nil || !second.Items[0].Schedule.Paused {
+		t.Fatal("expected only the paused schedule on the second page", second, err)
+	}
+}
+
+func TestScheduledWorkUsesCurrentSeriesAcrossStateChanges(t *testing.T) {
+	for _, blocked := range []bool{false, true} {
+		f := newTestSchedule(t)
+		f.authorize(t)
+		if blocked {
+			f.b.Model = "changed-model"
+		}
+		f.fire(t, f.first)
+		opts := WorkListOptions{Scope: "team", View: "scheduled"}
+		page, err := f.s.ListWorkItems(f.owner, opts)
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID != f.w.ID || page.Items[0].Schedule == nil ||
+			page.Items[0].NeedsYou != blocked || (page.Items[0].ActiveTaskID == "") != blocked {
+			t.Fatal("a blocked or running schedule was lost", page, err)
+		}
+		f.decide(t, "end_schedule")
+		if page, err = f.s.ListWorkItems(f.owner, opts); err != nil || len(page.Items) != 0 {
+			t.Fatal("an ended series stayed visible", page, err)
+		}
+	}
+}
+
 func TestFollowableWorkSelectsManagedActiveSessionsBeforePaging(t *testing.T) {
 	s, admin, member, room, writer, _ := taskFixture(t)
 	owned := createIntentWork(t, s, member, room, writer, true)

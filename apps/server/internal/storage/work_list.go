@@ -16,6 +16,9 @@ const workListCursorBytes = 2048
 
 // WorkListItem contains current navigation facts, never a grant or audit history.
 type WorkListItem struct {
+	ArchivedAt      string                             `json:"archivedAt,omitempty"`
+	Schedule        *orchestration.WorkSchedule        `json:"schedule,omitempty"`
+	DispatchPaused  bool                               `json:"dispatchPaused,omitempty"`
 	CompletionWait  orchestration.WorkCompletionWait   `json:"completionWait,omitempty"`
 	CurrentDecision *orchestration.WorkCurrentDecision `json:"currentDecision"`
 	GitHubDelivery  *orchestration.GitHubDelivery      `json:"githubDelivery,omitempty"`
@@ -44,12 +47,13 @@ type WorkListPage struct {
 }
 
 type WorkListOptions struct {
-	Scope  string
-	View   string
-	RoomID string
-	Query  string
-	Cursor string
-	Limit  int
+	WaitingReason func(runID string) string
+	Scope         string
+	View          string
+	RoomID        string
+	Query         string
+	Cursor        string
+	Limit         int
 }
 
 type workListCursor struct {
@@ -76,7 +80,7 @@ func decodeWorkListCursor(raw string, expected workListCursor) (workListCursor, 
 		out.Before <= 0 || out.Through < out.Before || out.Priority < 0 || out.Priority > 1 {
 		return workListCursor{}, invalid
 	}
-	if out.View == "done" {
+	if out.View == "done" || out.View == "archived" {
 		stamp, err := time.Parse(time.RFC3339Nano, out.UpdatedAt)
 		if err != nil || stamp.UTC().Format(time.RFC3339Nano) != out.UpdatedAt {
 			return workListCursor{}, invalid
@@ -104,7 +108,12 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 	if options.Limit == 0 {
 		options.Limit = 20
 	}
-	if (options.Scope != "mine" && options.Scope != "team") || (options.View != "active" && options.View != "needs_you" && options.View != "done" && options.View != "all" && options.View != "followable") || options.Limit < 1 || options.Limit > 20 || len(options.RoomID) > 128 {
+	validView := false
+	switch options.View {
+	case "active", "needs_you", "scheduled", "done", "archived", "all", "followable":
+		validView = true
+	}
+	if (options.Scope != "mine" && options.Scope != "team") || !validView || options.Limit < 1 || options.Limit > 20 || len(options.RoomID) > 128 {
 		return out, problem("invalid_page", "Choose a Work view and scope, and at most 20 items.")
 	}
 	query := strings.TrimSpace(options.Query)
@@ -138,11 +147,7 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 		if page.Through > frontier {
 			return problem("invalid_page", "The Work cursor exceeds its retained frontier.")
 		}
-		rows, err := q.WorkListPage(ctx, sqlgen.WorkListPageParams{
-			ActorID: actor.ID, Scope: page.Scope, RoomID: page.RoomID, View: page.View, SearchText: page.Query,
-			ThroughSeq: page.Through, BeforeTime: page.UpdatedAt, BeforePriority: page.Priority,
-			BeforeSeq: page.Before, PageLimit: int64(options.Limit + 1),
-		})
+		rows, err := page.rows(ctx, q, int64(options.Limit+1))
 		if err != nil {
 			return err
 		}
@@ -162,7 +167,10 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 			if err = populateWorkView(ctx, q, &item); err != nil {
 				return err
 			}
-			fits, err := budget.append(WorkListItem{CompletionWait: item.CompletionWait, CurrentDecision: item.CurrentDecision, GitHubDelivery: item.GitHubDelivery, Seq: item.Seq, ID: item.ID, RoomID: item.RoomID, RoomName: row.RoomName, OwnerUserID: item.OwnerUserID, Goal: item.Goal, Status: item.Status, Revision: item.Revision, DueAt: item.DueAt, WorkRecovery: item.WorkRecovery, ActiveTaskID: item.ActiveTaskID, Execution: item.Execution, Result: item.Result, NeedsYou: row.NeedsYou == 1, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt})
+			if options.WaitingReason != nil && item.Execution != nil && item.Execution.Status == "queued" {
+				item.Execution.WaitingReason = options.WaitingReason(item.Execution.ActiveRunID)
+			}
+			fits, err := budget.append(WorkListItem{ArchivedAt: item.ArchivedAt, Schedule: item.Schedule, DispatchPaused: item.DispatchPaused, CompletionWait: item.CompletionWait, CurrentDecision: item.CurrentDecision, GitHubDelivery: item.GitHubDelivery, Seq: item.Seq, ID: item.ID, RoomID: item.RoomID, RoomName: row.RoomName, OwnerUserID: item.OwnerUserID, Goal: item.Goal, Status: item.Status, Revision: item.Revision, DueAt: item.DueAt, WorkRecovery: item.WorkRecovery, ActiveTaskID: item.ActiveTaskID, Execution: item.Execution, Result: item.Result, NeedsYou: row.NeedsYou == 1, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt})
 			if err != nil {
 				return err
 			}
@@ -171,7 +179,7 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 				break
 			}
 			page.Before, page.Priority = item.Seq, row.NeedsYou
-			if page.View == "done" {
+			if page.View == "done" || page.View == "archived" {
 				page.UpdatedAt = row.UpdatedAt
 			}
 		}
@@ -181,4 +189,25 @@ func (s *Store) ListWorkItems(ctx context.Context, options WorkListOptions) (out
 		return nil
 	})
 	return
+}
+
+func (p workListCursor) rows(ctx context.Context, q *sqlgen.Queries, limit int64) ([]sqlgen.WorkListPageRow, error) {
+	if p.View == "done" || p.View == "archived" {
+		closed, err := q.ClosedWorkListPage(ctx, sqlgen.ClosedWorkListPageParams{
+			ActorID: p.Actor, Scope: p.Scope, Archived: boolInt(p.View == "archived"), RoomID: p.RoomID, SearchText: p.Query,
+			ThroughSeq: p.Through, BeforeTime: p.UpdatedAt, BeforeSeq: p.Before, PageLimit: limit,
+		})
+		if err != nil {
+			return nil, err
+		}
+		rows := make([]sqlgen.WorkListPageRow, len(closed))
+		for i, row := range closed {
+			rows[i] = sqlgen.WorkListPageRow(row)
+		}
+		return rows, nil
+	}
+	return q.WorkListPage(ctx, sqlgen.WorkListPageParams{
+		ActorID: p.Actor, Scope: p.Scope, View: p.View, RoomID: p.RoomID, SearchText: p.Query,
+		ThroughSeq: p.Through, BeforeSeq: p.Before, BeforePriority: p.Priority, PageLimit: limit,
+	})
 }

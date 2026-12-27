@@ -133,7 +133,7 @@ func TestWorkExpiryTakesPrecedenceAndPreservesUnresolvedAllowance(t *testing.T) 
 	}
 	assertCurrentWorkRecovery(t, s, actor, w.ID, orchestration.WorkRecoveryRenewAuthorization)
 	for range 2 {
-		if err := s.FireWorkItemTimers(ctx); err != nil {
+		if err := s.FireWorkItemTimers(ctx, orchestration.ExecutionBudget{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -184,6 +184,29 @@ func TestStableTaskReconciliationDoesNotWakeReadersButExpiryDoes(t *testing.T) {
 	default:
 		t.Fatal("committed revocation did not wake live readers")
 	}
+	current, err := s.GetCurrentWorkItem(actor, w.ID)
+	if err != nil || current.WorkRecovery == nil || current.WorkRecovery.Kind != orchestration.WorkRecoveryRenewAuthorization ||
+		current.WorkRecovery.TaskID != w.ActiveTaskID || current.Execution == nil || current.Execution.Status != "needs_attention" {
+		t.Fatal("expired paused session did not offer renewal", current.WorkRecovery, err)
+	}
+	list, err := s.ListWorkItems(actor, WorkListOptions{View: "needs_you", RoomID: room.ID})
+	if err != nil || len(list.Items) != 1 || list.Items[0].WorkRecovery == nil || *list.Items[0].WorkRecovery != *current.WorkRecovery {
+		t.Fatal("Work list lost active renewal", err)
+	}
+	page := attentionFor(t, s, actor, AttentionOptions{RoomID: room.ID, Kind: "exception"})
+	if len(page.Items) != 1 || page.Items[0].WorkRecovery == nil || *page.Items[0].WorkRecovery != *current.WorkRecovery ||
+		page.Items[0].Summary != current.WorkRecovery.Message {
+		t.Fatal("Inbox lost active renewal")
+	}
+	renewed := decideTestWork(t, s, actor, current, orchestration.WorkItemOperation{
+		Kind: "authorize", ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano), Budget: &current.Budget,
+	})
+	if renewed.WorkRecovery != nil || renewed.ActiveTaskID != w.ActiveTaskID || renewed.Execution == nil ||
+		renewed.Execution.ActiveRunID != "" || renewed.Execution.Status != "needs_attention" || renewed.Execution.Error != current.Execution.Error {
+		t.Fatal("renewal must preserve the interrupted session for explicit review")
+	}
+	assertScalar(t, s, "SELECT count(*) FROM runs", 1)
+	assertScalar(t, s, "SELECT count(*) FROM run_attempts", 0)
 }
 
 func TestWorkRecoveryUsesRecordedCauseAndKeepsReceipts(t *testing.T) {

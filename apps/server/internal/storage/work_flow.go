@@ -156,59 +156,106 @@ func scheduleWorkWait(ctx context.Context, q *sqlgen.Queries, w orchestration.Wo
 
 // Timer expiry commits a unique firing fact and receipt in the same transaction.
 // Restart can rescan safely; changing the wait cancels its prior timer first.
-func (s *Store) FireWorkItemTimers(ctx context.Context) error {
-	// Check due work without a writer transaction or waking live readers during
-	// idle scans. The transaction below rechecks both deadlines and timers.
-	at := now()
+func (s *Store) FireWorkItemTimers(ctx context.Context, b orchestration.ExecutionBudget) error {
+	return s.fireWorkItemTimersAt(ctx, b, time.Now().UTC())
+}
+
+// Roll back a stale or deferred candidate without waking workspace readers.
+var errWorkTimerDeferred = errors.New("work timer is no longer ready")
+
+func (s *Store) fireWorkItemTimersAt(ctx context.Context, b orchestration.ExecutionBudget, observed time.Time) error {
+	if err := s.observeSpace(ctx); err != nil {
+		return err
+	}
+	// The read-only scan is bounded. Each candidate gets one attempt per scan,
+	// so a failed receipt cannot repeatedly roll back unrelated admissions.
+	at := observed.UTC().Format(time.RFC3339Nano)
 	due, err := s.queries().DueWorkTimers(ctx, at)
 	if err != nil {
 		return err
 	}
-	if len(due) == 0 {
-		expired, err := s.queries().ExpiredWorkItems(ctx, at)
-		if err != nil || len(expired) == 0 {
+	expired, err := s.queries().ExpiredWorkItems(ctx, at)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	process := func(fn func(*sql.Tx) error) error {
+		err := s.transaction(ctx, fn)
+		if err == nil || errors.Is(err, errWorkTimerDeferred) {
+			return nil
+		}
+		// Writer acquisition already has a bounded retry. Do not repeat that
+		// wait for every candidate while another process holds the database.
+		if ctx.Err() != nil || sqliteBusy(err) {
+			return err
+		}
+		failures = append(failures, err)
+		return nil
+	}
+	for _, candidate := range expired {
+		if err = process(func(tx *sql.Tx) error {
+			return expireWorkItem(ctx, sqlgen.New(tx), candidate, observed)
+		}); err != nil {
 			return err
 		}
 	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
-		q := sqlgen.New(tx)
-		if e := expireWorkItems(ctx, q); e != nil {
-			return e
+	for _, candidate := range due {
+		if err = process(func(tx *sql.Tx) error {
+			return s.fireWorkItemTimer(ctx, tx, candidate, b, observed)
+		}); err != nil {
+			return err
 		}
-		rows, e := q.DueWorkTimers(ctx, now())
-		if e != nil {
-			return e
+	}
+	return errors.Join(failures...)
+}
+
+func (s *Store) fireWorkItemTimer(ctx context.Context, tx *sql.Tx, candidate sqlgen.WorkItemTimer, b orchestration.ExecutionBudget, observed time.Time) error {
+	q := sqlgen.New(tx)
+	// Expiry, a competing scan or a user edit can replace a timer even when
+	// the replacement is due at exactly the same instant.
+	timer, err := q.PendingWorkTimer(ctx, candidate.WorkItemID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errWorkTimerDeferred
+	}
+	if err != nil {
+		return err
+	}
+	if timer.ID != candidate.ID || timer.DueAt != candidate.DueAt {
+		return errWorkTimerDeferred
+	}
+	w, err := getWorkItem(ctx, q, timer.WorkItemID)
+	if err != nil {
+		return err
+	}
+	// Only the deadline receipt can retire an expired wait. Its transaction
+	// may have failed or the item may be beyond this scan's deadline limit.
+	if w.Expired(observed) {
+		return errWorkTimerDeferred
+	}
+	if w.Schedule != nil {
+		// Earlier admissions in the same batch may have crossed the floor.
+		if s.serverHeld() {
+			return errWorkTimerDeferred
 		}
-		for _, timer := range rows {
-			w, e := getWorkItem(ctx, q, timer.WorkItemID)
-			if e != nil {
-				return e
-			}
-			status, due := w.FireFollowUp(time.Now())
-			if !due {
-				if e = q.CancelWorkTimers(ctx, w.ID); e != nil {
-					return e
-				}
-				continue
-			}
-			ev := orchestration.SourceEvent{ID: "timer:" + timer.ID, RoomID: w.RoomID, SourceID: "timer", ThreadKey: "workitem:" + w.ID, WorkItemID: w.ID, CausationID: timer.ID, Kind: "timer.fired", ActorKind: "system", ActorID: "timer", Content: "Follow-up is due. Waiting condition: " + timer.Condition, OccurredAt: now(), Status: status}
-			if e = insertWorkFact(ctx, q, &w, ev); e != nil {
-				return e
-			}
-			if e = q.FireWorkTimer(ctx, sqlgen.FireWorkTimerParams{ID: timer.ID, EventID: ev.ID}); e != nil {
-				return e
-			}
-			if status == "context" {
-				if e = workNotice(ctx, q, &w, "work_item_attention", ev.Content); e != nil {
-					return e
-				}
-			}
-			if e = saveWorkItem(ctx, q, &w); e != nil {
-				return e
-			}
+		return fireScheduledWork(ctx, tx, q, w, timer, b, observed)
+	}
+	status, due := w.FireFollowUp(observed)
+	if !due {
+		return q.CancelWorkTimers(ctx, w.ID)
+	}
+	ev := orchestration.SourceEvent{ID: "timer:" + timer.ID, RoomID: w.RoomID, SourceID: "timer", ThreadKey: "workitem:" + w.ID, WorkItemID: w.ID, CausationID: timer.ID, Kind: "timer.fired", ActorKind: "system", ActorID: "timer", Content: "Follow-up is due. Waiting condition: " + timer.Condition, OccurredAt: now(), Status: status}
+	if err = insertWorkFact(ctx, q, &w, ev); err != nil {
+		return err
+	}
+	if err = q.FireWorkTimer(ctx, sqlgen.FireWorkTimerParams{ID: timer.ID, EventID: ev.ID}); err != nil {
+		return err
+	}
+	if status == "context" {
+		if err = workNotice(ctx, q, &w, "work_item_attention", ev.Content); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	return saveWorkItem(ctx, q, &w)
 }
 
 func chargeWorkEvaluation(ctx context.Context, q *sqlgen.Queries, c *orchestration.Candidate) error {

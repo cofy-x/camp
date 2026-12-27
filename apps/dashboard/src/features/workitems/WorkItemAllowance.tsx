@@ -66,6 +66,7 @@ export function WorkItemAllowance({
   const focused = modelRequestsOnly && !fullDraft && !hasOtherEdits;
   const expiryEdited =
     values.expiryEdited && localExpiry !== currentLocalExpiry;
+  const renewing = item.workRecovery?.kind === 'renew_authorization';
   const disabled =
     readOnly ||
     !contextReady ||
@@ -76,7 +77,11 @@ export function WorkItemAllowance({
   const stale = values.revision !== item.revision;
   const hasChanges =
     changedLimits.length > 0 || expiryEdited || Boolean(values.reason?.trim());
-  const cannotSave = disabled || stale || !hasChanges;
+  const cannotSave =
+    disabled ||
+    stale ||
+    !hasChanges ||
+    (renewing && (!expiryEdited || !(Date.parse(localExpiry) > Date.now())));
   const clearDraft = draft.setValue;
   const problem =
     draft.error || (draft.comparison ? 'Review your allowance draft.' : '');
@@ -126,6 +131,12 @@ export function WorkItemAllowance({
             className={focused ? 'work-allowance-limits' : undefined}
             disabled={disabled}
           >
+            {renewing && (
+              <p id={resumeHintId}>
+                Choose a future expiry. Saving these limits does not restart
+                work.
+              </p>
+            )}
             <WorkBudgetEditor
               value={values.budget}
               onChange={(budget) => edit({ budget })}
@@ -137,7 +148,12 @@ export function WorkItemAllowance({
               <input
                 id={expiryId}
                 aria-describedby={
-                  expiryEdited ? `${expiryId}-current` : undefined
+                  [
+                    renewing && resumeHintId,
+                    expiryEdited && `${expiryId}-current`,
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined
                 }
                 className="p9-field"
                 type="datetime-local"
@@ -175,7 +191,7 @@ export function WorkItemAllowance({
             >
               Save allowance
             </Button>
-            {modelRequestsOnly && (
+            {modelRequestsOnly && !renewing && (
               <p id={resumeHintId}>Continue work after saving.</p>
             )}
           </div>

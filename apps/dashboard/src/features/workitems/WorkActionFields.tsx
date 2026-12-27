@@ -1,4 +1,5 @@
 import { useWorkFieldFocus } from './useWorkFieldFocus';
+import { ReminderDates } from './WorkReminders';
 import { useId } from 'react';
 import { Checkbox, Select } from '@cofy-x/camp-platinum';
 import type { AutomationPolicy } from '../automation/api';
@@ -63,6 +64,28 @@ export function WorkActionFields({
     : 'The reminder will appear in your Inbox.';
 
   switch (intent) {
+    case 'input':
+      return (
+        <>
+          <label htmlFor={contentId}>Instruction for the next turn</label>
+          <textarea
+            id={contentId}
+            className="p9-field work-answer-field"
+            rows={3}
+            required
+            maxLength={8192}
+            value={values.instruction ?? ''}
+            onChange={(event) => edit({ instruction: event.target.value })}
+          />
+          <p>
+            The current turn can finish. The next turn uses the remaining
+            allowance.
+            {item.dispatchPaused && ' Resume work when ready.'}
+            {item.schedule &&
+              ' This instruction applies to the current run only.'}
+          </p>
+        </>
+      );
     case 'answer_continue':
     case 'answer':
       return (
@@ -150,6 +173,36 @@ export function WorkActionFields({
               }}
             />
           </label>
+          {!item.policyId && !item.usage.tasks && (
+            <>
+              <Select
+                label="Repeat"
+                value={values.repeat ?? ''}
+                onChange={(event) =>
+                  edit({
+                    repeat:
+                      event.target.value === 'daily' ||
+                      event.target.value === 'weekly'
+                        ? event.target.value
+                        : undefined,
+                  })
+                }
+              >
+                <option value="">Once</option>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+              </Select>
+              {values.repeat && (
+                <ReminderDates
+                  item={item}
+                  zone={action.timeZone}
+                  preview={action.reminderPreview}
+                  eligible={action.futureReminder}
+                />
+              )}
+              {item.reminder && <p>Saving replaces the current series.</p>}
+            </>
+          )}
           <div className="automation-input">
             <label htmlFor={waitConditionId}>Waiting for (optional)</label>
             <textarea
@@ -275,9 +328,11 @@ export function WorkActionFields({
               {action.active
                 ? 'Stop the current session and cancel this work?'
                 : 'Cancel this work?'}{' '}
-              {(item.policyId ||
-                item.timers?.some((timer) => timer.status === 'pending')) &&
-                'Scheduled follow-ups will stop. '}
+              {item.schedule
+                ? 'All future AI runs will be cancelled. '
+                : (item.policyId ||
+                    item.timers?.some((timer) => timer.status === 'pending')) &&
+                  'Scheduled follow-ups will stop. '}
               Saved results remain available.
             </p>
           )}

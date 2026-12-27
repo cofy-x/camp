@@ -49,7 +49,11 @@ The defaults allow a complete coding round without the previous short output and
 
 The Runner receives an expiring, revocable **Attempt-scoped** capability for the Server's HTTPS Messages proxy. It cannot choose an upstream URL. Server resolves the frozen model revision, validates authority/budget and never transparently retries a transmitted request or follows provider redirects. Real keys never reach the Runner. DSH receives only that capability; tools receive neither. A custom Server CA is mounted privately and passed via `NODE_EXTRA_CA_CERTS`; TLS verification stays enabled.
 
-A complete SSE `message_stop` durably ends one request before forwarding its final frame, allowing the next step even if the provider keeps the connection open. Incomplete EOF interrupts the Attempt. WSS control loss and model HTTPS have separate lifetimes within the authorization lease. Server restart interrupts in-flight model streams; daemon restart can upload only fully retained results. Safe diagnostic classifications exclude raw credential-bearing provider errors.
+The Messages proxy waits for inference within the original Attempt deadline. A later call inherits the remaining time. The Server and native relay bound downstream writes separately from the wait for response headers or the next event. Transport failures and cancellation can still interrupt a request. A complete SSE `message_stop` durably ends one request before forwarding its final frame, allowing the next step even if the provider keeps the connection open.
+
+An incomplete response retains its charge and closes model access. A live Task writer with a current lease and draft fence can still return captured files after stopping. Camp requires a committed receipt confirming cleanup before offering those files for inspection. The capture stays separate from accepted checkpoints and shared files. Only explicit continuation can adopt it. The new turn receives the chosen draft and frozen Task inputs. Camp presents the original goal once in the Task brief and asks the model to check for completed steps. This guidance cannot guarantee that a writer will avoid repeating a tool call.
+
+WSS control loss and model HTTPS have separate lifetimes within the authorization lease. Server restart interrupts in-flight model streams. Daemon restart can upload only fully retained results. Safe diagnostic classifications exclude raw credential-bearing provider errors.
 
 ## Event assessment
 

@@ -496,3 +496,14 @@
   width: 100%;
   min-width: 0;
 }
+
+.camp-room-setup p {
+  margin: 0;
+}
+.camp-import-next .camp-room-setup,
+.camp-runner-connect .camp-room-setup {
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--p9-mid);
+  background: #fff;
+}

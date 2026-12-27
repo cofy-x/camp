@@ -92,6 +92,7 @@ export interface TaskRunPage {
 export interface TaskRecoveryRun {
   runId: string;
   commit: string;
+  reviewPath?: string;
   agentName: string;
   fileCount: number;
 }

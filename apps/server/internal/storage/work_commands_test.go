@@ -73,7 +73,7 @@ func TestWorkExpiryMigrationPreservesHumanAuthorityAndOriginalReceipts(t *testin
 	if err != nil || current.ExpiresAt != "2021-02-03T04:05:06Z" || current.CompletionMode != "human" || current.CompletionCriteria != criteria || before != after {
 		t.Fatal("migration changed an original or enlarged a grant", current, err)
 	}
-	if err = s.FireWorkItemTimers(ctx); err != nil {
+	if err = s.FireWorkItemTimers(ctx, orchestration.ExecutionBudget{}); err != nil {
 		t.Fatal(err)
 	}
 	assertScalar(t, s, "SELECT count(*) FROM automation_events WHERE kind='workitem.deadline'", 1)

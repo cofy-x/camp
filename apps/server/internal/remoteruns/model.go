@@ -76,9 +76,15 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(run.TimeoutSeconds)*time.Second)
+	deadline, err := time.Parse(time.RFC3339Nano, a.Deadline)
+	if err != nil || !time.Now().Before(deadline) {
+		machineError(w, 403, "Execution authorization ended.")
+		return
+	}
+	ctx, cancel := context.WithDeadline(r.Context(), deadline)
 	defer cancel()
 	started := time.Now()
+	modelStarted, released := false, false
 	interrupt := func(stage, cause, reason string) {
 		// Provider errors can contain keys, URLs, or generated content. Record
 		// only our own classifications and identifiers for stream diagnostics.
@@ -96,7 +102,10 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 		if cause != "execution_stopped" && cause != "server_shutdown" {
 			_ = m.diagnostics.Record("connection:"+run.RuntimeKey, "error", "The model response was interrupted ("+cause+"); this request was not retried.")
 		}
-		m.modelInterrupted(id, reason)
+		// Interruption owns the durable model slot. Never release it for
+		// reuse if the storage transaction itself fails.
+		modelStarted = false
+		m.modelInterrupted(id, reason, stage != "release")
 	}
 	stopLifetime := context.AfterFunc(m.ctx, cancel)
 	defer stopLifetime()
@@ -117,7 +126,6 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	m.proxyCalls[id][callID] = cancel
 	m.mu.Unlock()
-	modelStarted, released := false, false
 	release := func() error {
 		if released {
 			return nil
@@ -165,19 +173,23 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 		upstream.Header.Set("Anthropic-Beta", beta)
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = 30 * time.Second
+	// Reasoning can delay the first byte or the next event. Use the original
+	// Attempt deadline for both waits. Bound only a blocked downstream write
+	// separately, without leaving a write timer armed during model inference.
+	transport.ResponseHeaderTimeout = 0
 	transport.DisableKeepAlives = true
 	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer transport.CloseIdleConnections()
+	control := http.NewResponseController(w)
+	_ = control.SetWriteDeadline(time.Time{})
 	response, err := client.Do(upstream)
 	if err != nil {
+		_ = control.SetWriteDeadline(time.Now().Add(30 * time.Second))
 		interrupt("connect", modelFailureCause(err), "The model connection ended before a response; the request was not retried.")
 		machineError(w, 502, "The upstream model connection ended. This request was not retried.")
 		return
 	}
 	defer response.Body.Close()
-	control := http.NewResponseController(w)
-	_ = control.SetWriteDeadline(time.Now().Add(30 * time.Second))
 	contentType := response.Header.Get("Content-Type")
 	streaming := strings.Contains(contentType, "text/event-stream")
 	if streaming {
@@ -186,6 +198,7 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		_ = control.SetWriteDeadline(time.Now().Add(30 * time.Second))
 		// Provider errors can contain sensitive connection details. Never expose the
 		// raw upstream error body to a runner or a browser execution log.
 		machineError(w, response.StatusCode, "The configured model provider rejected the request. It was not retried.")
@@ -242,6 +255,7 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 				m.logger.Debug("Remote model response completed", "attempt_id", id, "completion", "message_stop", "elapsed_ms", time.Since(started).Milliseconds())
 				return
 			}
+			_ = control.SetWriteDeadline(time.Time{})
 		}
 		if readErr == io.EOF {
 			if streaming {
@@ -361,13 +375,15 @@ func (s *modelStreamCompletion) feed(chunk []byte) (int, bool) {
 	return 0, false
 }
 
-func (m *Manager) modelInterrupted(id, reason string) {
+func (m *Manager) modelInterrupted(id, reason string, allowCapture bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	a, err := m.store.GetAttempt(ctx, id)
-	if err != nil || a.CancelRequested || a.Phase == "finished" {
-		return
+	// Shutdown cancels proxy calls under the lock before cancelling m.ctx.
+	m.mu.Lock()
+	allowCapture = allowCapture && !m.closed && m.ctx.Err() == nil
+	m.mu.Unlock()
+	if err := m.store.InterruptAttemptModel(ctx, id, reason, allowCapture); err != nil {
+		m.logger.Error("Could not persist model interruption", "attempt_id", id, "code", errorCode(err))
 	}
-	_, _ = m.store.InterruptAttempt(ctx, id, reason)
 	m.Wake()
 }

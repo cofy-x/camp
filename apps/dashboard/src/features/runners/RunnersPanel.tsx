@@ -232,6 +232,7 @@ export function RunnersPanel({
       </div>
       <div className="camp-runners-connect-view" hidden={!connecting}>
         <ConnectRunner
+          runners={runners}
           codesRead={codesRead}
           onConnected={(id) => {
             select(id);
@@ -335,6 +336,12 @@ export function RunnersPanel({
                               ? 'Ready'
                               : 'Last check passed'
                             : 'Needs attention'}
+                    </dd>
+                    <dt>Capacity</dt>
+                    <dd>
+                      {selected.slots
+                        ? `${selected.slots} execution slot${selected.slots === 1 ? '' : 's'}${selected.online ? '' : ' · Last reported'}`
+                        : 'Not reported'}
                     </dd>
                     <dt>Model</dt>
                     <dd>

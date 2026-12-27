@@ -24,12 +24,13 @@ type AutomationEventPage struct {
 }
 
 type AutomationEventQuery struct {
-	Direction string
-	SourceID  string
-	After     int64
-	Before    *int64
-	Through   *int64
-	Limit     int
+	DecisionsOnly bool
+	Direction     string
+	SourceID      string
+	After         int64
+	Before        *int64
+	Through       *int64
+	Limit         int
 }
 
 // AutomationEvents preserves the original ascending admission-history traversal.
@@ -49,6 +50,9 @@ func (s *Store) AutomationActivity(ctx context.Context, room string, in Automati
 	}
 	if (in.Direction == "asc" && in.Before != nil) || (in.Direction == "desc" && in.After != 0) || in.Limit < 0 || in.Limit > 20 {
 		return page, problem("invalid_page", "Choose one event cursor and at most 20 events.")
+	}
+	if in.DecisionsOnly && (in.Direction != "desc" || in.SourceID == "") {
+		return page, problem("invalid_page", "Choose a source in newest-first order to list decisions.")
 	}
 	if in.Limit == 0 {
 		in.Limit = 20
@@ -137,7 +141,7 @@ func readAutomationActivity(ctx context.Context, q *sqlgen.Queries, room string,
 		if in.SourceID == "" {
 			return q.AutomationActivityDescending(ctx, sqlgen.AutomationActivityDescendingParams{RoomID: room, ThroughSeq: through, BeforeSeq: before, PageLimit: limit})
 		}
-		rows, err := q.AutomationActivitySourceDescending(ctx, sqlgen.AutomationActivitySourceDescendingParams{RoomID: room, SourceID: in.SourceID, ThroughSeq: through, BeforeSeq: before, PageLimit: limit})
+		rows, err := q.AutomationActivitySourceDescending(ctx, sqlgen.AutomationActivitySourceDescendingParams{DecisionsOnly: boolInt(in.DecisionsOnly), RoomID: room, SourceID: in.SourceID, ThroughSeq: through, BeforeSeq: before, PageLimit: limit})
 		out := make([]sqlgen.AutomationActivityDescendingRow, len(rows))
 		for i, row := range rows {
 			out[i] = sqlgen.AutomationActivityDescendingRow(row)

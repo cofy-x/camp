@@ -699,3 +699,25 @@ func TestRemoteRunsAndSourceImportsShareRunnerSlots(t *testing.T) {
 		t.Fatal("confirmed source cleanup did not release its runner slot", err)
 	}
 }
+
+func TestUnchangedWriterPreservesResultWithoutPublishing(t *testing.T) {
+	s := testStore(t)
+	actor, _ := teamUsers(t, s)
+	runner, _ := enrollTestRunner(t, s, actor, "alpha")
+	room, writer := remoteTestRoom(t, s, actor, runner)
+	writer.Access = "write"
+	writer, err := s.SaveAgent(actor, writer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, a := prepareTestAttempt(t, s, sendRemoteTestRun(t, s, actor, room, writer, "inspect"))
+	if _, err = s.BeginFinalizing(ctx, a.ID, runner.ID); err != nil {
+		t.Fatal(err)
+	}
+	run.Status, run.ResultCommit = "succeeded", run.BaselineCommit
+	finished, err := s.FinishRemoteRun(ctx, a.ID, runner.ID, "complete", strings.Repeat("f", 64), run, "Verified.", false, true)
+	if err != nil || finished.Published || finished.ResultCommit == "" || finished.ResultCommit != run.BaselineCommit || finished.Status != "succeeded" {
+		t.Fatal("inspection must retain the baseline without a new publication", finished.Status, err)
+	}
+	assertScalar(t, s, "SELECT count(*) FROM resource_publications", 0)
+}

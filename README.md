@@ -4,7 +4,7 @@ Camp is a self-hosted desktop for managing multiple AI jobs on your own machines
 
 The Camp window brings together decisions, running work and recent results, with Runner status at the bottom. Type a goal and press Enter to review it in Work. Use the campfire button or **Desktop** in the Control Strip to return without closing your windows.
 
-- **Work** lets you track a goal yourself or delegate it to an Agent with explicit limits. Check progress, add context or stop work.
+- **Work** lets you track a goal yourself or delegate it to an Agent with explicit limits. Check progress, add context or stop work. [Schedule repeated runs](docs/workflow.md#scheduled-ai-work) with one Agent and a finite allowance.
 - **Inbox** collects questions, reviews and recoverable problems. Answer in context and continue to the next decision.
 - **Files** keeps original sources, private drafts and published versions. Attach a saved version to a work item and reopen it later, even after the shared file changes.
 

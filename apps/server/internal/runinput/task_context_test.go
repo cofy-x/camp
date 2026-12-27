@@ -43,4 +43,22 @@ func TestTaskContextIncludesRoomAndThreadOnlyThroughFrozenCutoff(t *testing.T) {
 	if !strings.Contains(prompt, "The audience is a new teammate.") || !strings.Contains(prompt, "Use plain English.") || strings.Contains(prompt, "This arrived after the round started.") {
 		t.Fatal("task context crossed its frozen boundary", prompt)
 	}
+	if strings.Contains(prompt, "Current request:") || !strings.Contains(prompt, "selected task draft") {
+		t.Fatal("the Room context reissued the original command or misidentified private files")
+	}
+}
+
+func TestTaskBriefDoesNotReissueAnAmendedGoal(t *testing.T) {
+	task := storage.CollaborationTask{
+		Goal: "Write receipt-note.txt.",
+		Inputs: []storage.TaskInput{
+			{Seq: 1, AuthorUserID: "owner", Content: "Only verify the saved file. Do not write it again."},
+		},
+	}
+	run := storage.Run{TaskID: "task", Prompt: task.Goal, TaskInputRevision: 1}
+	brief := TaskBrief(task, run)
+	if strings.Count(brief, task.Goal) != 1 || strings.Contains(brief, "Current handoff:") ||
+		!strings.Contains(brief, task.Inputs[0].Content) || !strings.Contains(brief, "Do not repeat steps") {
+		t.Fatal("recovery must preserve the new instruction without issuing the old command", brief)
+	}
 }

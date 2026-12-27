@@ -31,6 +31,11 @@ func (manager *Manager) CaptureArchive(ctx context.Context, projectID, baseCommi
 	if err := errors.Join(readErr, diffErr); err != nil {
 		return "", files, err
 	}
+	// A writer may only have inspected the files. Keep its verified baseline
+	// without creating an empty revision that invalidates concurrent drafts.
+	if len(files) == 0 {
+		return baseCommit, files, nil
+	}
 	if baseCommit == EmptyRevision {
 		if err := materializeEmptyResource(ctx, repository); err != nil {
 			return "", files, err

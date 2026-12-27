@@ -111,10 +111,12 @@ describe('recorded execution outcomes', () => {
     );
   });
 
-  it('distinguishes shared publication from read-only work without a captured result', () => {
-    expect(
-      runFilesLabel(run({ published: true, resultCommit: 'result' })),
-    ).toBe('Saved to room files');
+  it('distinguishes an unchanged published chat snapshot from edits or read-only work', () => {
+    const reply = run({ published: true, resultCommit: 'result' });
+    expect(runFilesLabel(reply)).toBe('No files changed');
+    expect(runFilesLabel({ ...reply, fileCount: 1 })).toBe(
+      'Saved to room files',
+    );
     expect(
       runFilesLabel(
         run({ agentSnapshot: { ...run().agentSnapshot, access: 'read' } }),

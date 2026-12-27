@@ -15,7 +15,7 @@ func TestAutomationTaskAdmissionRecordsSystemMandateAndFrozenEvidence(t *testing
 	s, actor, _, room, writer, _ := taskFixture(t)
 	policy := testRoomAutomationPolicy(t, s, actor, room, writer, "auto")
 	first := sendAutomationDiscussion(t, s, actor, room, "Prepare the first part of the new document.")
-	second := sendAutomationDiscussion(t, s, actor, room, "Include the second part in the same request.")
+	second := sendAutomationReply(t, s, actor, room, first.Message.ID, "Include the second part in the same request.")
 	candidate := claimAutomation(t, s)
 	assessment := orchestration.Assessment{Outcome: "execute", Goal: "Prepare both parts of the document.", Reason: "Both messages describe the same new goal."}
 	if err := s.CompleteAutomationEvaluation(ctx, candidate.ID, assessment); err != nil {

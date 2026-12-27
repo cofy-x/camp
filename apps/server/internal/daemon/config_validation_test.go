@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -69,5 +70,21 @@ func TestInvalidRunnerCapabilitiesFailBeforeEnrollmentPersistenceOrNetwork(t *te
 	joined, err := joinTestRunner(context.Background(), Config{DataDir: t.TempDir(), ServerURL: server.URL, Executor: "fixture", Sources: valid, Slots: p.MaxSlots}, "valid-token")
 	if err != nil || joined.RunnerID != "runner" || calls.Load() != 1 {
 		t.Fatal("valid boundary capabilities were rejected", err, calls.Load())
+	}
+}
+
+func TestSavedCapacityUsesDefaultOnlyWhenOmitted(t *testing.T) {
+	directory := t.TempDir()
+	for _, tc := range []struct {
+		json string
+		want int
+	}{{`{}`, 1}, {`{"slots":0}`, 0}, {`{"slots":2}`, 2}} {
+		if err := os.WriteFile(filepath.Join(directory, "daemon.json"), []byte(tc.json), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfig(directory)
+		if err != nil || cfg.Slots != tc.want {
+			t.Fatal("loaded capacity", cfg.Slots, err)
+		}
 	}
 }

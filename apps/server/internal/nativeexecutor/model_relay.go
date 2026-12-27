@@ -51,7 +51,8 @@ func openModelRelay(ctx context.Context, baseURL, capability, caFile string) (*m
 		}
 		tlsConfig.RootCAs = roots
 	}
-	transport := &http.Transport{Proxy: nil, TLSClientConfig: tlsConfig, ForceAttemptHTTP2: true, DialContext: (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second, IdleConnTimeout: 30 * time.Second, MaxIdleConnsPerHost: 1}
+	// The enclosing execution context bounds the wait for model inference.
+	transport := &http.Transport{Proxy: nil, TLSClientConfig: tlsConfig, ForceAttemptHTTP2: true, DialContext: (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 30 * time.Second, MaxIdleConnsPerHost: 1}
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
@@ -62,7 +63,7 @@ func openModelRelay(ctx context.Context, baseURL, capability, caFile string) (*m
 		return nil, err
 	}
 	relay := &modelRelay{listener: listener, transport: transport, token: hex.EncodeToString(secret[:])}
-	relay.server = &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	relay.server = &http.Server{BaseContext: func(net.Listener) context.Context { return ctx }, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		auth := r.Header.Get("X-Api-Key")
 		if auth == "" {
@@ -113,7 +114,10 @@ func openModelRelay(ctx context.Context, baseURL, capability, caFile string) (*m
 				if _, err := w.Write(buffer[:n]); err != nil {
 					return
 				}
-				_ = controller.Flush()
+				if err := controller.Flush(); err != nil {
+					return
+				}
+				_ = controller.SetWriteDeadline(time.Time{})
 			}
 			if readErr != nil {
 				return

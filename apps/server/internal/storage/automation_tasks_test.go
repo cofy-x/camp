@@ -23,10 +23,11 @@ func subscribeTaskTest(t *testing.T, s *Store, actor context.Context, task Colla
 func TestAutomationSubscriptionsFanOutIndependentInputsAndFreezeHistory(t *testing.T) {
 	s, admin, _, room, writer, _ := taskFixture(t)
 	first, second := startTask(t, s, admin, room, writer), startTask(t, s, admin, room, writer)
+	root := sharedRoomThread(t, s, admin, room)
 	for _, task := range []CollaborationTask{first, second} {
-		subscribeTaskTest(t, s, admin, task, "room", room.ID+":room")
+		subscribeTaskTest(t, s, admin, task, "room", room.ID+":"+root)
 	}
-	request := SendMessageInput{RequestID: newID(), Content: "New evidence for both collaborations."}
+	request := SendMessageInput{RequestID: newID(), ThreadRootID: root, Content: "New evidence for both collaborations."}
 	result, err := s.SendMessage(admin, room.ID, request, roomExecution)
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +44,7 @@ func TestAutomationSubscriptionsFanOutIndependentInputsAndFreezeHistory(t *testi
 		}
 		inputs = append(inputs, input)
 		for frontier, present := range map[int64]bool{0: false, 1: true} {
-			history, err := s.TaskContextMessages(ctx, room.ID, "", 0, result.Message.Seq, task.ID, frontier)
+			history, err := s.TaskContextMessages(ctx, room.ID, root, 0, result.Message.Seq, task.ID, frontier)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -71,7 +72,7 @@ func TestAutomationSubscriptionsFanOutIndependentInputsAndFreezeHistory(t *testi
 	if _, err = s.db.Exec("CREATE TRIGGER reject_subscription_input BEFORE INSERT ON task_inputs BEGIN SELECT RAISE(ABORT,'reject input'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: "This whole source transaction must roll back."}, roomExecution); err == nil {
+	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: root, Content: "This whole source transaction must roll back."}, roomExecution); err == nil {
 		t.Fatal("source committed without its subscribed inputs")
 	}
 	assertScalar(t, s, "SELECT count(*) FROM messages WHERE content='This whole source transaction must roll back.'", 0)
@@ -80,7 +81,7 @@ func TestAutomationSubscriptionsFanOutIndependentInputsAndFreezeHistory(t *testi
 func TestAutomationSubscriptionReceiptsScopeAndTerminalTask(t *testing.T) {
 	s, admin, member, room, writer, _ := taskFixture(t)
 	task := startTask(t, s, admin, room, writer)
-	in := orchestration.SubscriptionInput{RequestID: newID(), SourceID: "room", ThreadKey: room.ID + ":room", Enabled: true}
+	in := orchestration.SubscriptionInput{RequestID: newID(), SourceID: "room", ThreadKey: room.ID + ":" + task.ThreadRootID, Enabled: true}
 	if _, err := s.SetTaskSubscription(member, task.ID, in); err == nil {
 		t.Fatal("another member managed the subscription")
 	}
@@ -104,7 +105,7 @@ func TestAutomationSubscriptionReceiptsScopeAndTerminalTask(t *testing.T) {
 	if _, err = s.OperateTask(admin, task.ID, "cancel", orchestration.TaskOperation{RequestID: newID(), Revision: state.Revision}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: "Cancelled tasks cannot be resumed by subscribed discussion."}, roomExecution); err != nil {
+	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: task.ThreadRootID, Content: "Cancelled tasks cannot be resumed by subscribed discussion."}, roomExecution); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = s.GetTask(ctx, task.ID)
@@ -120,7 +121,7 @@ func TestAutomationSubscriptionReceiptsScopeAndTerminalTask(t *testing.T) {
 func TestTaskSubscriptionSharesRevisionsWithWorkWatch(t *testing.T) {
 	s, admin, _, room, writer, _ := taskFixture(t)
 	task := startTask(t, s, admin, room, writer)
-	request := orchestration.SubscriptionInput{RequestID: newID(), SourceID: "room", ThreadKey: room.ID + ":room", Enabled: true}
+	request := orchestration.SubscriptionInput{RequestID: newID(), SourceID: "room", ThreadKey: room.ID + ":" + task.ThreadRootID, Enabled: true}
 	original, err := s.SetTaskSubscription(admin, task.ID, request)
 	if err != nil {
 		t.Fatal(err)
@@ -272,7 +273,7 @@ func TestAutomationTaskCreationUsesSponsorAndFiniteGrantWithoutHumanAuthorship(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	event := orchestration.SourceEvent{ID: "room:" + message.Message.ID, RoomID: room.ID, SourceID: "room", ThreadKey: room.ID + ":room", MessageID: message.Message.ID, Content: message.Message.Content, ActorKind: "user", ActorID: owner.ID, OccurredAt: now()}
+	event := orchestration.SourceEvent{ID: "room:" + message.Message.ID, RoomID: room.ID, SourceID: "room", ThreadKey: room.ID + ":" + message.Message.ID, MessageID: message.Message.ID, Content: message.Message.Content, ActorKind: "user", ActorID: owner.ID, OccurredAt: now()}
 	candidate := orchestration.Candidate{ID: newID(), Policy: policy, Events: []orchestration.SourceEvent{event}, Budget: roomBudget}
 	var task CollaborationTask
 	if err = s.transaction(ctx, func(tx *sql.Tx) (err error) {
@@ -301,11 +302,37 @@ func TestAutomationTaskCreationUsesSponsorAndFiniteGrantWithoutHumanAuthorship(t
 	if _, err = s.db.Exec("UPDATE automation_policies SET enabled=0 WHERE id=?", policy.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), Content: strings.Repeat("Context ", 100)}, roomExecution); err != nil {
+	if _, err = s.SendMessage(admin, room.ID, SendMessageInput{RequestID: newID(), ThreadRootID: message.Message.ID, Content: strings.Repeat("Context ", 100)}, roomExecution); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := getTask(ctx, sqlgen.New(s.db), task.ID)
 	if state.InputRevision != 1 || state.Status != "queued" {
 		t.Fatal("disabled intake affected existing execution or accepted new input", state)
+	}
+}
+
+// A thread subscription and the general Room transcript are distinct input
+// paths. Automatic turns must not pick up a different request via the latter.
+func TestAutomaticTaskContextExcludesOtherRoomRequests(t *testing.T) {
+	s, owner, _, room, writer, _ := taskFixture(t)
+	testRoomAutomationPolicy(t, s, owner, room, writer, "auto")
+	sendAutomationDiscussion(t, s, owner, room, "Make a badge list.")
+	first := claimAutomation(t, s)
+	if err := s.CompleteAutomationEvaluation(ctx, first.ID, orchestration.Assessment{Outcome: "execute", Goal: "Prepare badges.", Reason: "Requested."}); err != nil {
+		t.Fatal(err)
+	}
+	event, err := s.GetAutomationEvent(owner, first.Events[0].ID)
+	if err != nil || event.TaskID == "" {
+		t.Fatal(err)
+	}
+	post := sendAutomationDiscussion(t, s, owner, room, "A separate request for zip bags.")
+	history, err := s.TaskContextMessages(ctx, room.ID, "", 0, post.Message.Seq, event.TaskID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range history {
+		if m.ID == post.Message.ID {
+			t.Fatal("unrelated Room post entered automatic context outside the grant")
+		}
 	}
 }

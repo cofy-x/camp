@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Runner } from '../runners/api';
 import type { Agent } from '../workspace/api';
-import { roomSetupOptions } from './roomSetupOptions';
+import { reusableAgents, roomSetupOptions } from './roomSetupOptions';
 
 const mine: Runner = {
   id: 'my-mac',
@@ -95,4 +95,28 @@ describe('Room setup', () => {
     expect(options.suggested.runner?.id).toBe(mine.id);
     expect(options.available).toEqual([shared]);
   });
+});
+
+it('offers only my enabled, routed, unjoined Agents and prefers the source Runner', () => {
+  const onMine = { ...ownAgent, preferredRunnerId: mine.id };
+  const onShared = { ...ownAgent, id: 'shared', preferredRunnerId: shared.id };
+  const joined = { ...onMine, id: 'joined' };
+  const options = reusableAgents(
+    [
+      onShared,
+      onMine,
+      joined,
+      { ...onMine, id: 'disabled', enabled: false },
+      { ...onMine, id: 'another', ownerUserId: 'other' },
+      { ...onMine, id: 'offline', preferredRunnerId: 'offline' },
+    ],
+    [joined],
+    [mine, shared],
+    'me',
+    mine,
+  );
+  expect(options).toEqual([
+    { agent: onMine, runner: mine },
+    { agent: onShared, runner: shared },
+  ]);
 });

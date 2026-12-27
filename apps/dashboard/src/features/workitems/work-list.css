@@ -53,7 +53,7 @@
   box-shadow: none;
 }
 .work-list > li + li {
-  border: 0;
+  border-block-start: 1px solid #e5e5ea;
 }
 .work-list > li > button {
   grid-template-columns: 24px minmax(0, 1fr) auto;

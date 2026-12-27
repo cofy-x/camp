@@ -22,6 +22,83 @@ func historyWorkItem(t *testing.T, s *Store, actor context.Context, room Room) o
 	return w
 }
 
+// queryPlanStore explains the most recent SQL read after its rows are closed.
+func queryPlanStore(t *testing.T) (*Store, func(...any) string) {
+	t.Helper()
+	var query string
+	s := observedReadStore(t, func(sql string) { query = sql })
+	plan := func(args ...any) string {
+		t.Helper()
+		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+query, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var details []string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			details = append(details, detail)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(details, "\n")
+	}
+	return s, plan
+}
+
+// A LIMIT alone does not bound the amount of historical data read to find
+// the latest matching Task or Run.
+func TestWorkHistorySeeksByWorkAndTask(t *testing.T) {
+	s, plan := queryPlanStore(t)
+	q := s.queries()
+	for kind, index := range map[string]string{
+		"tasks":   "work_item_task_history",
+		"timers":  "work_item_timer_history",
+		"actions": "work_item_action_history",
+	} {
+		if _, err := workHistoryFrontier(ctx, q, "work", kind); err != nil {
+			t.Fatal(err)
+		}
+		if p := plan("work"); !strings.Contains(p, index+" (work_item_id=?") {
+			t.Fatalf("%s frontier looked outside this Work\n%s", kind, p)
+		}
+		if _, err := workHistoryRows(ctx, q, "work", kind, 10, 50, 21); err != nil {
+			t.Fatal(err)
+		}
+		if p := plan("work", 10, 50, 21); !strings.Contains(p, index+" (work_item_id=? AND seq") || strings.Contains(p, "TEMP B-TREE") {
+			t.Fatalf("%s page lost its sequence range lookup\n%s", kind, p)
+		}
+	}
+
+	if _, err := q.GetTaskDraftRun(ctx, sqlgen.GetTaskDraftRunParams{TaskID: "task", DraftFence: 1}); err != sql.ErrNoRows {
+		t.Fatal(err)
+	}
+	if p := plan("task", 1); !strings.Contains(p, "INDEX task_runs_page ") {
+		t.Fatalf("draft recovery scanned unrelated Runs\n%s", p)
+	}
+	// Both views have two task-based Run lookups. The result view may repeat
+	// its fallback lookup when SQLite inlines the result CTE.
+	checkDetail := func(name, p string) {
+		t.Helper()
+		if !strings.Contains(p, "INDEX work_item_task_history ") || strings.Count(p, "INDEX task_runs_page ") < 2 || strings.Contains(p, "INDEX runs_queue ") {
+			t.Fatalf("%s lost a Work or Task lookup\n%s", name, p)
+		}
+	}
+	if _, err := q.WorkExecutionView(ctx, sqlgen.WorkExecutionViewParams{WorkItemID: "work"}); err != sql.ErrNoRows {
+		t.Fatal(err)
+	}
+	checkDetail("execution", plan("", "work"))
+	if _, err := q.WorkResultView(ctx, "work"); err != sql.ErrNoRows {
+		t.Fatal(err)
+	}
+	checkDetail("result", plan("work"))
+}
+
 func TestWorkItemHistoryRetainsAllEvidenceWithStableBoundCursor(t *testing.T) {
 	s, actor, member, room, _, _ := taskFixture(t)
 	w := historyWorkItem(t, s, actor, room)

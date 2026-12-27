@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Button, PixelIcon } from '@cofy-x/camp-platinum';
 import { useRead } from '../../shared/reads/useRead';
 import { useTeam } from '../../team/TeamContext';
@@ -21,6 +22,7 @@ export function WorkItemResult({
 }) {
   const team = useTeam();
   const result = item.result;
+  const [reviewCommit, setReviewCommit] = useState('');
   const reviewRead = useRead<WorkResultReviews>(
     result?.published &&
       result.commit &&
@@ -35,7 +37,12 @@ export function WorkItemResult({
       : null,
     { enabled: active },
   );
-  if (!result) return null;
+  if (
+    !result ||
+    (!result.summary && !result.files.length && !result.filesLimited)
+  )
+    return null;
+  const changes = result.files.filter((file) => file.status !== 'saved').length;
   const reviewState = reviewRead.data;
   const onlyFile = result.files.length === 1 ? result.files[0] : undefined;
   const hasFiles = result.files.length > 0 || result.filesLimited;
@@ -59,7 +66,7 @@ export function WorkItemResult({
     <Report
       content={result.summary}
       stateKey={`work-report:${item.id}:${result.taskId}:${result.commit}`}
-      compact={Boolean(result.commit && hasFiles && !item.githubDelivery)}
+      compact={Boolean(result.commit && changes && !item.githubDelivery)}
     />
   ) : null;
   if (item.githubDelivery)
@@ -83,7 +90,38 @@ export function WorkItemResult({
         <h3 className="work-section-title">Result</h3>
         {result.commit && hasFiles && (
           <div className="work-item-result-meta">
-            <span>{result.published ? 'Published to Room' : 'Team draft'}</span>
+            {changes > 0 && (
+              <span>
+                {changes}
+                {result.filesLimited && changes === 20 ? '+' : ''}{' '}
+                {changes === 1 ? 'change' : 'changes'} ·{' '}
+                <span>
+                  {result.published ? 'Published to Room' : 'Team draft'}
+                </span>
+              </span>
+            )}
+            {!directFile &&
+              reviewState?.canRequest &&
+              !reviewRead.error &&
+              result.files.some(
+                (file) =>
+                  !deleted(file.status) &&
+                  !Object.hasOwn(reviewState.reviews, file.path),
+              ) && (
+                <Button
+                  variant="text"
+                  aria-expanded={reviewCommit === result.commit}
+                  onClick={() =>
+                    setReviewCommit(
+                      reviewCommit === result.commit ? '' : result.commit,
+                    )
+                  }
+                >
+                  {reviewCommit === result.commit
+                    ? 'Hide review actions'
+                    : 'Human review…'}
+                </Button>
+              )}
             {!directFile && (
               <Button variant="text" onClick={() => open()}>
                 Open files
@@ -92,6 +130,7 @@ export function WorkItemResult({
           </div>
         )}
       </div>
+      {!changes && report}
       {result.commit && hasFiles && (
         <>
           <ul className="work-item-files">
@@ -117,15 +156,15 @@ export function WorkItemResult({
                         {file.path}
                       </Button>
                     )}
-                    {file.status !== 'saved' && (
-                      <small>
-                        {removed
+                    <small>
+                      {file.status === 'saved'
+                        ? 'Unchanged'
+                        : removed
                           ? 'Deleted'
                           : file.status === 'A' || file.status === 'added'
                             ? 'Added'
                             : 'Changed'}
-                      </small>
-                    )}
+                    </small>
                   </div>
                   {review ? (
                     <div className="work-result-file-review">
@@ -152,6 +191,7 @@ export function WorkItemResult({
                     </div>
                   ) : (
                     !removed &&
+                    (directFile || reviewCommit === result.commit) &&
                     reviewState?.canRequest &&
                     !reviewRead.error && (
                       <Button
@@ -181,7 +221,7 @@ export function WorkItemResult({
           )}
         </>
       )}
-      {report}
+      {changes > 0 && report}
     </section>
   );
 }

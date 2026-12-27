@@ -17,6 +17,14 @@ func beginSessionRun(ctx context.Context, q *sqlgen.Queries, r Run) (int64, erro
 	if e != nil {
 		return 0, e
 	}
+	// A pause holds the next claim, without revoking a turn already in flight.
+	w, err := getWorkItem(ctx, q, t.WorkItemID)
+	if err != nil {
+		return 0, err
+	}
+	if w.DispatchPaused {
+		return 0, problem("run_busy", "Paused by the owner.")
+	}
 	next, err := t.BeginRun(r.ID)
 	if err != nil {
 		return 0, err
@@ -109,13 +117,24 @@ func finishTaskRound(ctx context.Context, q *sqlgen.Queries, r Run) error {
 	if err != nil {
 		return err
 	}
+	// Record the Agent's decision at settlement, while names and the
+	// original question are frozen. Retries of an accepted attempt skip Settle.
+	if r.Status == "succeeded" && r.Intent != nil && (r.Intent.Kind == "ask_person" || r.Intent.Kind == "handoff") && step.State.Status != "cancelled" {
+		reason := r.Intent.Question
+		if r.Intent.Kind == "handoff" {
+			recipient, _ := taskParticipant(t, r.Intent.TargetAgentID)
+			reason = r.AgentSnapshot.Name + " → " + recipient.Agent.Name + "\n\n" + r.Intent.Instruction
+		}
+		decision := orchestration.WorkDecision{Kind: r.Intent.Kind, Reason: reason, ActorKind: "agent", ActorID: r.AgentID, TaskID: t.ID}
+		if err = appendWorkDecisionForID(ctx, q, t.WorkItemID, decision); err != nil {
+			return err
+		}
+	}
 	return commitTaskTransition(ctx, q, &t, step)
 }
 
 // A rejected successor leaves its accepted checkpoint available for recovery.
 // Storage failures roll back the whole settlement, including the input frontier.
-// Final notices may create authorized deliveries, so persist them before asking
-// the parent Work whether its completion can settle.
 func commitTaskTransition(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, step orchestration.TaskTransition) error {
 	t.TaskState = step.State
 	if next := step.Round; next != nil {
@@ -128,6 +147,25 @@ func commitTaskTransition(ctx context.Context, q *sqlgen.Queries, t *Collaborati
 			t.TaskState = t.Pause(err.Error()).State
 		}
 	}
+	return saveTaskTransition(ctx, q, t)
+}
+
+// A reply or late input can exhaust the allowance instead of starting a Run.
+// Announce that transition once, even if the owner retries without adding budget.
+func saveQueuedTask(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, round orchestration.TaskRound) error {
+	status, reason := t.Status, t.Error
+	if err := enqueueTaskRound(ctx, q, t, round.AgentID, round.Instruction); err != nil {
+		return err
+	}
+	if t.Status == status && t.Error == reason {
+		return saveTask(ctx, q, t)
+	}
+	return saveTaskTransition(ctx, q, t)
+}
+
+// Final notices may create authorized deliveries, so persist them before asking
+// the parent Work whether its completion can settle.
+func saveTaskTransition(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask) error {
 	if err := saveTask(ctx, q, t); err != nil {
 		return err
 	}
@@ -176,12 +214,33 @@ func reconcileTaskPlan(ctx context.Context, q *sqlgen.Queries, t CollaborationTa
 		}
 		return t.Reconcile(false), err.Error(), nil
 	}
+	// Keep a finished draft private as long as dispatch is held. Check
+	// revocation first so expiry and cancellation still take effect.
+	if t.Status == "publishing" {
+		w, err := getWorkItem(ctx, q, t.WorkItemID)
+		if err != nil || w.DispatchPaused {
+			return orchestration.TaskStable, "", err
+		}
+	}
 	return t.Reconcile(true), "", nil
 }
 
 func applyTaskRevocation(ctx context.Context, q *sqlgen.Queries, t *CollaborationTask, action orchestration.TaskReconciliation, reason string) error {
 	switch action {
 	case orchestration.TaskRevokeRun:
+		if unclaimedOccurrence(*t) {
+			w, err := getWorkItem(ctx, q, t.WorkItemID)
+			if err != nil {
+				return err
+			}
+			at := time.Now().UTC()
+			if w.ActiveTaskID == t.ID && !w.Terminal() && w.Expired(at) {
+				if w.ObservedAuthorizationExpiry == w.ExpiresAt {
+					return cancelUnclaimedOccurrence(ctx, q, &w, t)
+				}
+				return observeWorkDeadline(ctx, q, w, at)
+			}
+		}
 		r, err := getRun(ctx, q, t.ActiveRunID)
 		if err != nil {
 			return err
@@ -225,11 +284,7 @@ func (s *Store) ReconcileTask(ctx context.Context, id string) error {
 		}
 		switch action {
 		case orchestration.TaskProcessInputs:
-			next := t.PendingPublicationRound()
-			if e = enqueueTaskRound(ctx, q, &t, next.AgentID, next.Instruction); e != nil {
-				return e
-			}
-			return saveTask(ctx, q, &t)
+			return saveQueuedTask(ctx, q, &t, t.PendingPublicationRound())
 		case orchestration.TaskPublish:
 			return publishTaskCheckpoint(ctx, q, &t)
 		default:

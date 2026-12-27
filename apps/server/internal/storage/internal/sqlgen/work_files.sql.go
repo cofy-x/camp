@@ -40,6 +40,41 @@ func (q *Queries) AttachWorkFile(ctx context.Context, arg AttachWorkFileParams) 
 	return result.RowsAffected()
 }
 
+const hasWorkFiles = `-- name: HasWorkFiles :one
+SELECT EXISTS(SELECT 1 FROM work_item_files WHERE work_item_id=?)
+`
+
+func (q *Queries) HasWorkFiles(ctx context.Context, workItemID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasWorkFiles, workItemID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const isWorkFile = `-- name: IsWorkFile :one
+SELECT EXISTS(SELECT 1 FROM work_item_files
+ WHERE work_item_id=? AND resource_id=? AND commit_id=? AND path=?)
+`
+
+type IsWorkFileParams struct {
+	WorkItemID string
+	ResourceID string
+	CommitID   string
+	Path       string
+}
+
+func (q *Queries) IsWorkFile(ctx context.Context, arg IsWorkFileParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isWorkFile,
+		arg.WorkItemID,
+		arg.ResourceID,
+		arg.CommitID,
+		arg.Path,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listWorkFiles = `-- name: ListWorkFiles :many
 SELECT seq, work_item_id, resource_id, commit_id, path, attached_by_user_id, attached_by_name, created_at FROM work_item_files WHERE work_item_id = ?1 AND seq < ?2
 ORDER BY seq DESC LIMIT 21
