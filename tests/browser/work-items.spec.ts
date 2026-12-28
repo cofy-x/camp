@@ -2273,7 +2273,7 @@ test('a replacement collaboration keeps its own report reading choice', async ({
     revision: 1,
     summary: `Update from ${taskId}
 
-${'Implementation details. '.repeat(45)}`,
+${'Implementation details. '.repeat(55)}`,
     error: '',
     currentAgentName: 'Writer',
     activeRunId: '',

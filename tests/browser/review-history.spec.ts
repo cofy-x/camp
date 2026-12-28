@@ -412,13 +412,13 @@ test('a delayed history page preserves another application focus and resumes whe
     await view.focus();
     release();
     await delivered;
-    const backgroundList = library(page).getByRole('region', {
+    const backgroundList = page.getByRole('region', {
       name: 'Document reviews',
       exact: true,
       includeHidden: true,
     });
     await expect(backgroundList.locator('li > button')).toHaveCount(
-      (await library(page).isVisible()) ? 6 : 20,
+      (await backgroundList.isVisible()) ? 6 : 20,
     );
     await expect(work(page)).toHaveClass(/is-active/);
     await expect(view).toBeFocused();

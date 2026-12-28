@@ -22,7 +22,7 @@ import { checkResultLabel, runChecksLabel } from './runPresentation';
 
 type InspectorDetails = ReturnType<typeof useRunInspector>['details'];
 
-function useRunReply({
+export function useRunReply({
   id,
   enabled,
   roomId,
@@ -85,8 +85,9 @@ function useRunReply({
   };
 }
 
+export type RunReplyState = ReturnType<typeof useRunReply>;
+
 export function RunOverviewTab({
-  id,
   run,
   terminal,
   details,
@@ -95,8 +96,8 @@ export function RunOverviewTab({
   onRequestOpenChange,
   onReference,
   onSource,
+  replyState,
 }: {
-  id: string;
   run: RunTimeline;
   terminal: boolean;
   details: InspectorDetails;
@@ -105,6 +106,7 @@ export function RunOverviewTab({
   onRequestOpenChange: (open: boolean) => void;
   onReference: (reference: Reference) => void;
   onSource: (messageId: string) => void;
+  replyState: RunReplyState;
 }) {
   const fileCount = run.fileCount ?? run.files?.length ?? 0;
   const plainReply = Boolean(
@@ -126,12 +128,7 @@ export function RunOverviewTab({
     setReplyExpanded,
     setReplyOpened,
     retryReply,
-  } = useRunReply({
-    id,
-    enabled: terminal,
-    roomId: run.roomId,
-    threadRootId: run.threadRootId,
-  });
+  } = replyState;
 
   return (
     <div className="workspace-run-overview">

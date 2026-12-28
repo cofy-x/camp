@@ -13,6 +13,7 @@ import {
   RunChecksTab,
   RunFilesTab,
   RunOverviewTab,
+  useRunReply,
 } from './RunInspectorTabs';
 import { runChecksLabel, runFilesLabel } from './runPresentation';
 import { useRunInspector, type RunOwner } from './useRunInspector';
@@ -54,6 +55,12 @@ export function RunInspector({
   } = inspector;
   const [stopError, setStopError] = useState('');
   const [stopping, setStopping] = useState(false);
+  const replyState = useRunReply({
+    id,
+    enabled: terminal && tab === 'overview',
+    roomId: run?.roomId,
+    threadRootId: run?.threadRootId,
+  });
   const tokenLabel = formatTokenUsage(run?.tokenUsage);
   const finishedAt = terminal ? run?.finishedAt : undefined;
   const detailsFeedback = detailsError ? (
@@ -207,7 +214,6 @@ export function RunInspector({
             >
               {tab === 'overview' && (
                 <RunOverviewTab
-                  id={id}
                   run={run}
                   terminal={terminal}
                   details={details}
@@ -216,6 +222,7 @@ export function RunInspector({
                   onRequestOpenChange={inspector.setRequestOpen}
                   onReference={onReference}
                   onSource={onSource}
+                  replyState={replyState}
                 />
               )}
               {tab === 'activity' && (

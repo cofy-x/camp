@@ -115,10 +115,10 @@ export function WorkItemHeader({
             >
               {displayStatus}
               {workAgent && ` · ${workAgent}`}
-              {requestCountLabel && ` · ${requestCountLabel}`}
             </span>
-            {(tokenLabel || elapsedActive) && (
+            {(requestCountLabel || tokenLabel || elapsedActive) && (
               <span className="work-detail-meta">
+                {requestCountLabel && <span>{requestCountLabel}</span>}
                 {tokenLabel && <span>{tokenLabel}</span>}
                 <ElapsedTime
                   startedAt={activeStartedAt}
