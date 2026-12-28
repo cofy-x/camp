@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
+import { formatTimestamp } from '../../shared/content/formatTime';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
 import { workspaceApi } from '../workspace/api';
@@ -9,7 +10,7 @@ import { RunnerStorage } from './RunnerStorage';
 import { useRunnerSources } from './useRunners';
 
 function observedAt(value?: string) {
-  return value ? new Date(value).toLocaleString() : 'Not reported';
+  return formatTimestamp(value, 'Not reported');
 }
 
 export function RunnerDiagnostics({

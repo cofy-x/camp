@@ -2,6 +2,9 @@
   overflow: auto;
   min-width: 0;
 }
+.automation-panel :is(button, summary, a):focus-visible {
+  outline-offset: -2px;
+}
 .automation-panel p,
 .automation-panel summary,
 .automation-panel strong,

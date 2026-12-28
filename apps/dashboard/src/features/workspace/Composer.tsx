@@ -571,7 +571,7 @@ export function Composer({
           value={content}
           onFocus={() => setPicking(false)}
           aria-controls={suggestions.length ? mentionListId : undefined}
-          aria-autocomplete="list"
+          aria-autocomplete={suggestions.length ? 'list' : undefined}
           aria-activedescendant={
             activeMention ? `${mentionListId}-${activeMention}` : undefined
           }

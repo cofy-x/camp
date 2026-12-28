@@ -1,3 +1,4 @@
+import { stripMarkdownForGoal } from '../../shared/content/plainText';
 import { useWorkFieldFocus } from './useWorkFieldFocus';
 import { GitHubDeliverySummary } from '../github-delivery/GitHubDeliverySummary';
 import { useId, useRef, useState } from 'react';
@@ -119,12 +120,7 @@ function WorkFields({
     goal:
       draft.value?.goal ??
       (sourceMessage?.content
-        ? sourceMessage.content
-            .replace(/^\s*#{1,6}\s+/gm, '')
-            .replace(/\*\*([^*\n]+)\*\*/g, '$1')
-            .replace(/`([^`\n]+)`/g, '$1')
-            .replace(/\n{3,}/g, '\n\n')
-            .trim()
+        ? stripMarkdownForGoal(sourceMessage.content)
         : undefined) ??
       sourceEvent?.preview ??
       '',

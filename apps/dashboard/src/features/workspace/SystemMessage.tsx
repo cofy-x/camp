@@ -4,6 +4,10 @@ import {
   type DesktopAPI,
   type MenuItem,
 } from '@cofy-x/camp-platinum';
+import {
+  formatMessageTime,
+  formatMessageTimestamp,
+} from '../../shared/content/formatTime';
 import { goalTitle } from '../../shared/content/goal-title';
 import type { Resource } from '../library/resource';
 import type { Message } from './api';
@@ -109,15 +113,13 @@ export function SystemMessage({
           <div className="workspace-system-event-actions">
             <time
               dateTime={message.createdAt}
-              title={new Date(message.createdAt).toLocaleString('en-US')}
+              title={formatMessageTimestamp(message.createdAt)}
             >
-              {new Date(message.createdAt).toLocaleTimeString('en-US', {
-                hour: 'numeric',
-                minute: '2-digit',
-              })}
+              {formatMessageTime(message.createdAt)}
             </time>
             {message.reviewId ? (
               <button
+                type="button"
                 className="workspace-text-button"
                 onClick={() => onReview(message.reviewId!)}
               >
@@ -125,6 +127,7 @@ export function SystemMessage({
               </button>
             ) : message.taskId ? (
               <button
+                type="button"
                 className="workspace-text-button"
                 onClick={() => onTask(message.taskId!)}
               >
@@ -132,6 +135,7 @@ export function SystemMessage({
               </button>
             ) : message.runId ? (
               <button
+                type="button"
                 className="workspace-text-button"
                 onClick={() => onInspect(message.runId)}
               >
@@ -139,11 +143,16 @@ export function SystemMessage({
               </button>
             ) : null}
             {onThread && Boolean(message.replyCount) && (
-              <button className="workspace-text-button" onClick={onThread}>
+              <button
+                type="button"
+                className="workspace-text-button"
+                onClick={onThread}
+              >
                 {threadLabel}
               </button>
             )}
             <button
+              type="button"
               className="workspace-text-button workspace-system-event-more"
               aria-label="More event actions"
               aria-haspopup="menu"

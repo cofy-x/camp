@@ -42,6 +42,7 @@ export function RoomSidebar({
       <nav aria-label="Rooms">
         {rooms.map((item) => (
           <button
+            type="button"
             key={item.id}
             className={`workspace-nav-entry ${roomId === item.id ? 'selected' : ''}`}
             aria-current={roomId === item.id ? 'true' : undefined}

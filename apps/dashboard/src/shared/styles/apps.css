@@ -76,14 +76,37 @@
   white-space: nowrap;
 }
 .app-error {
-  background: #fff6d6;
-  border-bottom: 1px solid #999;
+  background: var(--p9-warn-bg, #fff6d6);
+  border-bottom: 1px solid var(--p9-border, #999);
   padding: 9px 12px;
-  color: #7a1010;
+  color: var(--p9-danger, #7a1010);
   font-size: 11px;
 }
 .app-error .app-actions {
   margin-top: 8px;
+}
+.workspace-panel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--p9-divider, #ddd);
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+}
+.workspace-panel-heading > .p9-button {
+  flex-shrink: 0;
+}
+.workspace-panel-heading h2 {
+  font-size: 13px;
+  margin: 0;
+  font-weight: 600;
+}
+.workspace-description {
+  color: var(--p9-text-muted, #555);
+  font-size: 11px;
+  line-height: 1.5;
 }
 .info-list {
   display: grid;

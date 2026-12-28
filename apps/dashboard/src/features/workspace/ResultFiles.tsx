@@ -41,6 +41,7 @@ export function ResultFiles({
             ref={opened === file.path ? openedCard : undefined}
           >
             <button
+              type="button"
               className="workspace-document-open"
               aria-label={`${opened === file.path ? 'Close' : 'Open'} ${file.path}`}
               aria-expanded={opened === file.path}

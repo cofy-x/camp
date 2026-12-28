@@ -106,9 +106,7 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   color: #454545;
-  font:
-    11px/1.5 ui-monospace,
-    monospace;
+  font: 11px/1.5 var(--p9-mono);
 }
 .library-check-location {
   display: block;
@@ -182,9 +180,7 @@
   min-block-size: 26px;
   max-block-size: 112px;
   resize: none;
-  font:
-    11px/1.4 ui-monospace,
-    monospace;
+  font: 11px/1.4 var(--p9-mono);
 }
 .library-check-argument > .library-check-remove-argument {
   flex-shrink: 0;

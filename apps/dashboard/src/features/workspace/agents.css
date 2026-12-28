@@ -90,9 +90,7 @@
 }
 .workspace-agent-presets small {
   margin-top: 3px;
-  font:
-    10px/1.4 Inter,
-    sans-serif;
+  font: 10px/1.4 var(--p9-body-font);
 }
 .workspace-agent-identity,
 .workspace-agent-routing {

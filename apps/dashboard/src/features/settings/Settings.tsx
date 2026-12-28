@@ -159,6 +159,7 @@ export function Settings(props: AppWindowProps) {
         >
           {sections.map(([id, title]) => (
             <button
+              type="button"
               key={id}
               className={section === id ? 'selected' : ''}
               aria-current={section === id ? 'page' : undefined}

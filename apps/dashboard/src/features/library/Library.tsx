@@ -5,6 +5,7 @@ import {
   StatusBar,
   type AppWindowProps,
 } from '@cofy-x/camp-platinum';
+import { formatTimestamp } from '../../shared/content/formatTime';
 import { FileDetail } from './FileDetail';
 import { DocumentEditor } from './DocumentEditor';
 import { VersionComparison } from './VersionComparison';
@@ -125,6 +126,7 @@ export function Library({ desktop, window }: AppWindowProps) {
       >
         {sourcesOpen && !importOpen && !configuring && (
           <button
+            type="button"
             className="camp-library-nav-backdrop"
             aria-label="Close Files sources"
             tabIndex={-1}
@@ -170,6 +172,7 @@ export function Library({ desktop, window }: AppWindowProps) {
                         );
                     return (
                       <button
+                        type="button"
                         key={item.id}
                         aria-current={
                           resourceId === item.id ? 'true' : undefined
@@ -204,7 +207,11 @@ export function Library({ desktop, window }: AppWindowProps) {
                         ?.name
                     : undefined;
                   return (
-                    <button key={item.key} onClick={() => void openDraft(item)}>
+                    <button
+                      type="button"
+                      key={item.key}
+                      onClick={() => void openDraft(item)}
+                    >
                       <PixelIcon name="notes" size={20} />
                       <span>
                         {item.path}
@@ -500,6 +507,7 @@ export function Library({ desktop, window }: AppWindowProps) {
                     <h2>Files</h2>
                     {files.map((file) => (
                       <button
+                        type="button"
                         key={file}
                         className={file === path ? 'selected' : ''}
                         aria-current={file === path ? 'true' : undefined}
@@ -590,7 +598,7 @@ export function Library({ desktop, window }: AppWindowProps) {
               </strong>
               {pinnedVersion.createdAt && (
                 <time dateTime={pinnedVersion.createdAt}>
-                  {new Date(pinnedVersion.createdAt).toLocaleString()}
+                  {formatTimestamp(pinnedVersion.createdAt)}
                 </time>
               )}
               <Button onClick={returnToLatest}>Return to Latest</Button>

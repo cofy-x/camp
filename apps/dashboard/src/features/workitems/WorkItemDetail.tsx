@@ -6,6 +6,10 @@ import { githubDeliveryApi } from '../github-delivery/api';
 import { GitHubDeliveryStatus } from '../github-delivery/GitHubDeliveryStatus';
 import { useEffect, useRef, useState } from 'react';
 import { Button, type DesktopAPI } from '@cofy-x/camp-platinum';
+import {
+  formatDueDate,
+  formatTimestamp,
+} from '../../shared/content/formatTime';
 import { GoalDisclosure } from '../../shared/content/GoalHeading';
 import { goalTitle } from '../../shared/content/goal-title';
 import { useTeam, type WorkReturn } from '../../team/TeamContext';
@@ -35,7 +39,7 @@ import {
 import { workItemCommands } from './workItemCommands';
 
 function stamp(value: string) {
-  return value ? new Date(value).toLocaleString() : '';
+  return formatTimestamp(value);
 }
 
 export function WorkItemDetail({
@@ -207,9 +211,7 @@ export function WorkItemDetail({
     !question &&
     !inspectDelivery &&
     !(recovery && selectedView === 'overview');
-  const due = item?.dueAt
-    ? `Due ${item.dueAt.length === 10 ? item.dueAt : new Date(item.dueAt).toLocaleDateString()}`
-    : '';
+  const due = formatDueDate(item?.dueAt);
   const waitingTimer = item?.waitCondition
     ? item.timers.find((timer) => timer.status === 'pending')
     : undefined;

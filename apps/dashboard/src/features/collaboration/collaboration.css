@@ -71,7 +71,7 @@
   overflow-wrap: anywhere;
 }
 .collaboration-roster li > span {
-  color: var(--p9-muted);
+  color: var(--p9-text-muted);
 }
 .collaboration-budget,
 .collaboration-draft-note {
@@ -220,7 +220,7 @@
   line-height: 1.5;
 }
 .collaboration-allowance dt {
-  color: var(--p9-muted);
+  color: var(--p9-text-muted);
 }
 .collaboration-allowance dd {
   margin: 0;

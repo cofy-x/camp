@@ -372,11 +372,20 @@
 .camp-link {
   border: 0;
   background: transparent;
-  color: #16345e;
+  color: var(--p9-highlight);
   text-decoration: underline;
   font: inherit;
   cursor: pointer;
   padding: 3px;
+}
+.camp-link:hover {
+  opacity: 0.85;
+}
+.camp-link:active {
+  opacity: 0.65;
+}
+.camp-link:focus-visible {
+  outline-offset: 1px;
 }
 @media (max-width: 600px) {
   .camp-resource-nav {
@@ -392,16 +401,14 @@
   flex: 0 0 auto;
   max-height: 220px;
   overflow: auto;
-  background: #fffce7;
+  background: var(--p9-warn-bg, #fff6d6);
   border: 1px solid #a49c73;
   padding: 10px;
 }
 .camp-draft-comparison pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font:
-    12px/1.5 ui-monospace,
-    monospace;
+  font: 12px/1.5 var(--p9-mono);
 }
 .camp-draft-comparison p {
   font-size: 12px;

@@ -179,6 +179,7 @@ export function Agents({ desktop, window }: AppWindowProps) {
           >
             {agents.map((item) => (
               <button
+                type="button"
                 key={item.id}
                 className={item.id === selected && !creating ? 'selected' : ''}
                 aria-current={
@@ -268,6 +269,7 @@ export function Agents({ desktop, window }: AppWindowProps) {
                   <li key={room.id}>
                     <div className="camp-agent-room-name">
                       <button
+                        type="button"
                         className="camp-link"
                         onClick={() => void team.navigate({ roomId: room.id })}
                       >

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { errorMessage } from '../../shared/api/http';
 import { settingsApi } from './api';
 
 export function useModelConnectionTest(onTested: () => void) {
@@ -34,11 +35,7 @@ export function useModelConnectionTest(onTested: () => void) {
       onTested();
     } catch (err) {
       if (!mounted.current) return;
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Could not test the model connection.',
-      );
+      setError(errorMessage(err, 'Could not test the model connection.'));
     } finally {
       if (mounted.current) setTesting(false);
     }

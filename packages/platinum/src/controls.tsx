@@ -492,6 +492,7 @@ export function Tabs({
             return;
           event.preventDefault();
           const available = tabs.filter((tab) => !tab.disabled);
+          if (!available.length) return;
           const current = available.findIndex((tab) => tab.id === value);
           const index =
             event.key === 'Home'

@@ -243,6 +243,7 @@ function ScopedReviewList({
           {page.reviews.map((review) => (
             <li key={review.id}>
               <button
+                type="button"
                 data-review-id={review.id}
                 onClick={(event) => {
                   opened.current = {

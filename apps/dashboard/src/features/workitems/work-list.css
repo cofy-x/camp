@@ -68,6 +68,9 @@
 .work-list > li > button:active {
   background: var(--p9-lavender);
 }
+.work-list > li > button:focus-visible {
+  outline-offset: -2px;
+}
 .work-list-copy {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

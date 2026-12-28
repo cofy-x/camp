@@ -34,6 +34,10 @@
 .camp-runner-list button > span {
   min-width: 0;
 }
+.camp-runner-list button:focus-visible,
+.camp-runner-detail :is(button, summary, a):focus-visible {
+  outline-offset: -2px;
+}
 .camp-runner-list button strong {
   display: block;
   font-weight: normal;
@@ -64,7 +68,7 @@
   flex-shrink: 0;
 }
 .camp-runner-heading p {
-  color: var(--p9-muted);
+  color: var(--p9-text-muted);
 }
 .camp-runner-detail h3,
 .camp-runner-connect h3 {
@@ -91,7 +95,7 @@
   line-height: 1.5;
 }
 .camp-runner-facts dt {
-  color: var(--p9-muted);
+  color: var(--p9-text-muted);
 }
 .camp-runner-facts dd {
   margin: 0;
@@ -125,7 +129,7 @@
 .camp-runner-checks li small {
   flex-basis: 100%;
   line-height: 1.5;
-  color: var(--p9-muted);
+  color: var(--p9-text-muted);
 }
 .camp-runner-sources li {
   margin-block: 8px;
@@ -225,7 +229,7 @@
   line-height: 1.5;
 }
 .camp-runner-hint {
-  color: var(--p9-muted);
+  color: var(--p9-text-muted);
   font-size: 11px;
 }
 .camp-runner-pending-codes {

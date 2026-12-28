@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@cofy-x/camp-platinum';
+import { errorMessage } from '../../shared/api/http';
+import { formatTimestamp } from '../../shared/content/formatTime';
 import { libraryApi, type Publication } from './api';
 import { parseUnifiedDiff, type DiffFile } from './diffParser';
 import { readBoundedText } from './textFile';
@@ -51,10 +53,7 @@ export function VersionComparison({
           setLoaded({
             url,
             text: null,
-            error:
-              error instanceof Error
-                ? error.message
-                : 'Could not compare these versions.',
+            error: errorMessage(error, 'Could not compare these versions.'),
           });
       });
     return () => controller.abort();
@@ -95,8 +94,8 @@ export function VersionComparison({
       </div>
       <p>
         {publicationAuthorLabel(publication)} ·{' '}
-        {new Date(publication.createdAt).toLocaleString()} · Compared with the
-        preceding shared version.
+        {formatTimestamp(publication.createdAt)} · Compared with the preceding
+        shared version.
       </p>
       <div className="camp-version-export">
         <a className="camp-link" href={url} download>

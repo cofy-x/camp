@@ -271,12 +271,11 @@
 }
 .camp-library-history h2,
 .camp-version-comparison h2 {
-  font-family: var(--p9-font);
-  font-size: 14px;
+  font: 14px/1.4 var(--p9-font);
   margin: 0;
 }
 .camp-library-history h2 {
-  font: 12px/1.4 var(--p9-font);
+  font-size: 12px;
 }
 .camp-library-history .camp-section-heading,
 .camp-version-comparison .camp-section-heading,
@@ -362,9 +361,7 @@
   border: 1px solid var(--p9-shadow);
   box-shadow: inset 1px 1px #bbb;
   background: #fff;
-  font:
-    14px/1.6 ui-monospace,
-    monospace;
+  font: 14px/1.6 var(--p9-mono);
   color: #111;
 }
 .camp-document-editor .app-actions {
@@ -523,12 +520,10 @@
 .camp-version-comparison pre {
   overflow: auto;
   white-space: pre;
-  border: 1px solid #aaa;
-  background: #fff;
+  border: 1px solid var(--p9-border);
+  background: var(--p9-paper);
   padding: 12px;
-  font:
-    12px/1.5 ui-monospace,
-    monospace;
+  font: 12px/1.5 var(--p9-mono);
 }
 .camp-diff-files {
   display: grid;
@@ -536,8 +531,8 @@
   margin-block: 10px 14px;
 }
 .camp-diff-file {
-  border: 1px solid #999;
-  background: #fff;
+  border: 1px solid var(--p9-border);
+  background: var(--p9-paper);
   min-width: 0;
 }
 .camp-diff-file > summary {
@@ -547,8 +542,8 @@
   justify-content: space-between;
   gap: 6px 12px;
   padding: 6px 10px;
-  background: #ececec;
-  border-bottom: 1px solid #ccc;
+  background: var(--p9-light);
+  border-bottom: 1px solid var(--p9-divider);
   cursor: pointer;
   list-style: none;
   font: 13px/1.4 var(--p9-body-font);
@@ -561,7 +556,7 @@
   display: inline-block;
   flex: none;
   margin-right: 2px;
-  color: #555;
+  color: var(--p9-text-muted);
   transition: transform 0.1s ease;
 }
 .camp-diff-file[open] > summary::before {
@@ -571,7 +566,7 @@
   border-bottom: 0;
 }
 .camp-diff-file-path {
-  font-family: ui-monospace, monospace;
+  font-family: var(--p9-mono);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -582,29 +577,29 @@
   font-size: 12px;
 }
 .camp-diff-badge {
-  color: #444;
+  color: var(--p9-text-muted);
 }
 .camp-diff-badge.is-added {
-  color: #244422;
+  color: var(--p9-success);
 }
 .camp-diff-badge.is-deleted {
-  color: #702d27;
+  color: var(--p9-diff-del-text);
 }
 .camp-diff-counts {
   display: inline-flex;
   gap: 6px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--p9-mono);
 }
 .camp-diff-counts .is-add {
-  color: #244422;
+  color: var(--p9-success);
 }
 .camp-diff-counts .is-del {
-  color: #702d27;
+  color: var(--p9-diff-del-text);
 }
 .camp-diff-note {
   margin: 0;
   padding: 10px 12px;
-  color: #444;
+  color: var(--p9-text-muted);
   font-size: 13px;
 }
 .camp-diff-scroll {
@@ -613,9 +608,7 @@
 .camp-diff-table {
   width: 100%;
   border-collapse: collapse;
-  font:
-    12px/1.5 ui-monospace,
-    monospace;
+  font: 12px/1.5 var(--p9-mono);
 }
 .camp-diff-table td {
   padding: 0 8px;
@@ -623,19 +616,19 @@
 }
 .camp-diff-hunk td {
   padding: 3px 8px;
-  background: #eef2f7;
-  color: #36506c;
-  border-block: 1px solid #d7e0ea;
+  background: var(--p9-diff-hunk-bg);
+  color: var(--p9-diff-hunk-text);
+  border-block: 1px solid var(--p9-diff-hunk-border);
   white-space: pre;
 }
 .camp-diff-ln {
   width: 1%;
   min-width: 34px;
   text-align: right;
-  color: #666;
+  color: var(--p9-text-muted);
   user-select: none;
-  border-right: 1px solid #e2e2e2;
-  background: #f8f8f8;
+  border-right: 1px solid var(--p9-divider);
+  background: var(--p9-diff-ln-bg);
 }
 .camp-diff-code {
   white-space: pre;
@@ -647,23 +640,23 @@
   user-select: none;
 }
 .camp-version-comparison .is-addition {
-  background: #e1eedc;
-  color: #244422;
+  background: var(--p9-success-bg);
+  color: var(--p9-success);
 }
 .camp-version-comparison .is-addition .camp-diff-ln {
-  background: #d3e5cb;
-  color: #244422;
+  background: var(--p9-diff-add-ln);
+  color: var(--p9-success);
 }
 .camp-version-comparison .is-deletion {
-  background: #f7e2dc;
-  color: #702d27;
+  background: var(--p9-danger-bg);
+  color: var(--p9-diff-del-text);
 }
 .camp-version-comparison .is-deletion .camp-diff-ln {
-  background: #edd0c8;
-  color: #702d27;
+  background: var(--p9-diff-del-ln);
+  color: var(--p9-diff-del-text);
 }
 .camp-version-comparison .is-meta {
-  color: #555;
+  color: var(--p9-text-muted);
   font-style: italic;
 }
 .camp-version-comparison dd {

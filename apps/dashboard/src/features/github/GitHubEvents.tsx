@@ -327,6 +327,7 @@ export function GitHubEvents({
             {page?.items.map((event) => (
               <li key={event.id}>
                 <button
+                  type="button"
                   className="github-event-link"
                   onClick={() => setSelected(event.id)}
                 >

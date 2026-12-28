@@ -10,6 +10,7 @@ import { runnerStatus } from '../features/runners/presentation';
 import { useRunners } from '../features/runners/useRunners';
 import { useReadiness } from '../features/settings/useReadiness';
 import { useGlobalWorkDraft } from '../features/workitems/GlobalWorkDraft';
+import { formatShortStamp } from '../shared/content/formatTime';
 import { goalTitle } from '../shared/content/goal-title';
 import { CampMark } from '../shared/desktop/CampMark';
 import { useRead, useReadVisibility } from '../shared/reads/useRead';
@@ -26,19 +27,7 @@ const phases = {
   running: 'Running',
   publishing: 'Publishing',
 };
-const day = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
-const clock = new Intl.DateTimeFormat('en', {
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-function stamp(value: string) {
-  const date = new Date(value);
-  return (
-    date.toDateString() === new Date().toDateString() ? clock : day
-  ).format(date);
-}
+const stamp = formatShortStamp;
 
 function GoalBar() {
   const draft = useGlobalWorkDraft();

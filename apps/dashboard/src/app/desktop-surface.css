@@ -36,7 +36,7 @@
 }
 .desk-warning {
   padding: 8px;
-  background: #ffffd6;
+  background: var(--p9-warn-bg, #fff6d6);
 }
 .desk-paper {
   flex: 1;

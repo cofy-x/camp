@@ -189,6 +189,7 @@ export function AgentEditor({
           <label>
             Name
             <input
+              className="p9-field"
               autoFocus
               required
               disabled={pending}
@@ -205,6 +206,7 @@ export function AgentEditor({
             <label>
               Handle
               <input
+                className="p9-field"
                 required
                 disabled={pending}
                 aria-describedby={handleHelp}
@@ -225,6 +227,7 @@ export function AgentEditor({
         <label>
           Responsibilities
           <textarea
+            className="p9-field"
             disabled={pending}
             rows={4}
             maxLength={8192}

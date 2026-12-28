@@ -8,6 +8,7 @@ import {
   workItemStatus,
 } from './presentation';
 import type { WorkListItem } from './api';
+import { formatDueDate } from '../../shared/content/formatTime';
 import { goalTitle } from '../../shared/content/goal-title';
 
 interface ListProps {
@@ -69,9 +70,7 @@ function Rows({ items, hideRoom, onSelect }: ListProps) {
           (!item.dispatchPaused && execution?.waitingReason);
         const showStep = step && step !== status && step !== title;
         const room = hideRoom ? '' : item.roomName;
-        const due = item.dueAt
-          ? `Due ${item.dueAt.length === 10 ? item.dueAt : new Date(item.dueAt).toLocaleDateString()}`
-          : '';
+        const due = formatDueDate(item.dueAt);
         const agent = execution?.currentAgentName || item.schedule?.agentName;
         const plan = item.schedule;
         const next = !plan?.paused && plan?.dates?.[0];

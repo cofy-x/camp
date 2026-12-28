@@ -11,6 +11,11 @@ import { useTeam } from '../../team/TeamContext';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
 import type { Resource } from '../library/resource';
 import type { Agent, Message, Reference, Room, RunTimeline } from './api';
+import { errorMessage } from '../../shared/api/http';
+import {
+  formatMessageTime,
+  formatMessageTimestamp,
+} from '../../shared/content/formatTime';
 import { isActiveRun, runStatusLabel } from '../../shared/api/runStatus';
 import { workspaceApi } from './api';
 import { AgentResult } from './AgentResult';
@@ -48,10 +53,7 @@ export function agentIcon(icon: string) {
 }
 
 export function timeLabel(value: string) {
-  return new Date(value).toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  return formatMessageTime(value);
 }
 
 function WorkCard({
@@ -80,9 +82,7 @@ function WorkCard({
       await workspaceApi.cancel(run.id);
       onChange();
     } catch (error) {
-      setError(
-        error instanceof Error ? error.message : 'Could not cancel this work.',
-      );
+      setError(errorMessage(error, 'Could not cancel this work.'));
     } finally {
       setPending(false);
     }
@@ -584,7 +584,7 @@ export function RoomTimeline({
                   <strong>{author}</strong>
                   <time
                     dateTime={message.createdAt}
-                    title={new Date(message.createdAt).toLocaleString('en-US')}
+                    title={formatMessageTimestamp(message.createdAt)}
                   >
                     {timeLabel(message.createdAt)}
                   </time>
@@ -632,6 +632,7 @@ export function RoomTimeline({
                   ) : null}
                   {!threadId && (!linked || Boolean(message.replyCount)) && (
                     <button
+                      type="button"
                       className="workspace-text-button"
                       onClick={() => onThread(message.id)}
                     >
@@ -646,6 +647,7 @@ export function RoomTimeline({
                     </span>
                   )}
                   <button
+                    type="button"
                     className="workspace-text-button workspace-message-more"
                     aria-label="More message actions"
                     aria-haspopup="menu"

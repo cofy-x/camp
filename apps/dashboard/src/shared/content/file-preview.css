@@ -30,7 +30,7 @@
 .workspace-preview-content pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 11px/1.6 monospace;
+  font: 11px/1.6 var(--p9-mono);
   margin: 0;
 }
 @container (max-width:680px) {

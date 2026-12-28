@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Tabs } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
+import { errorMessage } from '../../shared/api/http';
+import { formatTimestamp } from '../../shared/content/formatTime';
 import { isActiveRun, runStatusLabel } from '../../shared/api/runStatus';
 import { workspaceApi } from './api';
 import type { Message, Reference, RunTimeline } from './api';
@@ -109,11 +111,7 @@ export function RunInspector({
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
-          setReplyError(
-            error instanceof Error
-              ? error.message
-              : 'Could not load the Agent reply.',
-          );
+          setReplyError(errorMessage(error, 'Could not load the Agent reply.'));
       })
       .finally(() => {
         if (!controller.signal.aborted) setReplyLoading(false);
@@ -141,9 +139,7 @@ export function RunInspector({
       const result = await workspaceApi.cancel(id);
       stopped(result.run);
     } catch (error) {
-      setStopError(
-        error instanceof Error ? error.message : 'Could not stop this work.',
-      );
+      setStopError(errorMessage(error, 'Could not stop this work.'));
     } finally {
       setStopping(false);
     }
@@ -232,7 +228,7 @@ export function RunInspector({
               <span>
                 {finishedAt ? 'Finished' : 'Requested'}{' '}
                 <time dateTime={finishedAt || run.createdAt}>
-                  {new Date(finishedAt || run.createdAt).toLocaleString()}
+                  {formatTimestamp(finishedAt || run.createdAt)}
                 </time>
               </span>
               {run.agentSnapshot.access === 'read' && (
@@ -546,7 +542,9 @@ export function RunInspector({
                           : ''}
                       </summary>
                       <code>{check.command}</code>
-                      <pre>{check.output || 'No output recorded.'}</pre>
+                      <pre tabIndex={0}>
+                        {check.output || 'No output recorded.'}
+                      </pre>
                     </details>
                   ))}
                 </>

@@ -59,6 +59,10 @@
   overflow: hidden;
   padding: 0;
 }
+.camp-settings-content :is(button, summary, a):focus-visible,
+.camp-settings-body > .camp-resource-nav button:focus-visible {
+  outline-offset: -2px;
+}
 .camp-model-form {
   display: flex;
   flex-direction: column;

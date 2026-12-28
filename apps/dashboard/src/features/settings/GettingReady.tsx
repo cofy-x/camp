@@ -1,11 +1,12 @@
 import { Button } from '@cofy-x/camp-platinum';
+import { formatTimestamp } from '../../shared/content/formatTime';
 import type { Readiness } from './api';
 import { RoomSetup } from './RoomSetup';
 
 type Component = Readiness['components'][number];
 
 function observationTime(value?: string) {
-  return value ? new Date(value).toLocaleString() : '';
+  return formatTimestamp(value);
 }
 
 function statusLabel(item: Component) {

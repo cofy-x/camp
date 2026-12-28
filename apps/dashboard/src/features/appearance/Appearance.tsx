@@ -33,6 +33,7 @@ export function Appearance({ desktop }: AppWindowProps) {
           <div className="wallpaper-options">
             {(['lavender', 'grid', 'solid'] as const).map((wallpaper) => (
               <button
+                type="button"
                 key={wallpaper}
                 aria-pressed={data.preferences.wallpaper === wallpaper}
                 className={`wallpaper-swatch ${wallpaper} ${data.preferences.wallpaper === wallpaper ? 'chosen' : ''}`}

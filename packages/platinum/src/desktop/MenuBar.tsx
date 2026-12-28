@@ -131,6 +131,7 @@ export function MenuBar({
       ))}
       <div className="p9-menubar-spacer" />
       <button
+        type="button"
         className={`p9-overview-toggle ${overview ? 'is-pressed' : ''}`}
         aria-label="Show All Windows"
         disabled={!hasWindows}

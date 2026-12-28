@@ -4,12 +4,30 @@
   --p9-menubar-height: 20px;
   --p9-control-strip-height: 24px;
   --p9-text: #262626;
+  --p9-text-muted: #555;
+  --p9-paper: #fff;
+  --p9-surface-subtle: #f6f6f6;
   --p9-face: #ddd;
   --p9-light: #eee;
   --p9-mid: #bbb;
+  --p9-border: #999;
+  --p9-divider: #ddd;
   --p9-shadow: #808080;
   --p9-highlight: #333399;
   --p9-lavender: #ccf;
+  --p9-hover-tint: #ededff;
+  --p9-danger: #7a1010;
+  --p9-danger-bg: #f7e2dc;
+  --p9-success: #244422;
+  --p9-success-bg: #e1eedc;
+  --p9-warn-bg: #fff6d6;
+  --p9-diff-hunk-bg: #eef2f7;
+  --p9-diff-hunk-text: #36506c;
+  --p9-diff-hunk-border: #d7e0ea;
+  --p9-diff-ln-bg: #f8f8f8;
+  --p9-diff-add-ln: #d3e5cb;
+  --p9-diff-del-ln: #edd0c8;
+  --p9-diff-del-text: #702d27;
   --p9-font:
     'Chicago Kare', 'Inter', 'PingFang SC', 'Microsoft YaHei',
     'Noto Sans CJK SC', sans-serif;

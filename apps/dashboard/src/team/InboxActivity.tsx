@@ -103,6 +103,7 @@ export function InboxActivity({
           {items.map((item) => (
             <li key={item.id}>
               <button
+                type="button"
                 className={item.readAt ? 'inbox-row' : 'inbox-row is-unread'}
                 onClick={() => onOpen(item)}
               >

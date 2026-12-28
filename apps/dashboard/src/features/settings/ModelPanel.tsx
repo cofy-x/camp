@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Select } from '@cofy-x/camp-platinum';
+import { errorMessage } from '../../shared/api/http';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
 import { modelSettingsPath, settingsApi, type ModelSettings } from './api';
 import { useModelConnectionTest } from './useModelConnectionTest';
@@ -110,9 +111,7 @@ function ModelForm({
       onSaved();
     } catch (error) {
       if (!form.current || store.rejectWrite(modelSettingsPath, error)) return;
-      setError(
-        error instanceof Error ? error.message : 'Settings were not saved.',
-      );
+      setError(errorMessage(error, 'Settings were not saved.'));
     } finally {
       if (form.current) setPending(false);
     }
