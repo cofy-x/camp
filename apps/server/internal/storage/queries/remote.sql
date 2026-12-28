@@ -46,7 +46,11 @@ SELECT * FROM run_attempts WHERE capability_hash=?;
 -- name: SetAttemptModelInFlight :exec
 UPDATE run_attempts SET model_in_flight=? WHERE id=?;
 -- name: ListActiveAttempts :many
-SELECT * FROM run_attempts WHERE status<>'finished' ORDER BY created_at,id;
+SELECT a.*, CAST(coalesce(c.payload,'') AS TEXT) AS start_command
+FROM run_attempts a
+LEFT JOIN runner_commands c ON c.operation_id=a.id AND c.kind='run.start'
+WHERE a.status<>'finished'
+ORDER BY a.created_at,a.id;
 -- name: ListRunnerAttempts :many
 SELECT * FROM run_attempts WHERE runner_id=? AND status<>'finished' ORDER BY created_at,id;
 -- name: CountRunnerOperations :one

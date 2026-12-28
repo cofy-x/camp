@@ -221,7 +221,7 @@ func startWorkExecution(ctx context.Context, q *sqlgen.Queries, w *orchestration
 	}
 	var source GitHubEvent
 	if in.SourceEventID != "" {
-		if err := githubActor(ctx, q, false); err != nil {
+		if _, err := requireSignedInActor(ctx, q, false); err != nil {
 			return "", err
 		}
 		var err error

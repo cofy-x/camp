@@ -73,8 +73,8 @@ func TestSchedulerPollsOnlyActiveRecords(t *testing.T) {
 	if p := plan(runner.ID); !strings.Contains(p, "runner_active_attempts") || !strings.Contains(p, "runner_active_imports") {
 		t.Fatalf("slot admission scanned historical operations\n%s", p)
 	}
-	attempts, err = q.ListRunnerAttempts(ctx, runner.ID)
-	if err != nil || len(attempts) != 1 || attempts[0].ID != attempt.ID {
+	runnerAttempts, err := q.ListRunnerAttempts(ctx, runner.ID)
+	if err != nil || len(runnerAttempts) != 1 || runnerAttempts[0].ID != attempt.ID {
 		t.Fatal("reconnect lost the active attempt", err)
 	}
 	if p := plan(runner.ID); !strings.Contains(p, "runner_active_attempts") || strings.Contains(p, "TEMP B-TREE") {

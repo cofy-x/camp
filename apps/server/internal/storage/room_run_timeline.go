@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
@@ -96,39 +97,58 @@ func (page *RoomRunTimelinePage) Bound() error {
 	all := page.Items
 	page.Items = []RunTimeline{}
 	page.NextCursor = ""
+	const pageEnvelopeBytes = 64 // {"items":[],"nextCursor":""}\n plus margin
+	baseBytes := pageEnvelopeBytes
 	for index, item := range all {
-		for {
-			single, err := json.Marshal(RoomRunTimelinePage{Items: []RunTimeline{item}, NextCursor: timelineCursor(page.position, item)})
-			if err != nil {
-				return err
-			}
-			if len(single)+1 <= RoomRunTimelineBytes {
-				break
-			}
-			if len(item.Files) == 0 {
-				return problem("invalid_page", "This execution summary cannot fit a bounded page. Open its full details.")
-			}
-			item.Files = item.Files[:len(item.Files)-1]
-			item.FilesLimited = true
-		}
-		page.Items = append(page.Items, item)
-		if more || index < len(all)-1 {
-			page.NextCursor = timelineCursor(page.position, item)
-		} else {
-			page.NextCursor = ""
-		}
-		data, err := json.Marshal(page)
+		cursor := timelineCursor(page.position, item)
+		single, err := json.Marshal(RoomRunTimelinePage{Items: []RunTimeline{item}, NextCursor: cursor})
 		if err != nil {
 			return err
 		}
-		if len(data)+1 > RoomRunTimelineBytes {
-			page.Items = page.Items[:len(page.Items)-1]
-			if len(page.Items) == 0 {
+		if len(single)+1 > RoomRunTimelineBytes {
+			if len(item.Files) == 0 {
 				return problem("invalid_page", "This execution summary cannot fit a bounded page. Open its full details.")
 			}
-			page.NextCursor = timelineCursor(page.position, page.Items[len(page.Items)-1])
-			return nil
+			// Binary search for the largest file prefix that fits within the page budget.
+			files := item.Files
+			item.FilesLimited = true
+			fit := sort.Search(len(files)+1, func(n int) bool {
+				candidate := item
+				candidate.Files = files[:n]
+				encoded, e := json.Marshal(RoomRunTimelinePage{Items: []RunTimeline{candidate}, NextCursor: cursor})
+				return e != nil || len(encoded)+1 > RoomRunTimelineBytes
+			}) - 1
+			if fit < 0 {
+				return problem("invalid_page", "This execution summary cannot fit a bounded page. Open its full details.")
+			}
+			item.Files = files[:fit]
 		}
+		itemBytes, err := json.Marshal(item)
+		if err != nil {
+			return err
+		}
+		page.Items = append(page.Items, item)
+		if more || index < len(all)-1 {
+			page.NextCursor = cursor
+		} else {
+			page.NextCursor = ""
+		}
+		estimated := baseBytes + len(itemBytes) + len(page.NextCursor) + 2
+		if estimated > RoomRunTimelineBytes-256 || index == len(all)-1 {
+			data, err := json.Marshal(page)
+			if err != nil {
+				return err
+			}
+			if len(data)+1 > RoomRunTimelineBytes {
+				page.Items = page.Items[:len(page.Items)-1]
+				if len(page.Items) == 0 {
+					return problem("invalid_page", "This execution summary cannot fit a bounded page. Open its full details.")
+				}
+				page.NextCursor = timelineCursor(page.position, page.Items[len(page.Items)-1])
+				return nil
+			}
+		}
+		baseBytes += len(itemBytes) + 1
 	}
 	return nil
 }

@@ -787,18 +787,49 @@ func (q *Queries) LinkRunnerEventReceipt(ctx context.Context, arg LinkRunnerEven
 }
 
 const listActiveAttempts = `-- name: ListActiveAttempts :many
-SELECT id, run_id, runner_id, fence, command_id, status, lease_expires_at, deadline, upload_expires_at, cancel_requested, capability_hash, model_in_flight, input_digest, input_path, artifact_digest, artifact_path, result_hash, result_id, result, created_at, updated_at, preparation_context, task_read_token FROM run_attempts WHERE status<>'finished' ORDER BY created_at,id
+SELECT a.id, a.run_id, a.runner_id, a.fence, a.command_id, a.status, a.lease_expires_at, a.deadline, a.upload_expires_at, a.cancel_requested, a.capability_hash, a.model_in_flight, a.input_digest, a.input_path, a.artifact_digest, a.artifact_path, a.result_hash, a.result_id, a.result, a.created_at, a.updated_at, a.preparation_context, a.task_read_token, CAST(coalesce(c.payload,'') AS TEXT) AS start_command
+FROM run_attempts a
+LEFT JOIN runner_commands c ON c.operation_id=a.id AND c.kind='run.start'
+WHERE a.status<>'finished'
+ORDER BY a.created_at,a.id
 `
 
-func (q *Queries) ListActiveAttempts(ctx context.Context) ([]RunAttempt, error) {
+type ListActiveAttemptsRow struct {
+	ID                 string
+	RunID              string
+	RunnerID           string
+	Fence              int64
+	CommandID          string
+	Status             string
+	LeaseExpiresAt     string
+	Deadline           string
+	UploadExpiresAt    string
+	CancelRequested    int64
+	CapabilityHash     string
+	ModelInFlight      int64
+	InputDigest        string
+	InputPath          string
+	ArtifactDigest     string
+	ArtifactPath       string
+	ResultHash         string
+	ResultID           string
+	Result             string
+	CreatedAt          string
+	UpdatedAt          string
+	PreparationContext string
+	TaskReadToken      string
+	StartCommand       string
+}
+
+func (q *Queries) ListActiveAttempts(ctx context.Context) ([]ListActiveAttemptsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listActiveAttempts)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []RunAttempt{}
+	items := []ListActiveAttemptsRow{}
 	for rows.Next() {
-		var i RunAttempt
+		var i ListActiveAttemptsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.RunID,
@@ -823,6 +854,7 @@ func (q *Queries) ListActiveAttempts(ctx context.Context) ([]RunAttempt, error) 
 			&i.UpdatedAt,
 			&i.PreparationContext,
 			&i.TaskReadToken,
+			&i.StartCommand,
 		); err != nil {
 			return nil, err
 		}

@@ -11,29 +11,14 @@ import (
 )
 
 func workReceipt(ctx context.Context, q *sqlgen.Queries, request string, in any) (orchestration.WorkItem, bool, string, error) {
-	if !validText(request, 128, false) {
-		return orchestration.WorkItem{}, false, "", problem("invalid_work_item", "A stable request ID is required.")
-	}
-	raw, e := json.Marshal(in)
-	if e != nil {
-		return orchestration.WorkItem{}, false, "", e
-	}
-	hash := remoteHash(raw)
-	r, e := q.GetWorkRequest(ctx, sqlgen.GetWorkRequestParams{UserID: actorID(ctx), RequestID: request})
-	if errors.Is(e, sql.ErrNoRows) {
-		return orchestration.WorkItem{}, false, hash, nil
-	}
-	if e != nil {
-		return orchestration.WorkItem{}, false, hash, e
-	}
-	if r.Cancelled != 0 {
-		return orchestration.WorkItem{}, false, hash, problem("request_cancelled", "This request was cancelled. Use a new request ID.")
-	}
-	if r.RequestHash != hash {
-		return orchestration.WorkItem{}, false, hash, problem("request_conflict", "This request ID belongs to another work item operation.")
-	}
-	w, e := readWorkReceipt(r.Result)
-	return w, true, hash, e
+	return lookupRequestReceipt(ctx, request, in, receiptPolicy[orchestration.WorkItem]{
+		invalidCode:  "invalid_work_item",
+		conflictMsg:  "This request ID belongs to another work item operation.",
+		cancelledMsg: "This request was cancelled. Use a new request ID.",
+	}, func(ctx context.Context, id string) (receiptRow, error) {
+		r, err := q.GetWorkRequest(ctx, sqlgen.GetWorkRequestParams{UserID: actorID(ctx), RequestID: id})
+		return receiptRow{RequestHash: r.RequestHash, Result: r.Result, Cancelled: r.Cancelled != 0}, err
+	})
 }
 
 func readWorkReceipt(raw string) (w orchestration.WorkItem, err error) {
@@ -42,11 +27,9 @@ func readWorkReceipt(raw string) (w orchestration.WorkItem, err error) {
 }
 
 func saveWorkReceipt(ctx context.Context, q *sqlgen.Queries, request, hash string, w orchestration.WorkItem) error {
-	raw, e := json.Marshal(w)
-	if e != nil {
-		return e
-	}
-	return q.SaveWorkRequest(ctx, sqlgen.SaveWorkRequestParams{UserID: actorID(ctx), RequestID: request, RequestHash: hash, Result: string(raw)})
+	return saveRequestReceipt(ctx, request, hash, w, func(ctx context.Context, id, h, encoded string) error {
+		return q.SaveWorkRequest(ctx, sqlgen.SaveWorkRequestParams{UserID: actorID(ctx), RequestID: id, RequestHash: h, Result: encoded})
+	})
 }
 
 func (s *Store) WorkItemRequest(ctx context.Context, id string) (out orchestration.WorkItem, err error) {

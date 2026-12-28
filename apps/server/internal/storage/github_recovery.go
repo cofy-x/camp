@@ -40,7 +40,7 @@ func (s *Store) GitHubRecoveryReceipts(ctx context.Context, id string, deliverie
 	}
 	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, true); e != nil {
+		if _, e := requireSignedInActor(ctx, q, true); e != nil {
 			return e
 		}
 		if _, e := q.GetGitHubSource(ctx, id); e != nil {
@@ -68,7 +68,7 @@ func (s *Store) PrepareGitHubRecovery(ctx context.Context, id string, in Prepare
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, true); e != nil {
+		if _, e := requireSignedInActor(ctx, q, true); e != nil {
 			return e
 		}
 		source, e := q.GetGitHubSource(ctx, id)

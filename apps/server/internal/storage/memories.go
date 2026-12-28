@@ -17,18 +17,7 @@ const MaxMemoryResults = 20
 const memoryResultBytes = 64 << 10
 
 func memoryActor(ctx context.Context, q *sqlgen.Queries) (User, error) {
-	if err := requireActor(ctx, q, false); err != nil {
-		return User{}, err
-	}
-	u, ok := UserFromContext(ctx)
-	if !ok {
-		return User{}, problem("unauthenticated", "An enabled team member is required.")
-	}
-	row, err := q.GetUser(ctx, u.ID)
-	if err != nil {
-		return User{}, err
-	}
-	return userRow(row), nil
+	return requireSignedInActor(ctx, q, false)
 }
 
 func validateMemoryProvenance(ctx context.Context, q *sqlgen.Queries, room string, p orchestration.MemoryProvenance) error {

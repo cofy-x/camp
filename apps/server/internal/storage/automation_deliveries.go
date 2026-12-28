@@ -195,90 +195,85 @@ func (s *Store) ClaimAutomationDelivery(ctx context.Context) (out *orchestration
 			return e
 		}
 		for _, row := range rows {
-			d, e := automationDelivery(row)
-			if e != nil {
-				return e
+			claim, err := evaluateAutomationDeliveryClaim(ctx, q, row)
+			if err != nil {
+				return err
 			}
-			pRow, e := q.GetAutomationPolicyID(ctx, d.PolicyID)
-			if e != nil {
-				return e
+			if claim != nil {
+				out = claim
+				return nil
 			}
-			p, e := automationPolicy(pRow)
-			if e != nil {
-				return e
-			}
-			t, e := getTask(ctx, q, d.TaskID)
-			if e != nil {
-				return e
-			}
-			d.Reconcile = row.Status == "reconcile"
-			if !d.Reconcile && t.WorkItemID != "" {
-				parent, e := getWorkItem(ctx, q, t.WorkItemID)
-				if e != nil {
-					return e
-				}
-				if parent.StopRequested || parent.Status == "cancelled" {
-					if e = withdrawWorkDelivery(ctx, q, d); e != nil {
-						return e
-					}
-					continue
-				}
-			}
-			cancelled := t.Status == "cancelling" || t.Status == "cancelled"
-			questionResolved := d.QuestionID != "" && (t.Status != "waiting_for_person" || t.Question == nil || t.Question.ID != d.QuestionID || t.Question.Answer != "")
-			if d.Reconcile && (cancelled || questionResolved) {
-				d.Withdrawn = true
-			}
-			if !d.Reconcile && (d.Withdrawn || cancelled || questionResolved) {
-				if e = withdrawAutomationDelivery(ctx, q, d, t); e != nil {
-					return e
-				}
-				continue
-			}
-			if !p.Enabled || p.Mode != "auto" || !p.AllowComments || p.CredentialRef == "" || enabledOwner(ctx, q, p.OwnerUserID) != nil || automationSourceAvailable(ctx, q, p) != nil || authorizeTaskEffects(ctx, q, t) != nil {
-				d.Status = "blocked"
-				if d.Withdrawn {
-					d.Status = "withdrawn"
-				}
-				d.Reason = "The source, comment permission, credential or task authority is unavailable."
-				if e = saveAutomationDelivery(ctx, q, d); e != nil {
-					return e
-				}
-				continue
-			}
-			if !d.Reconcile {
-				if len(d.Attempts) >= maxAutomationDeliveryAttempts || len(d.Receipts) >= maxAutomationDeliveryAttempts {
-					d.Status = "blocked"
-					d.Reason = "This comment has reached its limit of 32 dispatch attempts or confirmed receipts. Existing delivery evidence is retained; no further comment was sent."
-					if e = saveAutomationDelivery(ctx, q, d); e != nil {
-						return e
-					}
-					continue
-				}
-				if e = chargeWorkAction(ctx, q, t); e != nil {
-					d.Status = "blocked"
-					d.Reason = "The work item's action allowance, deadline or current state prevents this send."
-					if e = saveAutomationDelivery(ctx, q, d); e != nil {
-						return e
-					}
-					continue
-				}
-				d.CredentialRef = p.CredentialRef
-				d.ActorID = p.CommentActorID
-				d.Attempts = append(d.Attempts, orchestration.DeliveryAttempt{Revision: d.Revision + 1, ActorID: d.ActorID, CredentialRef: d.CredentialRef, StartedAt: now(), Outcome: "sending"})
-			}
-			d.Status = "sending"
-			if e = saveAutomationDelivery(ctx, q, d); e != nil {
-				return e
-			}
-			d.Revision++
-			d.ReconciliationCredentialRef = p.CredentialRef
-			out = &d
-			return nil
 		}
 		return nil
 	})
 	return
+}
+
+func evaluateAutomationDeliveryClaim(ctx context.Context, q *sqlgen.Queries, row sqlgen.AutomationDelivery) (*orchestration.Delivery, error) {
+	d, e := automationDelivery(row)
+	if e != nil {
+		return nil, e
+	}
+	pRow, e := q.GetAutomationPolicyID(ctx, d.PolicyID)
+	if e != nil {
+		return nil, e
+	}
+	p, e := automationPolicy(pRow)
+	if e != nil {
+		return nil, e
+	}
+	t, e := getTask(ctx, q, d.TaskID)
+	if e != nil {
+		return nil, e
+	}
+	d.Reconcile = row.Status == "reconcile"
+	if !d.Reconcile && t.WorkItemID != "" {
+		parent, e := getWorkItem(ctx, q, t.WorkItemID)
+		if e != nil {
+			return nil, e
+		}
+		if parent.StopRequested || parent.Status == "cancelled" {
+			return nil, withdrawWorkDelivery(ctx, q, d)
+		}
+	}
+	cancelled := t.Status == "cancelling" || t.Status == "cancelled"
+	questionResolved := d.QuestionID != "" && (t.Status != "waiting_for_person" || t.Question == nil || t.Question.ID != d.QuestionID || t.Question.Answer != "")
+	if d.Reconcile && (cancelled || questionResolved) {
+		d.Withdrawn = true
+	}
+	if !d.Reconcile && (d.Withdrawn || cancelled || questionResolved) {
+		return nil, withdrawAutomationDelivery(ctx, q, d, t)
+	}
+	if !p.Enabled || p.Mode != "auto" || !p.AllowComments || p.CredentialRef == "" || enabledOwner(ctx, q, p.OwnerUserID) != nil || automationSourceAvailable(ctx, q, p) != nil || authorizeTaskEffects(ctx, q, t) != nil {
+		d.Status = "blocked"
+		if d.Withdrawn {
+			d.Status = "withdrawn"
+		}
+		d.Reason = "The source, comment permission, credential or task authority is unavailable."
+		return nil, saveAutomationDelivery(ctx, q, d)
+	}
+	if !d.Reconcile {
+		if len(d.Attempts) >= maxAutomationDeliveryAttempts || len(d.Receipts) >= maxAutomationDeliveryAttempts {
+			d.Status = "blocked"
+			d.Reason = "This comment has reached its limit of 32 dispatch attempts or confirmed receipts. Existing delivery evidence is retained; no further comment was sent."
+			return nil, saveAutomationDelivery(ctx, q, d)
+		}
+		if e = chargeWorkAction(ctx, q, t); e != nil {
+			d.Status = "blocked"
+			d.Reason = "The work item's action allowance, deadline or current state prevents this send."
+			return nil, saveAutomationDelivery(ctx, q, d)
+		}
+		d.CredentialRef = p.CredentialRef
+		d.ActorID = p.CommentActorID
+		d.Attempts = append(d.Attempts, orchestration.DeliveryAttempt{Revision: d.Revision + 1, ActorID: d.ActorID, CredentialRef: d.CredentialRef, StartedAt: now(), Outcome: "sending"})
+	}
+	d.Status = "sending"
+	if e = saveAutomationDelivery(ctx, q, d); e != nil {
+		return nil, e
+	}
+	d.Revision++
+	d.ReconciliationCredentialRef = p.CredentialRef
+	return &d, nil
 }
 
 func withdrawAutomationDelivery(ctx context.Context, q *sqlgen.Queries, d orchestration.Delivery, t CollaborationTask) error {

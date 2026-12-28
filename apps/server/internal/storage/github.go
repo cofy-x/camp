@@ -35,47 +35,24 @@ func (s *Store) ListGitHubSources(ctx context.Context, room string) ([]GitHubSou
 	return out, err
 }
 
-func githubActor(ctx context.Context, q *sqlgen.Queries, admin bool) error {
-	if _, ok := UserFromContext(ctx); !ok {
-		return problem("unauthenticated", "Sign in to Camp.")
-	}
-	return requireActor(ctx, q, admin)
-}
-
 func githubReceipt(ctx context.Context, q *sqlgen.Queries, request string, input any) (GitHubReceipt, bool, string, error) {
-	if !validText(request, 128, false) {
-		return GitHubReceipt{}, false, "", problem("invalid_source", "A stable request ID is required.")
-	}
-	raw, err := json.Marshal(input)
-	if err != nil {
-		return GitHubReceipt{}, false, "", err
-	}
-	hash := remoteHash(raw)
-	old, err := q.GetGitHubRequest(ctx, sqlgen.GetGitHubRequestParams{UserID: actorID(ctx), RequestID: request})
-	if errors.Is(err, sql.ErrNoRows) {
-		return GitHubReceipt{}, false, hash, nil
-	}
-	if err != nil {
-		return GitHubReceipt{}, false, hash, err
-	}
-	if old.RequestHash != hash {
-		return GitHubReceipt{}, false, hash, problem("request_conflict", "This request ID belongs to a different GitHub operation.")
-	}
-	var result GitHubReceipt
-	err = json.Unmarshal([]byte(old.Result), &result)
-	return result, true, hash, err
+	return lookupRequestReceipt(ctx, request, input, receiptPolicy[GitHubReceipt]{
+		invalidCode: "invalid_source",
+		conflictMsg: "This request ID belongs to a different GitHub operation.",
+	}, func(ctx context.Context, id string) (receiptRow, error) {
+		old, err := q.GetGitHubRequest(ctx, sqlgen.GetGitHubRequestParams{UserID: actorID(ctx), RequestID: id})
+		return receiptRow{RequestHash: old.RequestHash, Result: old.Result}, err
+	})
 }
 
 func saveGitHubReceipt(ctx context.Context, q *sqlgen.Queries, request, hash string, result GitHubReceipt) error {
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return err
-	}
-	return q.SaveGitHubRequest(ctx, sqlgen.SaveGitHubRequestParams{UserID: actorID(ctx), RequestID: request, RequestHash: hash, Result: string(raw)})
+	return saveRequestReceipt(ctx, request, hash, result, func(ctx context.Context, id, h, encoded string) error {
+		return q.SaveGitHubRequest(ctx, sqlgen.SaveGitHubRequestParams{UserID: actorID(ctx), RequestID: id, RequestHash: h, Result: encoded})
+	})
 }
 
 func (s *Store) GitHubRequest(ctx context.Context, request string) (GitHubReceipt, error) {
-	if err := githubActor(ctx, s.queries(), false); err != nil {
+	if _, err := requireSignedInActor(ctx, s.queries(), false); err != nil {
 		return GitHubReceipt{}, err
 	}
 	row, err := s.queries().GetGitHubRequest(ctx, sqlgen.GetGitHubRequestParams{UserID: actorID(ctx), RequestID: request})
@@ -91,7 +68,7 @@ func (s *Store) GitHubRequest(ctx context.Context, request string) (GitHubReceip
 // The write path repeats receipt and authority checks in its transaction.
 func (s *Store) FindGitHubSourceCreation(ctx context.Context, room string, in CreateGitHubSourceInput) (GitHubSource, bool, error) {
 	in.Repository = strings.ToLower(strings.TrimSpace(in.Repository))
-	if err := githubActor(ctx, s.queries(), true); err != nil {
+	if _, err := requireSignedInActor(ctx, s.queries(), true); err != nil {
 		return GitHubSource{}, false, err
 	}
 	old, found, _, err := githubReceipt(ctx, s.queries(), in.RequestID, []any{"source.create", room, in})
@@ -102,7 +79,7 @@ func (s *Store) FindGitHubSourceCreation(ctx context.Context, room string, in Cr
 }
 
 func (s *Store) FindGitHubSourceUpdate(ctx context.Context, id string, in UpdateGitHubSourceInput) (GitHubSource, bool, error) {
-	if err := githubActor(ctx, s.queries(), true); err != nil {
+	if _, err := requireSignedInActor(ctx, s.queries(), true); err != nil {
 		return GitHubSource{}, false, err
 	}
 	old, found, _, err := githubReceipt(ctx, s.queries(), in.RequestID, []any{"source.update", id, in})
@@ -119,7 +96,7 @@ func (s *Store) CreateGitHubSource(ctx context.Context, room string, in CreateGi
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, true); e != nil {
+		if _, e := requireSignedInActor(ctx, q, true); e != nil {
 			return e
 		}
 		old, replay, hash, e := githubReceipt(ctx, q, in.RequestID, []any{"source.create", room, in})
@@ -169,7 +146,7 @@ func (s *Store) CreateGitHubSource(ctx context.Context, room string, in CreateGi
 func (s *Store) UpdateGitHubSource(ctx context.Context, id string, in UpdateGitHubSourceInput, secretRef string) (out GitHubSource, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, true); e != nil {
+		if _, e := requireSignedInActor(ctx, q, true); e != nil {
 			return e
 		}
 		old, replay, hash, e := githubReceipt(ctx, q, in.RequestID, []any{"source.update", id, in})
@@ -410,7 +387,7 @@ func (s *Store) DismissGitHubEvent(ctx context.Context, id string, in DismissGit
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, false); e != nil {
+		if _, e := requireSignedInActor(ctx, q, false); e != nil {
 			return e
 		}
 		old, replay, hash, e := githubReceipt(ctx, q, in.RequestID, []any{"event.dismiss", id, in})

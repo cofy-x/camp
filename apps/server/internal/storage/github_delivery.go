@@ -243,118 +243,110 @@ func (s *Store) ClaimGitHubDelivery(ctx context.Context) (out *GitHubDeliveryCla
 			return e
 		}
 		for _, row := range rows {
-			d, e := githubDeliveryValue(row)
-			if e != nil {
-				return e
+			claim, err := evaluateGitHubDeliveryClaim(ctx, q, row)
+			if err != nil {
+				return err
 			}
-			w, e := getWorkItem(ctx, q, d.WorkItemID)
-			if e != nil {
-				return e
+			if claim != nil {
+				out = claim
+				return nil
 			}
-			repo, e := q.GitHubRepository(ctx, d.Spec.ConnectionID)
-			if e != nil {
-				return e
-			}
-			owner, e := q.GetUser(ctx, w.OwnerUserID)
-			if e != nil {
-				return e
-			}
-			// A due, already claimed write may have happened. The write grant
-			// can expire or be revoked without settling its receipt.
-			receiptOnly := d.Reconcile || (d.Status == "working" && d.VisibleWriteStage())
-			if !receiptOnly {
-				if authority := githubProjectAuthority(ctx, q, w, d); authority != nil {
-					d.Status, d.FailureCode, d.Reason = "blocked", "project_changed", authority.Error()
-					if e = githubDeliveryAttention(ctx, q, &w, &d); e != nil {
-						return e
-					}
-					continue
-				}
-				if authority := githubDeliveryConnection(repo, w, d); authority != nil {
-					var domain *rejection.Error
-					if !errors.As(authority, &domain) {
-						return authority
-					}
-					d.Status, d.FailureCode, d.Reason = "blocked", domain.Code, domain.Message
-					if e = githubDeliveryAttention(ctx, q, &w, &d); e != nil {
-						return e
-					}
-					continue
-				}
-			}
-			stopped := w.StopRequested || w.Terminal()
-			expired := w.Expired(time.Now())
-			if !owner.Enabled || ((repo.Enabled == 0 || expired) && !d.Reconcile) {
-				if receiptOnly {
-					d.Status, d.Reconcile = "unknown", true
-					d.Reason = "Current repository, owner, or unexpired Work authority is required. Earlier receipts are retained."
-				} else {
-					d.Status = "blocked"
-					d.FailureCode, d.Reason = "forbidden", "The Work owner is unavailable."
-					if expired {
-						d.FailureCode, d.Reason = "work_expired", "The Work allowance expired. Review its allowance before continuing."
-					}
-				}
-				if e = githubDeliveryAttention(ctx, q, &w, &d); e != nil {
-					return e
-				}
-				continue
-			}
-			if stopped && !d.Reconcile {
-				// A dispatched but unconfirmed write stays unknown even after withdrawal.
-				if receiptOnly {
-					d.Status, d.Reconcile = "unknown", true
-					d.Reason = "Delivery was stopped while an external action was unconfirmed. Check its receipt."
-				} else {
-					d.Status = "stopped"
-					d.Reason = "Further delivery was withdrawn."
-				}
-				if e = saveGitHubDelivery(ctx, q, &d); e != nil {
-					return e
-				}
-				if e = event(ctx, q, "work_item.updated", d.RoomID, d.WorkItemID); e != nil {
-					return e
-				}
-				continue
-			}
-			if !receiptOnly {
-				deadline, _ := time.Parse(time.RFC3339Nano, d.Deadline)
-				if !deadline.IsZero() && !time.Now().Before(deadline) {
-					d.Status = "blocked"
-					d.Reason = "The finite delivery deadline ended. Review the recorded result."
-					if d.WorkflowObservationStage() {
-						d.FailureCode = "check_ended"
-						d.Reason = "The finite GitHub check window ended. Review the current result, then check again."
-					}
-					if e = githubDeliveryAttention(ctx, q, &w, &d); e != nil {
-						return e
-					}
-					continue
-				}
-				current, e := validatePendingWorkCompletion(ctx, q, &w)
-				if e != nil {
-					return e
-				}
-				if !current {
-					d.Status = "blocked"
-					d.Reason = "The matter changed after its result was accepted. Review the delivery before further actions."
-					if e = githubDeliveryAttention(ctx, q, &w, &d); e != nil {
-						return e
-					}
-					continue
-				}
-			}
-			d.Status, d.Reconcile = "working", receiptOnly
-			d.NextCheckAt = time.Now().Add(3 * time.Minute).UTC().Format(time.RFC3339Nano)
-			if e = saveGitHubDelivery(ctx, q, &d); e != nil {
-				return e
-			}
-			out = &GitHubDeliveryClaim{Delivery: d, CredentialRef: repo.CredentialRef}
-			return nil
 		}
 		return nil
 	})
 	return
+}
+
+func evaluateGitHubDeliveryClaim(ctx context.Context, q *sqlgen.Queries, row sqlgen.GithubPublication) (*GitHubDeliveryClaim, error) {
+	d, e := githubDeliveryValue(row)
+	if e != nil {
+		return nil, e
+	}
+	w, e := getWorkItem(ctx, q, d.WorkItemID)
+	if e != nil {
+		return nil, e
+	}
+	repo, e := q.GitHubRepository(ctx, d.Spec.ConnectionID)
+	if e != nil {
+		return nil, e
+	}
+	owner, e := q.GetUser(ctx, w.OwnerUserID)
+	if e != nil {
+		return nil, e
+	}
+	// A due, already claimed write may have happened. The write grant
+	// can expire or be revoked without settling its receipt.
+	receiptOnly := d.Reconcile || (d.Status == "working" && d.VisibleWriteStage())
+	if !receiptOnly {
+		if authority := githubProjectAuthority(ctx, q, w, d); authority != nil {
+			d.Status, d.FailureCode, d.Reason = "blocked", "project_changed", authority.Error()
+			return nil, githubDeliveryAttention(ctx, q, &w, &d)
+		}
+		if authority := githubDeliveryConnection(repo, w, d); authority != nil {
+			var domain *rejection.Error
+			if !errors.As(authority, &domain) {
+				return nil, authority
+			}
+			d.Status, d.FailureCode, d.Reason = "blocked", domain.Code, domain.Message
+			return nil, githubDeliveryAttention(ctx, q, &w, &d)
+		}
+	}
+	stopped := w.StopRequested || w.Terminal()
+	expired := w.Expired(time.Now())
+	if !owner.Enabled || ((repo.Enabled == 0 || expired) && !d.Reconcile) {
+		if receiptOnly {
+			d.Status, d.Reconcile = "unknown", true
+			d.Reason = "Current repository, owner, or unexpired Work authority is required. Earlier receipts are retained."
+		} else {
+			d.Status = "blocked"
+			d.FailureCode, d.Reason = "forbidden", "The Work owner is unavailable."
+			if expired {
+				d.FailureCode, d.Reason = "work_expired", "The Work allowance expired. Review its allowance before continuing."
+			}
+		}
+		return nil, githubDeliveryAttention(ctx, q, &w, &d)
+	}
+	if stopped && !d.Reconcile {
+		// A dispatched but unconfirmed write stays unknown even after withdrawal.
+		if receiptOnly {
+			d.Status, d.Reconcile = "unknown", true
+			d.Reason = "Delivery was stopped while an external action was unconfirmed. Check its receipt."
+		} else {
+			d.Status = "stopped"
+			d.Reason = "Further delivery was withdrawn."
+		}
+		if e = saveGitHubDelivery(ctx, q, &d); e != nil {
+			return nil, e
+		}
+		return nil, event(ctx, q, "work_item.updated", d.RoomID, d.WorkItemID)
+	}
+	if !receiptOnly {
+		deadline, _ := time.Parse(time.RFC3339Nano, d.Deadline)
+		if !deadline.IsZero() && !time.Now().Before(deadline) {
+			d.Status = "blocked"
+			d.Reason = "The finite delivery deadline ended. Review the recorded result."
+			if d.WorkflowObservationStage() {
+				d.FailureCode = "check_ended"
+				d.Reason = "The finite GitHub check window ended. Review the current result, then check again."
+			}
+			return nil, githubDeliveryAttention(ctx, q, &w, &d)
+		}
+		current, e := validatePendingWorkCompletion(ctx, q, &w)
+		if e != nil {
+			return nil, e
+		}
+		if !current {
+			d.Status = "blocked"
+			d.Reason = "The matter changed after its result was accepted. Review the delivery before further actions."
+			return nil, githubDeliveryAttention(ctx, q, &w, &d)
+		}
+	}
+	d.Status, d.Reconcile = "working", receiptOnly
+	d.NextCheckAt = time.Now().Add(3 * time.Minute).UTC().Format(time.RFC3339Nano)
+	if e = saveGitHubDelivery(ctx, q, &d); e != nil {
+		return nil, e
+	}
+	return &GitHubDeliveryClaim{Delivery: d, CredentialRef: repo.CredentialRef}, nil
 }
 func githubDeliveryAttention(ctx context.Context, q *sqlgen.Queries, w *orchestration.WorkItem, d *orchestration.GitHubDelivery) error {
 	if e := saveGitHubDelivery(ctx, q, d); e != nil {
@@ -374,7 +366,10 @@ func githubDeliveryAttention(ctx context.Context, q *sqlgen.Queries, w *orchestr
 func (s *Store) CompleteGitHubDelivery(ctx context.Context, id string, revision int64, result orchestration.GitHubDeliveryResult, budgets ...orchestration.ExecutionBudget) error {
 	return s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		rawResult, _ := json.Marshal(result)
+		rawResult, e := json.Marshal(result)
+		if e != nil {
+			return e
+		}
 		receipt, e := q.GitHubDeliveryReceipt(ctx, sqlgen.GitHubDeliveryReceiptParams{DeliveryID: id, Revision: revision})
 		if e == nil {
 			if receipt != string(rawResult) {
@@ -399,8 +394,7 @@ func (s *Store) CompleteGitHubDelivery(ctx context.Context, id string, revision 
 		d := result.Delivery
 		d.ID, d.WorkItemID, d.RoomID, d.Revision = old.ID, old.WorkItemID, old.RoomID, old.Revision
 		eventID := "github-delivery:" + old.ID + ":" + strconv.FormatInt(revision, 10)
-		raw, _ := json.Marshal(result)
-		if e = q.RecordGitHubDeliveryReceipt(ctx, sqlgen.RecordGitHubDeliveryReceiptParams{DeliveryID: id, Revision: revision, EventID: eventID, Value: string(raw)}); e != nil {
+		if e = q.RecordGitHubDeliveryReceipt(ctx, sqlgen.RecordGitHubDeliveryReceiptParams{DeliveryID: id, Revision: revision, EventID: eventID, Value: string(rawResult)}); e != nil {
 			return e
 		}
 		w, e := getWorkItem(ctx, q, d.WorkItemID)
@@ -461,7 +455,7 @@ func (s *Store) CompleteGitHubDelivery(ctx context.Context, id string, revision 
 			return nil
 		}
 		id := eventID
-		ev := orchestration.SourceEvent{ID: id, RoomID: w.RoomID, SourceID: "action", ThreadKey: "workitem:" + w.ID, WorkItemID: w.ID, CausationID: d.ID, Kind: "action.result", ActorKind: "system", ActorID: "github-delivery", Content: string(raw), OccurredAt: now(), Status: "context"}
+		ev := orchestration.SourceEvent{ID: id, RoomID: w.RoomID, SourceID: "action", ThreadKey: "workitem:" + w.ID, WorkItemID: w.ID, CausationID: d.ID, Kind: "action.result", ActorKind: "system", ActorID: "github-delivery", Content: string(rawResult), OccurredAt: now(), Status: "context"}
 		if e = insertWorkFact(ctx, q, &w, ev); e != nil {
 			return e
 		}

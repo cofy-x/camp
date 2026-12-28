@@ -41,32 +41,15 @@ func (s *Store) ListFeishuSources(ctx context.Context, room string) ([]FeishuSou
 }
 
 func feishuReceipt(ctx context.Context, q *sqlgen.Queries, request string, input any) (FeishuReceipt, bool, string, error) {
-	if !validText(request, 128, false) {
-		return FeishuReceipt{}, false, "", problem("invalid_source", "A stable request ID is required.")
-	}
-	raw, err := json.Marshal(input)
-	if err != nil {
-		return FeishuReceipt{}, false, "", err
-	}
-	hash := remoteHash(raw)
-	old, err := q.GetFeishuRequest(ctx, sqlgen.GetFeishuRequestParams{UserID: actorID(ctx), RequestID: request})
-	if errors.Is(err, sql.ErrNoRows) {
-		return FeishuReceipt{}, false, hash, nil
-	}
-	if err != nil {
-		return FeishuReceipt{}, false, hash, err
-	}
-	var result FeishuReceipt
-	if err = json.Unmarshal([]byte(old.Result), &result); err != nil {
-		return result, false, hash, err
-	}
-	if result.Kind == "cancelled" {
-		return result, false, hash, problem("request_cancelled", "This unconfirmed operation was cancelled. Keep its draft and use a new request ID.")
-	}
-	if old.RequestHash != hash {
-		return FeishuReceipt{}, false, hash, problem("request_conflict", "This request ID belongs to a different Feishu operation.")
-	}
-	return result, true, hash, nil
+	return lookupRequestReceipt(ctx, request, input, receiptPolicy[FeishuReceipt]{
+		invalidCode:  "invalid_source",
+		conflictMsg:  "This request ID belongs to a different Feishu operation.",
+		cancelledMsg: "This unconfirmed operation was cancelled. Keep its draft and use a new request ID.",
+		isCancelled:  func(r FeishuReceipt) bool { return r.Kind == "cancelled" },
+	}, func(ctx context.Context, id string) (receiptRow, error) {
+		old, err := q.GetFeishuRequest(ctx, sqlgen.GetFeishuRequestParams{UserID: actorID(ctx), RequestID: id})
+		return receiptRow{RequestHash: old.RequestHash, Result: old.Result}, err
+	})
 }
 
 // CancelFeishuRequest fences a delayed configuration write without requiring its
@@ -77,7 +60,7 @@ func (s *Store) CancelFeishuRequest(ctx context.Context, request string) (out Fe
 	}
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, false); e != nil {
+		if _, e := requireSignedInActor(ctx, q, false); e != nil {
 			return e
 		}
 		old, e := q.GetFeishuRequest(ctx, sqlgen.GetFeishuRequestParams{UserID: actorID(ctx), RequestID: request})
@@ -92,15 +75,15 @@ func (s *Store) CancelFeishuRequest(ctx context.Context, request string) (out Fe
 	})
 	return
 }
+
 func saveFeishuReceipt(ctx context.Context, q *sqlgen.Queries, request, hash string, result FeishuReceipt) error {
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return err
-	}
-	return q.SaveFeishuRequest(ctx, sqlgen.SaveFeishuRequestParams{UserID: actorID(ctx), RequestID: request, RequestHash: hash, Result: string(raw)})
+	return saveRequestReceipt(ctx, request, hash, result, func(ctx context.Context, id, h, encoded string) error {
+		return q.SaveFeishuRequest(ctx, sqlgen.SaveFeishuRequestParams{UserID: actorID(ctx), RequestID: id, RequestHash: h, Result: encoded})
+	})
 }
+
 func (s *Store) FeishuRequest(ctx context.Context, request string) (FeishuReceipt, error) {
-	if err := githubActor(ctx, s.queries(), false); err != nil {
+	if _, err := requireSignedInActor(ctx, s.queries(), false); err != nil {
 		return FeishuReceipt{}, err
 	}
 	row, err := s.queries().GetFeishuRequest(ctx, sqlgen.GetFeishuRequestParams{UserID: actorID(ctx), RequestID: request})
@@ -113,7 +96,7 @@ func (s *Store) FeishuRequest(ctx context.Context, request string) (FeishuReceip
 }
 
 func (s *Store) FindFeishuSourceCreation(ctx context.Context, room string, in CreateFeishuSourceInput) (FeishuSource, bool, error) {
-	if err := githubActor(ctx, s.queries(), true); err != nil {
+	if _, err := requireSignedInActor(ctx, s.queries(), true); err != nil {
 		return FeishuSource{}, false, err
 	}
 	old, found, _, err := feishuReceipt(ctx, s.queries(), in.RequestID, []any{"source.create", room, in})
@@ -123,7 +106,7 @@ func (s *Store) FindFeishuSourceCreation(ctx context.Context, room string, in Cr
 	return FeishuSource{}, found, err
 }
 func (s *Store) FindFeishuSourceUpdate(ctx context.Context, id string, in UpdateFeishuSourceInput) (FeishuSource, bool, error) {
-	if err := githubActor(ctx, s.queries(), true); err != nil {
+	if _, err := requireSignedInActor(ctx, s.queries(), true); err != nil {
 		return FeishuSource{}, false, err
 	}
 	old, found, _, err := feishuReceipt(ctx, s.queries(), in.RequestID, []any{"source.update", id, in})
@@ -142,7 +125,7 @@ func validFeishuCredentialRef(ref string) bool {
 func (s *Store) CreateFeishuSource(ctx context.Context, room string, in CreateFeishuSourceInput, credentialRef string) (out FeishuSource, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, true); e != nil {
+		if _, e := requireSignedInActor(ctx, q, true); e != nil {
 			return e
 		}
 		old, replay, hash, e := feishuReceipt(ctx, q, in.RequestID, []any{"source.create", room, in})
@@ -190,7 +173,7 @@ func (s *Store) CreateFeishuSource(ctx context.Context, room string, in CreateFe
 func (s *Store) UpdateFeishuSource(ctx context.Context, id string, in UpdateFeishuSourceInput, credentialRef string) (out FeishuSource, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, true); e != nil {
+		if _, e := requireSignedInActor(ctx, q, true); e != nil {
 			return e
 		}
 		old, replay, hash, e := feishuReceipt(ctx, q, in.RequestID, []any{"source.update", id, in})

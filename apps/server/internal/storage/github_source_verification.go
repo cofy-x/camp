@@ -41,7 +41,7 @@ type GitHubRuleDelivery struct {
 func (s *Store) VerifyGitHubSource(ctx context.Context, roomID, sourceID string) (out GitHubSourceVerification, err error) {
 	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, true); e != nil {
+		if _, e := requireSignedInActor(ctx, q, true); e != nil {
 			return e
 		}
 		source, e := q.GetGitHubSource(ctx, sourceID)

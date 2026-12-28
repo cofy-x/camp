@@ -254,6 +254,26 @@ func requireActor(ctx context.Context, q *sqlgen.Queries, admin bool) error {
 	}
 	return nil
 }
+
+// requireSignedInActor requires an authenticated context actor and returns its
+// freshly verified database row in a single query.
+func requireSignedInActor(ctx context.Context, q *sqlgen.Queries, admin bool) (User, error) {
+	u, ok := UserFromContext(ctx)
+	if !ok {
+		return User{}, problem("unauthenticated", "Sign in to Camp.")
+	}
+	current, err := q.GetUser(ctx, u.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return User{}, err
+	}
+	if err != nil || !current.Enabled {
+		return User{}, problem("unauthenticated", "This account is no longer enabled.")
+	}
+	if admin && current.Role != "admin" {
+		return User{}, problem("forbidden", "An administrator is required.")
+	}
+	return userRow(current), nil
+}
 func (s *Store) ListInvites(ctx context.Context) ([]Invite, error) {
 	var rows []sqlgen.Invite
 	err := s.readTransaction(ctx, func(tx *sql.Tx) error {

@@ -11,12 +11,9 @@ import (
 )
 
 func workManager(ctx context.Context, q *sqlgen.Queries, w orchestration.WorkItem) error {
-	if e := requireActor(ctx, q, false); e != nil {
-		return e
-	}
-	u, e := q.GetUser(ctx, actorID(ctx))
+	u, e := requireSignedInActor(ctx, q, false)
 	if e != nil {
-		return problem("unauthenticated", "Sign in to manage a work item.")
+		return e
 	}
 	if u.ID != w.OwnerUserID && u.Role != "admin" {
 		return problem("forbidden", "Only the work item owner or an administrator can decide it.")

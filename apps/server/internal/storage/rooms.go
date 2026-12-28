@@ -115,6 +115,7 @@ func saveAgent(ctx context.Context, q *sqlgen.Queries, a Agent) (Agent, error) {
 		return Agent{}, err
 	}
 	previousRunner := ""
+	var existing sqlgen.Agent
 	if a.ID == "" {
 		a.OwnerUserID = actorID(ctx)
 		if a.PreferredRunnerID == "" && a.OwnerUserID != "" {
@@ -132,6 +133,7 @@ func saveAgent(ctx context.Context, q *sqlgen.Queries, a Agent) (Agent, error) {
 		if err = requireObjectOwner(ctx, q, old.OwnerUserID.String); err != nil {
 			return Agent{}, err
 		}
+		existing = old
 		a.OwnerUserID = old.OwnerUserID.String
 		previousRunner = old.PreferredRunnerID.String
 		if a.Avatar == "" {
@@ -184,11 +186,7 @@ func saveAgent(ctx context.Context, q *sqlgen.Queries, a Agent) (Agent, error) {
 			return Agent{}, e
 		}
 	} else {
-		old, e := q.GetAgent(ctx, a.ID)
-		if e != nil {
-			return Agent{}, missing(e, "The agent")
-		}
-		a.CreatedAt = old.CreatedAt
+		a.CreatedAt = existing.CreatedAt
 		n, e := q.UpdateAgent(ctx, sqlgen.UpdateAgentParams{ID: a.ID, Name: a.Name, Handle: a.Handle, Icon: a.Icon, Avatar: a.Avatar, Instructions: a.Instructions, Access: a.Access, Enabled: a.Enabled, Revision: a.Revision, UpdatedAt: a.UpdatedAt})
 		if e != nil {
 			return Agent{}, e

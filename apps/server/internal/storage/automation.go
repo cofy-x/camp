@@ -30,33 +30,15 @@ func automationPolicy(row sqlgen.AutomationPolicy) (p orchestration.Policy, err 
 }
 
 func automationReceipt(ctx context.Context, q *sqlgen.Queries, request string, in any) (AutomationReceipt, bool, string, error) {
-	if !validText(request, 128, false) {
-		return AutomationReceipt{}, false, "", problem("invalid_source", "A stable request ID is required.")
-	}
-	raw, e := json.Marshal(in)
-	if e != nil {
-		return AutomationReceipt{}, false, "", e
-	}
-	hash := remoteHash(raw)
-	old, e := q.GetAutomationRequest(ctx, sqlgen.GetAutomationRequestParams{UserID: actorID(ctx), RequestID: request})
-	if errors.Is(e, sql.ErrNoRows) {
-		return AutomationReceipt{}, false, hash, nil
-	}
-	if e != nil {
-		return AutomationReceipt{}, false, hash, e
-	}
-	var r AutomationReceipt
-	e = json.Unmarshal([]byte(old.Result), &r)
-	if e != nil {
-		return r, false, hash, e
-	}
-	if r.Kind == "cancelled" {
-		return r, false, hash, problem("request_cancelled", "This unconfirmed operation was cancelled. Keep its draft and use a new request ID for another operation.")
-	}
-	if old.RequestHash != hash {
-		return AutomationReceipt{}, false, hash, problem("request_conflict", "This request ID belongs to another automation operation.")
-	}
-	return r, true, hash, e
+	return lookupRequestReceipt(ctx, request, in, receiptPolicy[AutomationReceipt]{
+		invalidCode:  "invalid_source",
+		conflictMsg:  "This request ID belongs to another automation operation.",
+		cancelledMsg: "This unconfirmed operation was cancelled. Keep its draft and use a new request ID for another operation.",
+		isCancelled:  func(r AutomationReceipt) bool { return r.Kind == "cancelled" },
+	}, func(ctx context.Context, id string) (receiptRow, error) {
+		old, err := q.GetAutomationRequest(ctx, sqlgen.GetAutomationRequestParams{UserID: actorID(ctx), RequestID: id})
+		return receiptRow{RequestHash: old.RequestHash, Result: old.Result}, err
+	})
 }
 
 // CancelAutomationRequest serializes with every supported automation mutation.
@@ -83,11 +65,9 @@ func (s *Store) CancelAutomationRequest(ctx context.Context, id string) (out Aut
 	return
 }
 func saveAutomationReceipt(ctx context.Context, q *sqlgen.Queries, request, hash string, r AutomationReceipt) error {
-	raw, e := json.Marshal(r)
-	if e != nil {
-		return e
-	}
-	return q.SaveAutomationRequest(ctx, sqlgen.SaveAutomationRequestParams{UserID: actorID(ctx), RequestID: request, RequestHash: hash, Result: string(raw)})
+	return saveRequestReceipt(ctx, request, hash, r, func(ctx context.Context, id, h, encoded string) error {
+		return q.SaveAutomationRequest(ctx, sqlgen.SaveAutomationRequestParams{UserID: actorID(ctx), RequestID: id, RequestHash: h, Result: encoded})
+	})
 }
 func (s *Store) AutomationRequest(ctx context.Context, id string) (AutomationReceipt, error) {
 	if e := requireActor(ctx, s.queries(), false); e != nil {

@@ -20,7 +20,7 @@ func (s *Store) GitHubRepositories(ctx context.Context) (out []orchestration.Git
 	out = []orchestration.GitHubRepository{}
 	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, false); e != nil {
+		if _, e := requireSignedInActor(ctx, q, false); e != nil {
 			return e
 		}
 		rows, e := q.GitHubRepositories(ctx, actorID(ctx))
@@ -45,7 +45,7 @@ func (s *Store) GitHubRepositories(ctx context.Context) (out []orchestration.Git
 func (s *Store) SaveGitHubRepository(ctx context.Context, input orchestration.GitHubRepositoryInput, verified orchestration.GitHubRepository, credentialRef string) (out orchestration.GitHubRepository, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, false); e != nil {
+		if _, e := requireSignedInActor(ctx, q, false); e != nil {
 			return e
 		}
 		if !validText(input.RequestID, 128, false) {
@@ -129,7 +129,7 @@ func (s *Store) SaveGitHubRepository(ctx context.Context, input orchestration.Gi
 func (s *Store) GitHubRepositoryRequest(ctx context.Context, id string) (out orchestration.GitHubRepository, err error) {
 	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, false); e != nil {
+		if _, e := requireSignedInActor(ctx, q, false); e != nil {
 			return e
 		}
 		r, e := q.GitHubRepositoryRequest(ctx, sqlgen.GitHubRepositoryRequestParams{OwnerUserID: actorID(ctx), RequestID: id})
@@ -160,7 +160,7 @@ func (s *Store) GitHubRepositoryCredential(ctx context.Context, id string) (out 
 func (s *Store) FindGitHubRepositoryRequest(ctx context.Context, input orchestration.GitHubRepositoryInput) (out orchestration.GitHubRepository, found bool, err error) {
 	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, false); e != nil {
+		if _, e := requireSignedInActor(ctx, q, false); e != nil {
 			return e
 		}
 		row, e := q.GitHubRepositoryRequest(ctx, sqlgen.GitHubRepositoryRequestParams{OwnerUserID: actorID(ctx), RequestID: input.RequestID})
@@ -187,7 +187,7 @@ func (s *Store) FindGitHubRepositoryRequest(ctx context.Context, input orchestra
 func (s *Store) CancelGitHubRepositoryRequest(ctx context.Context, id string) (out *orchestration.GitHubRepository, err error) {
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		if e := githubActor(ctx, q, false); e != nil {
+		if _, e := requireSignedInActor(ctx, q, false); e != nil {
 			return e
 		}
 		if !validText(id, 128, false) {
