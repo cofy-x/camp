@@ -136,53 +136,12 @@ func (m *Manager) connect(w http.ResponseWriter, r *http.Request, runner storage
 				err = m.store.SetRunnerStorageHealth(ctx, runner.ID, peer.epoch, message.Storage)
 			}
 		case "accepted":
-			var attempt storage.Attempt
-			attempt, err = m.store.GetAttempt(ctx, message.OperationID)
-			if err == nil {
-				if attempt.RunnerID != runner.ID || attempt.CommandID != message.CommandID {
-					err = errors.New("Command acknowledgement identity mismatch")
-				} else {
-					if receipt := storedReceipt(attempt); receipt != nil && receipt.Disposition == "committed" {
-						// A retransmitted acceptance can race the final HTTP response.
-						// Only that idempotent response settles the daemon's result.
-						break
-					}
-					attempt, err = m.store.AcceptAttempt(ctx, attempt.ID, runner.ID)
-					if err == nil {
-						if attempt.CancelRequested {
-							err = peer.send(p.Message{Type: "cancel", OperationID: attempt.ID})
-						} else {
-							err = m.grant(peer, attempt.ID, attempt.LeaseUntil, message.RequestID)
-						}
-					}
-				}
-			} else if errorCode(err) == "not_found" {
-				var source storage.SourceImport
-				source, err = m.store.GetSourceImport(ctx, message.OperationID)
-				if err == nil && (source.RunnerID != runner.ID || source.CommandID != message.CommandID) {
-					err = problem("request_conflict", "Source acceptance does not match the dispatched command.")
-				}
-				if err == nil {
-					err = m.store.AcknowledgeRunnerCommand(ctx, runner.ID, message.CommandID)
-				}
-				if err == nil {
-					err = m.grantSource(ctx, peer, message.OperationID, message.RequestID)
-				}
-			}
+			err = m.handleAccepted(ctx, peer, runner, message)
 		case "event":
 			if message.Event == nil {
 				return
 			}
-			event := *message.Event
-			data, _ := json.Marshal(event)
-			event.Text = m.redact(event.Text)
-			_, err = m.store.RecordAttemptEvent(ctx, runner.ID, event.OperationID, event.Sequence, event.Kind, event.Text, digest(data))
-			if errorCode(err) == "not_found" {
-				_, err = m.store.RecordSourceImportEvent(ctx, runner.ID, event.OperationID, event.Sequence, event.Kind, event.Text, digest(data))
-			}
-			if err == nil {
-				err = peer.send(p.Message{Type: "event_ack", OperationID: event.OperationID, Sequence: event.Sequence})
-			}
+			err = m.handleEvent(ctx, peer, runner, *message.Event)
 		default:
 			return
 		}
@@ -199,6 +158,62 @@ func (m *Manager) connect(w http.ResponseWriter, r *http.Request, runner storage
 			}
 		}
 	}
+}
+
+func (m *Manager) handleAccepted(ctx context.Context, peer *peer, runner storage.Runner, message p.Message) error {
+	attempt, err := m.store.GetAttempt(ctx, message.OperationID)
+	if errorCode(err) == "not_found" {
+		source, srcErr := m.store.GetSourceImport(ctx, message.OperationID)
+		if srcErr != nil {
+			return srcErr
+		}
+		if source.RunnerID != runner.ID || source.CommandID != message.CommandID {
+			return problem("request_conflict", "Source acceptance does not match the dispatched command.")
+		}
+		if err = m.store.AcknowledgeRunnerCommand(ctx, runner.ID, message.CommandID); err != nil {
+			return err
+		}
+		return m.grantSource(ctx, peer, message.OperationID, message.RequestID)
+	}
+	if err != nil {
+		return err
+	}
+	if attempt.RunnerID != runner.ID || attempt.CommandID != message.CommandID {
+		return errors.New("Command acknowledgement identity mismatch")
+	}
+	if receipt := storedReceipt(attempt); receipt != nil && receipt.Disposition == "committed" {
+		// A retransmitted acceptance can race the final HTTP response.
+		// Only that idempotent response settles the daemon's result.
+		return nil
+	}
+	attempt, err = m.store.AcceptAttempt(ctx, attempt.ID, runner.ID)
+	if err != nil {
+		return err
+	}
+	return m.grantOrCancelAttempt(peer, attempt, message.RequestID)
+}
+
+func (m *Manager) handleEvent(ctx context.Context, peer *peer, runner storage.Runner, event p.Event) error {
+	data, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	event.Text = m.redact(event.Text)
+	_, err = m.store.RecordAttemptEvent(ctx, runner.ID, event.OperationID, event.Sequence, event.Kind, event.Text, digest(data))
+	if errorCode(err) == "not_found" {
+		_, err = m.store.RecordSourceImportEvent(ctx, runner.ID, event.OperationID, event.Sequence, event.Kind, event.Text, digest(data))
+	}
+	if err != nil {
+		return err
+	}
+	return peer.send(p.Message{Type: "event_ack", OperationID: event.OperationID, Sequence: event.Sequence})
+}
+
+func (m *Manager) grantOrCancelAttempt(peer *peer, attempt storage.Attempt, requestID string) error {
+	if attempt.CancelRequested {
+		return peer.send(p.Message{Type: "cancel", OperationID: attempt.ID})
+	}
+	return m.grant(peer, attempt.ID, attempt.LeaseUntil, requestID)
 }
 
 func (m *Manager) reconcile(ctx context.Context, peer *peer, active []string, requestID string) error {
@@ -230,11 +245,7 @@ func (m *Manager) reconcile(ctx context.Context, peer *peer, active []string, re
 				a, err = m.store.RenewAttempt(ctx, id, peer.runnerID, m.config.LeaseDuration)
 			}
 			if err == nil {
-				if a.CancelRequested {
-					err = peer.send(p.Message{Type: "cancel", OperationID: id})
-				} else {
-					err = m.grant(peer, id, a.LeaseUntil, requestID)
-				}
+				err = m.grantOrCancelAttempt(peer, a, requestID)
 			}
 		} else if errorCode(err) == "not_found" {
 			err = m.grantSource(ctx, peer, id, requestID)

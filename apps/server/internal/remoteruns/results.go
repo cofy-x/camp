@@ -1,6 +1,7 @@
 package remoteruns
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -80,52 +81,19 @@ func (m *Manager) complete(w http.ResponseWriter, r *http.Request, runner storag
 		result.Resumable = false
 	}
 	if result.Archive != nil {
-		if a.Phase != "uploading" || a.ArtifactDigest == "" || result.Archive.SHA256 != a.ArtifactDigest {
-			m.rejectResult(w, r, a, problem("invalid_artifact", "The final manifest does not match the accepted archive."))
+		rejectErr, transientErr := m.applyUploadedArchive(r.Context(), a, &run, result)
+		if transientErr != nil {
+			m.disposition(w, transientErr)
 			return
 		}
-		archive, e := m.openUploadedArchive(a.ID, a.ArtifactPath, a.ArtifactDigest, &result.Archive.Bytes)
-		if e != nil {
-			if transient(e) {
-				m.disposition(w, e)
-			} else {
-				m.rejectResult(w, r, a, e)
-			}
+		if rejectErr != nil {
+			m.rejectResult(w, r, a, rejectErr)
 			return
-		}
-		var profile projectenv.Profile
-		_ = json.Unmarshal(run.Environment, &profile)
-		run.ResultCommit, run.Files, err = m.files.CaptureArchive(r.Context(), run.ResourceID, run.BaselineCommit, archive, projectenv.SnapshotPolicy(profile))
-		archive.Close()
-		if err != nil {
-			m.rejectResult(w, r, a, problem("invalid_artifact", "The result archive failed the resource policy: "+m.redact(err.Error())))
-			return
-		}
-		if run.TaskBaseCommit != "" && run.TaskBaseCommit != run.BaselineCommit && run.Status == "succeeded" {
-			// One extra entry tells Work that its twenty-item preview is partial.
-			changes, e := m.files.ChangedPaths(r.Context(), run.ResourceID, run.TaskBaseCommit, run.ResultCommit, 21)
-			if e != nil {
-				m.disposition(w, e)
-				return
-			}
-			run.TaskChanges = &changes
-		}
-		for i := range run.Files {
-			run.Files[i].Before = m.redact(run.Files[i].Before)
-			run.Files[i].After = m.redact(run.Files[i].After)
 		}
 	}
-	if run.TaskID != "" && result.Status == "succeeded" && result.Intent != nil {
-		commit := run.ResultCommit
-		if commit == "" {
-			commit = run.BaselineCommit
-		}
-		for _, name := range result.Intent.ArtifactPaths {
-			if _, e := m.files.ReadFile(r.Context(), run.ResourceID, commit, name); e != nil {
-				m.rejectResult(w, r, a, problem("invalid_intent", "A declared task artifact is missing from the immutable checkpoint."))
-				return
-			}
-		}
+	if err = m.verifyTaskArtifacts(r.Context(), run, result); err != nil {
+		m.rejectResult(w, r, a, err)
+		return
 	}
 	run.Output = bounded(run.Output+"\n[Camp] Execution resources "+map[bool]string{true: "were released.", false: "could not be confirmed clean."}[result.CleanupConfirmed], storage.MaxRunOutputSize)
 	saved, err := m.store.FinishRemoteRun(r.Context(), a.ID, runner.ID, result.CompletionID, hash, run, m.redact(result.Summary), result.Resumable && run.Status == "succeeded", result.CleanupConfirmed)
@@ -143,6 +111,55 @@ func (m *Manager) complete(w http.ResponseWriter, r *http.Request, runner storag
 		m.StopRunner(runner.ID)
 	}
 	sendJSON(w, 200, p.Receipt{Disposition: "committed", RunID: saved.ID, Status: saved.Status})
+}
+
+func (m *Manager) applyUploadedArchive(ctx context.Context, a storage.Attempt, run *storage.Run, result p.Result) (rejectErr, transientErr error) {
+	if a.Phase != "uploading" || a.ArtifactDigest == "" || result.Archive.SHA256 != a.ArtifactDigest {
+		return problem("invalid_artifact", "The final manifest does not match the accepted archive."), nil
+	}
+	archive, err := m.openUploadedArchive(a.ID, a.ArtifactPath, a.ArtifactDigest, &result.Archive.Bytes)
+	if err != nil {
+		if transient(err) {
+			return nil, err
+		}
+		return err, nil
+	}
+	defer archive.Close()
+	var profile projectenv.Profile
+	_ = json.Unmarshal(run.Environment, &profile)
+	run.ResultCommit, run.Files, err = m.files.CaptureArchive(ctx, run.ResourceID, run.BaselineCommit, archive, projectenv.SnapshotPolicy(profile))
+	if err != nil {
+		return problem("invalid_artifact", "The result archive failed the resource policy: "+m.redact(err.Error())), nil
+	}
+	if run.TaskBaseCommit != "" && run.TaskBaseCommit != run.BaselineCommit && run.Status == "succeeded" {
+		// One extra entry tells Work that its twenty-item preview is partial.
+		changes, e := m.files.ChangedPaths(ctx, run.ResourceID, run.TaskBaseCommit, run.ResultCommit, 21)
+		if e != nil {
+			return nil, e
+		}
+		run.TaskChanges = &changes
+	}
+	for i := range run.Files {
+		run.Files[i].Before = m.redact(run.Files[i].Before)
+		run.Files[i].After = m.redact(run.Files[i].After)
+	}
+	return nil, nil
+}
+
+func (m *Manager) verifyTaskArtifacts(ctx context.Context, run storage.Run, result p.Result) error {
+	if run.TaskID == "" || result.Status != "succeeded" || result.Intent == nil {
+		return nil
+	}
+	commit := run.ResultCommit
+	if commit == "" {
+		commit = run.BaselineCommit
+	}
+	for _, name := range result.Intent.ArtifactPaths {
+		if _, err := m.files.ReadFile(ctx, run.ResourceID, commit, name); err != nil {
+			return problem("invalid_intent", "A declared task artifact is missing from the immutable checkpoint.")
+		}
+	}
+	return nil
 }
 func (m *Manager) rejectResult(w http.ResponseWriter, r *http.Request, a storage.Attempt, reason error) {
 	m.stopProxy(a.ID)

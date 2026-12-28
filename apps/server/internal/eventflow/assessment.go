@@ -1,7 +1,6 @@
 package eventflow
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -10,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
 )
 
@@ -61,20 +61,12 @@ func (m *Manager) assess(ctx context.Context, candidate orchestration.Candidate)
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(30, model.TimeoutSeconds))*time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(model.BaseURL, "/")+"/v1/messages", bytes.NewReader(body))
+	request, err := configuration.NewMessagesRequest(ctx, model, body)
 	if err != nil {
 		return unavailable("The configured assessment connection is invalid. No model request was sent.")
 	}
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("X-Api-Key", model.APIKey)
-	request.Header.Set("Anthropic-Version", "2023-06-01")
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	// Non-streaming providers may send headers only after generation finishes.
-	// The request context bounds connection, headers and body with one deadline.
-	transport.ResponseHeaderTimeout = 0
-	transport.DisableKeepAlives = true
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client, closeIdle := configuration.NewMessagesClient()
+	defer closeIdle()
 	response, err := client.Do(request)
 	if err != nil {
 		return unavailable("The assessment connection ended without a complete response. The request was not retried.")

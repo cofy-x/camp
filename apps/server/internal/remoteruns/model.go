@@ -12,77 +12,23 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cofy-x/camp/apps/server/internal/configuration"
 	"github.com/cofy-x/camp/apps/server/internal/orchestration"
+	"github.com/cofy-x/camp/apps/server/internal/storage"
 )
 
 // modelProxy streams the Messages API without following redirects or retrying
 // a request. Only the frozen server configuration chooses the upstream address.
 func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	a, err := m.store.GetAttempt(r.Context(), id)
-	if err != nil {
-		machineError(w, 403, "Model capability is invalid.")
+	a, run, model, deadline, ok := m.authorizeModelProxy(w, r)
+	if !ok {
 		return
 	}
-	token := r.Header.Get("X-Api-Key")
-	if token == "" {
-		token = bearer(r)
-	}
-	if token == "" || subtle.ConstantTimeCompare([]byte(digest([]byte(token))), []byte(a.ModelTokenHash)) != 1 {
-		machineError(w, 403, "Model capability is invalid.")
+	data, ok := readModelProxyBody(w, r, run, model)
+	if !ok {
 		return
 	}
-	if a.Phase != "executing" {
-		machineError(w, 403, "Model access is only available during execution.")
-		return
-	}
-	if _, err = m.store.ValidateAttempt(r.Context(), id, a.RunnerID, false); err != nil {
-		machineError(w, 403, "Execution authorization ended.")
-		return
-	}
-	run, err := m.store.GetRun(r.Context(), a.RunID)
-	if err != nil {
-		machineError(w, 503, "Execution state is unavailable.")
-		return
-	}
-	model, err := m.models.Resolve(run.RuntimeKey)
-	if err != nil {
-		machineError(w, 503, "Frozen model configuration is unavailable.")
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
-	data, err := io.ReadAll(r.Body)
-	r.Body.Close()
-	if err != nil {
-		machineError(w, 413, "Model request exceeds its limit.")
-		return
-	}
-	var body map[string]json.RawMessage
-	if json.Unmarshal(data, &body) != nil {
-		machineError(w, 400, "Invalid Messages request.")
-		return
-	}
-	var name string
-	var tokens int
-	if json.Unmarshal(body["model"], &name) != nil || json.Unmarshal(body["max_tokens"], &tokens) != nil || name != run.Model || tokens < 1 || tokens > run.MaxTokens {
-		machineError(w, 400, "Model or output budget differs from the frozen request.")
-		return
-	}
-	if !matchesReasoning(body, model.ReasoningEffort) {
-		machineError(w, 400, "Reasoning settings differ from the frozen request.")
-		return
-	}
-	for _, key := range []string{"base_url", "baseUrl", "api_key", "apiKey"} {
-		if _, ok := body[key]; ok {
-			machineError(w, 400, "Upstream connection fields are controlled by the server.")
-			return
-		}
-	}
-	deadline, err := time.Parse(time.RFC3339Nano, a.Deadline)
-	if err != nil || !time.Now().Before(deadline) {
-		machineError(w, 403, "Execution authorization ended.")
-		return
-	}
+	id := a.ID
 	ctx, cancel := context.WithDeadline(r.Context(), deadline)
 	defer cancel()
 	started := time.Now()
@@ -111,42 +57,12 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	stopLifetime := context.AfterFunc(m.ctx, cancel)
 	defer stopLifetime()
-	callID := newID()
-	m.mu.Lock()
-	if m.closed {
-		m.mu.Unlock()
-		machineError(w, 503, "The server is stopping; the model request was not sent.")
+	callID, errStatus, errMessage := m.acquireProxyCall(id, cancel)
+	if errStatus != 0 {
+		machineError(w, errStatus, errMessage)
 		return
 	}
-	if m.proxyCalls[id] == nil {
-		m.proxyCalls[id] = map[string]context.CancelFunc{}
-	}
-	if len(m.proxyCalls[id]) > 0 {
-		m.mu.Unlock()
-		machineError(w, 409, "A model request is already in progress.")
-		return
-	}
-	m.proxyCalls[id][callID] = cancel
-	m.mu.Unlock()
-	var stream modelStreamCompletion
-	var nonStreamBuf []byte
-	var nonStreamTail []byte
-	streaming := false
-	nonStreamOverflow := false
-	const maxNonStreamBuf = 256 << 10
-	const maxNonStreamTail = 8 << 10
-	currentUsage := func() orchestration.TokenUsage {
-		if streaming {
-			return stream.Usage()
-		}
-		if nonStreamOverflow {
-			return parseTrailingUsage(nonStreamTail)
-		}
-		if len(nonStreamBuf) == 0 {
-			return orchestration.TokenUsage{}
-		}
-		return parseMessagesUsage(nonStreamBuf)
-	}
+	relay := &proxyUsageTracker{}
 	release := func(usage orchestration.TokenUsage) error {
 		if released {
 			return nil
@@ -157,21 +73,16 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 			err = m.store.EndAttemptModelWithUsage(cleanup, id, usage)
 			stop()
 		}
-		m.mu.Lock()
-		delete(m.proxyCalls[id], callID)
-		if len(m.proxyCalls[id]) == 0 {
-			delete(m.proxyCalls, id)
-		}
-		m.mu.Unlock()
+		m.releaseProxyCall(id, callID)
 		released = true
 		return err
 	}
 	defer func() {
-		if err := release(currentUsage()); err != nil {
+		if err := release(relay.current()); err != nil {
 			interrupt("release", "persistence_error", "The model response state could not be saved; the request was not retried.")
 		}
 	}()
-	if err = m.store.BeginAttemptModel(ctx, id, a.RunnerID); err != nil {
+	if err := m.store.BeginAttemptModel(ctx, id, a.RunnerID); err != nil {
 		if errorCode(err) == "task_budget_exhausted" {
 			// Keep a terminal 403: SDKs can retry conflict/rate-limit statuses.
 			// Current authorization was checked before this precise denial.
@@ -182,25 +93,16 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	modelStarted = true
-	upstream, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(model.BaseURL, "/")+"/v1/messages", bytes.NewReader(data))
+	upstream, err := configuration.NewMessagesRequest(ctx, model, data)
 	if err != nil {
 		machineError(w, 503, "The model connection could not be created.")
 		return
 	}
-	upstream.Header.Set("Content-Type", "application/json")
-	upstream.Header.Set("X-Api-Key", model.APIKey)
-	upstream.Header.Set("Anthropic-Version", "2023-06-01")
 	if beta := r.Header.Get("Anthropic-Beta"); len(beta) < 1024 && beta != "" {
 		upstream.Header.Set("Anthropic-Beta", beta)
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	// Reasoning can delay the first byte or the next event. Use the original
-	// Attempt deadline for both waits. Bound only a blocked downstream write
-	// separately, without leaving a write timer armed during model inference.
-	transport.ResponseHeaderTimeout = 0
-	transport.DisableKeepAlives = true
-	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	defer transport.CloseIdleConnections()
+	client, closeIdle := configuration.NewMessagesClient()
+	defer closeIdle()
 	control := http.NewResponseController(w)
 	_ = control.SetWriteDeadline(time.Time{})
 	response, err := client.Do(upstream)
@@ -211,9 +113,8 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer response.Body.Close()
-	contentType := response.Header.Get("Content-Type")
-	streaming = strings.Contains(contentType, "text/event-stream")
-	if streaming {
+	relay.streaming = strings.Contains(response.Header.Get("Content-Type"), "text/event-stream")
+	if relay.streaming {
 		w.Header().Set("Content-Type", "text/event-stream")
 	} else {
 		w.Header().Set("Content-Type", "application/json")
@@ -228,34 +129,176 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(response.StatusCode)
 	_ = m.diagnostics.Record("connection:"+run.RuntimeKey, "ready", "A real model request reached the configured provider.")
+	m.relayModelResponse(w, id, started, response, control, relay, release, interrupt)
+}
+
+func (m *Manager) authorizeModelProxy(w http.ResponseWriter, r *http.Request) (storage.Attempt, storage.Run, configuration.Model, time.Time, bool) {
+	id := r.PathValue("id")
+	a, err := m.store.GetAttempt(r.Context(), id)
+	if err != nil {
+		machineError(w, 403, "Model capability is invalid.")
+		return storage.Attempt{}, storage.Run{}, configuration.Model{}, time.Time{}, false
+	}
+	token := r.Header.Get("X-Api-Key")
+	if token == "" {
+		token = bearer(r)
+	}
+	if token == "" || subtle.ConstantTimeCompare([]byte(digest([]byte(token))), []byte(a.ModelTokenHash)) != 1 {
+		machineError(w, 403, "Model capability is invalid.")
+		return storage.Attempt{}, storage.Run{}, configuration.Model{}, time.Time{}, false
+	}
+	if a.Phase != "executing" {
+		machineError(w, 403, "Model access is only available during execution.")
+		return storage.Attempt{}, storage.Run{}, configuration.Model{}, time.Time{}, false
+	}
+	if _, err = m.store.ValidateAttempt(r.Context(), id, a.RunnerID, false); err != nil {
+		machineError(w, 403, "Execution authorization ended.")
+		return storage.Attempt{}, storage.Run{}, configuration.Model{}, time.Time{}, false
+	}
+	run, err := m.store.GetRun(r.Context(), a.RunID)
+	if err != nil {
+		machineError(w, 503, "Execution state is unavailable.")
+		return storage.Attempt{}, storage.Run{}, configuration.Model{}, time.Time{}, false
+	}
+	model, err := m.models.Resolve(run.RuntimeKey)
+	if err != nil {
+		machineError(w, 503, "Frozen model configuration is unavailable.")
+		return storage.Attempt{}, storage.Run{}, configuration.Model{}, time.Time{}, false
+	}
+	deadline, err := time.Parse(time.RFC3339Nano, a.Deadline)
+	if err != nil || !time.Now().Before(deadline) {
+		machineError(w, 403, "Execution authorization ended.")
+		return storage.Attempt{}, storage.Run{}, configuration.Model{}, time.Time{}, false
+	}
+	return a, run, model, deadline, true
+}
+
+func readModelProxyBody(w http.ResponseWriter, r *http.Request, run storage.Run, model configuration.Model) ([]byte, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+	data, err := io.ReadAll(r.Body)
+	r.Body.Close()
+	if err != nil {
+		machineError(w, 413, "Model request exceeds its limit.")
+		return nil, false
+	}
+	var body map[string]json.RawMessage
+	if json.Unmarshal(data, &body) != nil {
+		machineError(w, 400, "Invalid Messages request.")
+		return nil, false
+	}
+	var name string
+	var tokens int
+	if json.Unmarshal(body["model"], &name) != nil || json.Unmarshal(body["max_tokens"], &tokens) != nil || name != run.Model || tokens < 1 || tokens > run.MaxTokens {
+		machineError(w, 400, "Model or output budget differs from the frozen request.")
+		return nil, false
+	}
+	if !matchesReasoning(body, model.ReasoningEffort) {
+		machineError(w, 400, "Reasoning settings differ from the frozen request.")
+		return nil, false
+	}
+	for _, key := range []string{"base_url", "baseUrl", "api_key", "apiKey"} {
+		if _, ok := body[key]; ok {
+			machineError(w, 400, "Upstream connection fields are controlled by the server.")
+			return nil, false
+		}
+	}
+	return data, true
+}
+
+func (m *Manager) acquireProxyCall(attemptID string, cancel context.CancelFunc) (string, int, string) {
+	callID := newID()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return "", 503, "The server is stopping; the model request was not sent."
+	}
+	if m.proxyCalls[attemptID] == nil {
+		m.proxyCalls[attemptID] = map[string]context.CancelFunc{}
+	}
+	if len(m.proxyCalls[attemptID]) > 0 {
+		return "", 409, "A model request is already in progress."
+	}
+	m.proxyCalls[attemptID][callID] = cancel
+	return callID, 0, ""
+}
+
+func (m *Manager) releaseProxyCall(attemptID, callID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.proxyCalls[attemptID], callID)
+	if len(m.proxyCalls[attemptID]) == 0 {
+		delete(m.proxyCalls, attemptID)
+	}
+}
+
+const (
+	maxNonStreamBuf  = 256 << 10
+	maxNonStreamTail = 8 << 10
+)
+
+type proxyUsageTracker struct {
+	stream            modelStreamCompletion
+	nonStreamBuf      []byte
+	nonStreamTail     []byte
+	streaming         bool
+	nonStreamOverflow bool
+}
+
+func (t *proxyUsageTracker) current() orchestration.TokenUsage {
+	if t.streaming {
+		return t.stream.Usage()
+	}
+	if t.nonStreamOverflow {
+		return parseTrailingUsage(t.nonStreamTail)
+	}
+	if len(t.nonStreamBuf) == 0 {
+		return orchestration.TokenUsage{}
+	}
+	return parseMessagesUsage(t.nonStreamBuf)
+}
+
+func (t *proxyUsageTracker) recordNonStream(chunk []byte) {
+	if !t.nonStreamOverflow {
+		if len(t.nonStreamBuf)+len(chunk) > maxNonStreamBuf {
+			t.nonStreamTail = appendTail(t.nonStreamBuf, chunk, maxNonStreamTail)
+			t.nonStreamBuf = nil
+			t.nonStreamOverflow = true
+		} else {
+			t.nonStreamBuf = append(t.nonStreamBuf, chunk...)
+		}
+		return
+	}
+	t.nonStreamTail = appendTail(t.nonStreamTail, chunk, maxNonStreamTail)
+}
+
+func (m *Manager) relayModelResponse(
+	w http.ResponseWriter,
+	id string,
+	started time.Time,
+	response *http.Response,
+	control *http.ResponseController,
+	relay *proxyUsageTracker,
+	release func(orchestration.TokenUsage) error,
+	interrupt func(stage, cause, reason string),
+) {
 	buffer := make([]byte, 16<<10)
 	for {
 		n, readErr := response.Body.Read(buffer)
 		if n > 0 {
 			complete := false
-			if streaming {
-				if end, ok := stream.feed(buffer[:n]); ok {
+			if relay.streaming {
+				if end, ok := relay.stream.feed(buffer[:n]); ok {
 					n, complete = end, true
 					// DSH can stop reading and issue its next request as soon as
 					// message_stop arrives. Persist completion and release the
 					// request slot before making that frame visible to it.
-					if err = release(stream.Usage()); err != nil {
+					if err := release(relay.stream.Usage()); err != nil {
 						interrupt("release", "persistence_error", "The model response state could not be saved; the request was not retried.")
 						return
 					}
 				}
 			} else {
-				if !nonStreamOverflow {
-					if len(nonStreamBuf)+n > maxNonStreamBuf {
-						nonStreamTail = appendTail(nonStreamBuf, buffer[:n], maxNonStreamTail)
-						nonStreamBuf = nil
-						nonStreamOverflow = true
-					} else {
-						nonStreamBuf = append(nonStreamBuf, buffer[:n]...)
-					}
-				} else {
-					nonStreamTail = appendTail(nonStreamTail, buffer[:n], maxNonStreamTail)
-				}
+				relay.recordNonStream(buffer[:n])
 			}
 			output := buffer[:n]
 			if complete && output[len(output)-1] == '\r' {
@@ -268,13 +311,13 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 			// After terminal completion the SDK may close its request while
 			// Flush returns. The daemon owns delivery errors; this old request
 			// must not interrupt work that has already consumed its response.
-			if _, err = w.Write(output); err != nil {
+			if _, err := w.Write(output); err != nil {
 				if !complete {
 					interrupt("write", modelFailureCause(err), "The runner model stream disconnected; it cannot be resumed.")
 				}
 				return
 			}
-			if err = control.Flush(); err != nil {
+			if err := control.Flush(); err != nil {
 				if !complete {
 					interrupt("flush", modelFailureCause(err), "The runner model stream could not be flushed; it cannot be resumed.")
 				}
@@ -290,7 +333,7 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 			_ = control.SetWriteDeadline(time.Time{})
 		}
 		if readErr == io.EOF {
-			if streaming {
+			if relay.streaming {
 				interrupt("read", "missing_message_stop", "The model stream ended without a complete response; the request was not retried.")
 			}
 			return

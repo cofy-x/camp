@@ -1,13 +1,11 @@
 package remoteruns
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -67,7 +65,7 @@ func (m *Manager) TestModelConnection(ctx context.Context) (configuration.Diagno
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(probeCtx, http.MethodPost, strings.TrimRight(model.BaseURL, "/")+"/v1/messages", bytes.NewReader(body))
+	request, err := configuration.NewMessagesRequest(probeCtx, model, body)
 	if err != nil {
 		status, detail := "error", "The configured API base URL is invalid. Check your model settings."
 		if recErr := m.diagnostics.Record("connection:"+revision, status, detail); recErr != nil {
@@ -75,19 +73,8 @@ func (m *Manager) TestModelConnection(ctx context.Context) (configuration.Diagno
 		}
 		return m.diagnostics.Get("connection:" + revision), nil
 	}
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("X-Api-Key", model.APIKey)
-	request.Header.Set("Anthropic-Version", "2023-06-01")
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = 0
-	transport.DisableKeepAlives = true
-	defer transport.CloseIdleConnections()
-	client := &http.Client{
-		Transport: transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	client, closeIdle := configuration.NewMessagesClient()
+	defer closeIdle()
 	status, detail := probeModelProvider(client, request)
 	if recErr := m.diagnostics.Record("connection:"+revision, status, detail); recErr != nil {
 		m.logger.Warn("could not persist model connection diagnostic", "error", recErr)
