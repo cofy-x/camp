@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useMountedRef } from '../../shared/hooks/useMountedRef';
 import { errorMessage } from '../../shared/api/http';
 import { settingsApi } from './api';
 
@@ -6,13 +7,7 @@ export function useModelConnectionTest(onTested: () => void) {
   const [testing, setTesting] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
 
   const clear = useCallback(() => {
     setNotice('');
@@ -39,7 +34,7 @@ export function useModelConnectionTest(onTested: () => void) {
     } finally {
       if (mounted.current) setTesting(false);
     }
-  }, [onTested, testing]);
+  }, [mounted, onTested, testing]);
 
   return { testing, notice, error, test, clear };
 }

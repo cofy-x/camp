@@ -1,5 +1,6 @@
 import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { useEffect, useRef, useState } from 'react';
+import { useMountedRef } from '../../shared/hooks/useMountedRef';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
 import { APIError } from '../../shared/api/http';
@@ -79,16 +80,10 @@ export function useFirstTask(
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [finished, setFinished] = useState(false);
-  const mounted = useRef(false);
+  const mounted = useMountedRef();
   const epoch = useRef(0);
   const visible = useRef(active);
   visible.current = active;
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   useEffect(() => {
     if (!active) epoch.current++;
   }, [active]);

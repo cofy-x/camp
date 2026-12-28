@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { useMountedRef } from '../../shared/hooks/useMountedRef';
 import { Button } from '@cofy-x/camp-platinum';
 import { formatTimestamp } from '../../shared/content/formatTime';
 import { useAccount } from '../../team/AuthContext';
@@ -29,14 +30,7 @@ export function RunnerDiagnostics({
   const failure = error || sourcesRead.error;
   const readiness = runner.capabilities.readiness;
   const adapters = runnerAdapters(runner);
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
 
   async function openSuccessfulTask() {
     if (!runner.firstTaskRunId) return;

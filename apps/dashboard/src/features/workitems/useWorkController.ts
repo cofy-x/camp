@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AppWindowProps } from '@cofy-x/camp-platinum';
 import { useTeam, type WorkReturn } from '../../team/TeamContext';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
+import { useSafeTransition } from '../../shared/hooks/useSafeTransition';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
 import type { FileVersion } from '../../shared/content/fileVersion';
 import {
@@ -85,7 +86,7 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   const [cursor, setCursor] = useState('');
   const [previous, setPrevious] = useState<string[]>([]);
   const [actionError, setActionError] = useState('');
-  const request = useRef(0);
+  const transition = useSafeTransition(desktop);
   const appliedNavigation = useRef(0);
   const roomsRead = useRead<{ rooms: Room[] }>('/rooms');
   const rooms = roomsRead.data?.rooms ?? [];
@@ -148,17 +149,8 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   }
 
   async function move(action: () => void) {
-    team.cancelNavigation();
-    const teamRequest = team.getNavigationRevision();
-    const expected = ++request.current;
-    const activation = desktop.getActivationRevision();
-    const saved = await flushPrivateDrafts();
-    if (
-      expected !== request.current ||
-      teamRequest !== team.getNavigationRevision() ||
-      activation !== desktop.getActivationRevision()
-    )
-      return;
+    const { saved, current } = await transition.flush();
+    if (!current) return;
     if (!saved) {
       setActionError(
         'A private draft could not be saved. Resolve its error before leaving.',
@@ -172,7 +164,7 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   useEffect(() => {
     const intent = team.navigation;
     if (!intent || appliedNavigation.current === intent.revision) return;
-    request.current++;
+    transition.invalidate();
     if (intent.app !== 'work') return;
     const useDefaultRoom =
       intent.newWork &&
@@ -240,6 +232,7 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
     defaultRoomId,
     roomsRead.data,
     roomsRead.error,
+    transition,
   ]);
 
   const unresolvedItem =
@@ -276,19 +269,13 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
     () =>
       desktop.beforeClose(window.id, async () => {
         team.cancelNavigation();
-        request.current++;
+        transition.invalidate();
         const revision = appliedNavigation.current;
         if (!(await flushPrivateDrafts())) return false;
         team.releaseNavigation(revision);
         return true;
       }),
-    [desktop, window.id, team],
-  );
-  useEffect(
-    () => () => {
-      request.current++;
-    },
-    [],
+    [desktop, window.id, team, transition],
   );
 
   function showList() {
@@ -326,14 +313,7 @@ export function useWorkController({ desktop, window }: AppWindowProps) {
   }
 
   async function ask(run: Run | RunTimeline) {
-    team.cancelNavigation();
-    const teamRequest = team.getNavigationRevision();
-    const expected = ++request.current;
-    const activation = desktop.getActivationRevision();
-    const current = () =>
-      expected === request.current &&
-      teamRequest === team.getNavigationRevision() &&
-      activation === desktop.getActivationRevision();
+    const current = transition.begin();
     try {
       const fullRun = (await workspaceApi.run(run.id)).run;
       if (!current()) return;

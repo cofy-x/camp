@@ -8,6 +8,7 @@ import {
 import type { DesktopAPI } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
 import { flushPrivateDrafts } from '../../team/draftRegistry';
+import { useSafeTransition } from '../../shared/hooks/useSafeTransition';
 import { writeStored } from '../../shared/tabState';
 import type { WorkSource } from '../source-events/api';
 import {
@@ -26,13 +27,12 @@ import { findRunReply } from './runMessages';
 export function useWorkspaceNavigation(desktop: DesktopAPI) {
   const team = useTeam();
   const handledNavigation = useRef(0);
-  const navigationRequest = useRef(0);
-  useEffect(
-    () => () => {
-      navigationRequest.current++;
-    },
-    [],
-  );
+  const transition = useSafeTransition(desktop);
+  const {
+    invalidate,
+    track: trackSelection,
+    begin: beginNavigation,
+  } = transition;
   const view = useWorkspaceView();
   const { panel, setPanel, setInspect, setReviewId } = view;
   const [managementView, setManagementView] = useState<'settings' | 'activity'>(
@@ -46,18 +46,18 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
   const [sourceRequest, setSourceRequest] = useState(0);
   const [actionError, setActionError] = useState('');
   const resetRemovedRoom = useCallback(() => {
-    navigationRequest.current++;
+    invalidate();
     setPanel('chat');
     setMemoryMessage(undefined);
     setManagementSource(undefined);
     setManagementView('settings');
     setSourceId('');
     setActionError('');
-  }, [setPanel]);
+  }, [invalidate, setPanel]);
   const workspace = useWorkspace(resetRemovedRoom);
   useLayoutEffect(() => {
-    if (workspace.roomsDenied) navigationRequest.current++;
-  }, [workspace.roomsDenied]);
+    if (workspace.roomsDenied) invalidate();
+  }, [invalidate, workspace.roomsDenied]);
   const { room, roomId, threadId, agents } = workspace;
   useEffect(() => {
     const intent = team.navigation;
@@ -68,7 +68,8 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
     )
       return;
     handledNavigation.current = intent.revision;
-    const request = ++navigationRequest.current;
+    invalidate();
+    const isCurrent = trackSelection();
     const teamRequest = team.getNavigationRevision();
     if (intent.app && intent.app !== 'workspace') return;
     workspace.selectConversation(intent.roomId, intent.threadId);
@@ -127,13 +128,7 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
       void workspaceApi
         .message(intent.roomId, intent.messageId)
         .then(async ({ message }) => {
-          if (
-            navigationRequest.current !== request ||
-            teamRequest !== team.getNavigationRevision() ||
-            !(await flushPrivateDrafts()) ||
-            navigationRequest.current !== request ||
-            teamRequest !== team.getNavigationRevision()
-          )
+          if (!isCurrent() || !(await flushPrivateDrafts()) || !isCurrent())
             return;
           workspace.selectConversation(
             intent.roomId,
@@ -144,7 +139,8 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
           setSourceRequest((value) => value + 1);
         })
         .catch((error: unknown) => {
-          if (navigationRequest.current !== request) return;
+          if (teamRequest !== team.getNavigationRevision() || !isCurrent())
+            return;
           setActionError(
             error instanceof Error
               ? error.message
@@ -160,37 +156,19 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
     setInspect,
     setPanel,
     setReviewId,
+    invalidate,
+    trackSelection,
   ]);
 
   // Deferred work may finish after another Team destination or window has taken focus.
-  function trackSelection() {
-    const request = navigationRequest.current;
-    const teamRequest = team.getNavigationRevision();
-    const activation = desktop.getActivationRevision();
-    return () =>
-      navigationRequest.current === request &&
-      teamRequest === team.getNavigationRevision() &&
-      activation === desktop.getActivationRevision();
-  }
-
-  function invalidate() {
-    navigationRequest.current++;
-  }
-
-  function beginNavigation() {
-    team.cancelNavigation();
-    invalidate();
-    return trackSelection();
-  }
-
   async function navigate(change: () => void) {
-    const current = beginNavigation();
-    if ((await flushPrivateDrafts()) && current()) change();
+    const { saved, current } = await transition.flush();
+    if (saved && current) change();
   }
 
   function move(change: () => void) {
     team.cancelNavigation();
-    navigationRequest.current++;
+    invalidate();
     change();
   }
 
@@ -222,7 +200,7 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
 
   function openWork(id = '', event?: WorkSource) {
     if (!room) return;
-    navigationRequest.current++;
+    invalidate();
     void team.navigate({
       app: 'work',
       roomId: room.id,
@@ -233,7 +211,7 @@ export function useWorkspaceNavigation(desktop: DesktopAPI) {
 
   async function followMessage(message: Message) {
     if (!room) return;
-    navigationRequest.current++;
+    invalidate();
     await team.navigate({
       app: 'work',
       roomId: room.id,

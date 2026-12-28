@@ -1,3 +1,4 @@
+import { useRevealInvalidInDetails } from '../../shared/hooks/useRevealInvalidInDetails';
 import { WorkBudgetEditor } from '../workitems/WorkBudgetEditor';
 import type { PolicySettings } from './policyDraft';
 
@@ -12,6 +13,7 @@ export function PolicyAllowance({
   disabled: boolean;
   edit: (change: Partial<PolicySettings>) => void;
 }) {
+  const revealInvalid = useRevealInvalidInDetails();
   const reset = new Date();
   reset.setUTCHours(24, 0, 0, 0);
   return (
@@ -41,9 +43,7 @@ export function PolicyAllowance({
       </dl>
       <details
         className="automation-policy-allowance-editor"
-        onInvalid={(event) => {
-          event.currentTarget.open = true;
-        }}
+        onInvalid={revealInvalid}
       >
         <summary>Adjust allowance</summary>
         <div className="automation-policy-limits">

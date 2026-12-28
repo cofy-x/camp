@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useRevealInvalidInDetails } from '../../shared/hooks/useRevealInvalidInDetails';
 import { Button, Checkbox, Select } from '@cofy-x/camp-platinum';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import { useAccount } from '../../team/AuthContext';
@@ -90,7 +91,7 @@ export function ProjectSettings({
     },
   );
   const submitted = useRef<string | undefined>(undefined);
-  const revealingInvalid = useRef(false);
+  const revealInvalid = useRevealInvalidInDetails('.project-setting-section');
   const edit = (change: Partial<Settings>) => {
     if (value) draft.setValue({ ...value, ...change });
   };
@@ -179,21 +180,7 @@ export function ProjectSettings({
     <form
       className="work-item-form project-settings"
       aria-label="My Work defaults"
-      onInvalid={(event) => {
-        const field = event.target;
-        if (revealingInvalid.current || !(field instanceof HTMLElement)) return;
-        const section = field.closest<HTMLDetailsElement>(
-          '.project-setting-section',
-        );
-        if (!section) return;
-        revealingInvalid.current = true;
-        section.open = true;
-        // WebKit can skip focusing a field that was hidden during validation.
-        requestAnimationFrame(() => {
-          revealingInvalid.current = false;
-          if (field.isConnected && section.open) field.focus();
-        });
-      }}
+      onInvalid={revealInvalid}
       onSubmit={(event) => {
         event.preventDefault();
         if (!canSave) return;

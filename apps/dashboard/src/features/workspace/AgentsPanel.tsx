@@ -1,5 +1,6 @@
 import { useAccount } from '../../team/AuthContext';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useMountedRef } from '../../shared/hooks/useMountedRef';
 import {
   Button,
   Checkbox,
@@ -71,7 +72,7 @@ export function AgentEditor({
   const [blocked, setBlocked] = useState('');
   const saving = useRef(false);
   const unsaved = useRef(false);
-  const mounted = useRef(false);
+  const mounted = useMountedRef();
   const roomId = room?.id;
   const handle =
     customHandle ??
@@ -99,12 +100,6 @@ export function AgentEditor({
     unsaved.current = dirty;
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   useEffect(() => {
     if (!roomId) return;
     return registerDraftWriter(`room-agent-editor:${handleHelp}`, async () => {

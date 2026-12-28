@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useMountedRef } from '../../shared/hooks/useMountedRef';
 import { Button } from '@cofy-x/camp-platinum';
 import { APIError } from '../../shared/api/http';
 import {
@@ -45,7 +46,7 @@ export function useWorkItemOperation(
   );
   const retained = useRef(pending);
   const active = useRef(false);
-  const mounted = useRef(true);
+  const mounted = useMountedRef();
   const callback = useRef(onConfirmed);
   callback.current = onConfirmed;
   const preparation = useRef(beforeConfirmed);
@@ -55,12 +56,6 @@ export function useWorkItemOperation(
   const [missing, setMissing] = useState(false);
   const [confirmation, setConfirmation] = useState<Pending | null>(null);
   const [recorded, setRecorded] = useState('');
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
 
   function clearPending() {
     clearSessionReceipt(key);

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useMountedRef } from '../shared/hooks/useMountedRef';
 import { Button } from '@cofy-x/camp-platinum';
 import { APIError } from '../shared/api/http';
 import {
@@ -38,13 +39,7 @@ export function useRecordedOperation<T extends { kind: string }>(
   const [notice, setNotice] = useState('');
   const active = useRef(false);
   const pending = useRef(recovery);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
 
   function confirmed(receipt: T) {
     clearSessionReceipt(key);

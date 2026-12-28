@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useMountedRef } from '../../shared/hooks/useMountedRef';
 import { Button, Select } from '@cofy-x/camp-platinum';
 import { useTeam } from '../../team/TeamContext';
 import { useAccount } from '../../team/AuthContext';
@@ -60,7 +61,7 @@ export function ReviewActions({
   const flushDraft = draft.flush;
   const [pending, setPending] = useState(false);
   const operation = useRef<Promise<void> | null>(null);
-  const mounted = useRef(true);
+  const mounted = useMountedRef();
   const [error, setError] = useState('');
   const [reassigning, setReassigning] = useState(false);
   const [reviewerId, setReviewerId] = useState(review.reviewerUserId);
@@ -72,12 +73,6 @@ export function ReviewActions({
     !review.outdated;
   const ended = review.status === 'delivered' || review.status === 'cancelled';
   const retained = Boolean(draft.value.receipt);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   useEffect(
     () =>
       registerDraftWriter(`review-action:${review.id}`, async () => {

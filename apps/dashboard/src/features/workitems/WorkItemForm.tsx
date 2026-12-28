@@ -1,7 +1,8 @@
 import { stripMarkdownForGoal } from '../../shared/content/plainText';
 import { useWorkFieldFocus } from './useWorkFieldFocus';
 import { GitHubDeliverySummary } from '../github-delivery/GitHubDeliverySummary';
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
+import { useRevealInvalidInDetails } from '../../shared/hooks/useRevealInvalidInDetails';
 import { Button, Checkbox, Radio } from '@cofy-x/camp-platinum';
 import { usePrivateDraft } from '../../team/usePrivateDraft';
 import { useGlobalWorkDraft } from './GlobalWorkDraft';
@@ -82,7 +83,9 @@ function WorkFields({
   const startNoticeId = useId();
   const recordNoticeId = useId();
   const settingsModeId = useId();
-  const revealingInvalid = useRef(false);
+  const revealInvalid = useRevealInvalidInDetails(
+    '.work-creation-option-section',
+  );
   const [expanded, setExpanded] = useState(false);
   const collapsed = compact && !expanded;
   const [githubDestinationRoom, setGitHubDestinationRoom] = useState<string>();
@@ -316,20 +319,7 @@ function WorkFields({
       data-delegating={delegating || undefined}
       data-collapsed={collapsed || undefined}
       aria-label="New work"
-      onInvalid={(event) => {
-        const field = event.target;
-        if (revealingInvalid.current || !(field instanceof HTMLElement)) return;
-        const section = field.closest<HTMLDetailsElement>(
-          '.work-creation-option-section',
-        );
-        if (!section) return;
-        revealingInvalid.current = true;
-        section.open = true;
-        requestAnimationFrame(() => {
-          revealingInvalid.current = false;
-          if (field.isConnected && section.open) field.focus();
-        });
-      }}
+      onInvalid={revealInvalid}
       onSubmit={(event) => {
         event.preventDefault();
         create(delegating);
