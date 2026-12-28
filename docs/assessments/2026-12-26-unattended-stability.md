@@ -3,7 +3,7 @@
 **Verdict.** I would use this build for bounded personal reports and repeatable local audits with a clear completion test. The first half exposed real collisions, blocked independent work and misleading recovery. The final build completed 22 of 22 scheduled occurrences with the browser closed and no manual intervention. Uncertain writes still warrant review.
 
 | Measure | Full exercise, including fault injection and repairs | Final unattended window |
-| --- | ---: | ---: |
+| --- | --: | --: |
 | Local observation window | 10:54:26–11:59:26 | 11:28:57–11:59:26 |
 | Admitted occurrences | 53 | 22 |
 | Completed / cancelled | 48 / 5 | 22 / 0 |
@@ -99,7 +99,7 @@ Git inspection uncovered an issue that a successful status alone would hide. The
 ## Final uninterrupted workload
 
 | Output | Finished occurrences in the last window | Requests used / allowed | Independent check |
-| --- | ---: | ---: | --- |
+| --- | --: | --: | --- |
 | [Coverage history](2026-12-26-unattended-stability/coverage.md) | 6 | 38 / 78 | One dated bullet per occurrence, total 4 |
 | [Inventory audit](2026-12-26-unattended-stability/ledger.csv) | 5 | 37 / 60 | Total confirmed changed from 22 to 24, shortage from 4 to 2 |
 | [Dispatch log](2026-12-26-unattended-stability/dispatch.jsonl) | 3 | 17 / 42 | Each parsed JSON object matched the source. Shortage changed from 4 to 6 |

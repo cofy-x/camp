@@ -23,7 +23,7 @@ The two private data directories were on separate Linux tmpfs mounts. I changed 
 Six starts produced **six Tasks, six Runs, six Attempts and six publications**. Each reserved at most 12 requests, stayed inside its allowance and released the unused balance. Camp recorded **41 model requests** across those six sessions. The separate conversation checks are excluded. One obsolete start was skipped and one unused authorization expired.
 
 | Work | Due time | Actual start | Requests | Independently checked result |
-| --- | --- | --- | ---: | --- |
+| --- | --- | --- | --: | --- |
 | Shortage report | 09:07:08 and 09:08:08 | 09:08:12 | 6 | One start after the hold. Only `storage-check.txt` changed. Bikes 1, Tickets 1, Total 2. |
 | Inventory A, first | 09:15:36 | 09:15:47 | 8 | Added `26,22,4` and a newline to a new ledger. |
 | Inventory B, first | 09:15:36 | 09:15:47 | 6 | Added `26,24,2` and a newline in another Room. |
@@ -80,12 +80,12 @@ After stopping both processes I copied the two temporary filesystems back to ord
 
 I copied the populated database into Python SQLite memory, added 12,000 terminal items with 2,048-character synthetic goals, half archived, and queried the first four results as the owner. Each measurement used one warm-up and the median of six further reads. The baseline was this iteration's combined list query before the filing indexes. The closed views previously sorted a temporary result and now use `work_filed_page`.
 
-| View | Combined query | Final query |
-| --- | ---: | ---: |
-| My work | 4.941 ms | 2.726 ms |
-| Completed | 10.197 ms | 0.018 ms |
-| Archived | 15.110 ms | 0.021 ms |
-| Scheduled, no matches | 3.629 ms | 0.022 ms |
+| View                  | Combined query | Final query |
+| --------------------- | -------------: | ----------: |
+| My work               |       4.941 ms |    2.726 ms |
+| Completed             |      10.197 ms |    0.018 ms |
+| Archived              |      15.110 ms |    0.021 ms |
+| Scheduled, no matches |       3.629 ms |    0.022 ms |
 
 These figures measure SQL alone. Attention resolution still adds cost on the active page. Room filtering, substring search, deep cursors, driver behavior and UI rendering can change the result.
 

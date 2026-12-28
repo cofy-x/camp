@@ -66,7 +66,7 @@ networks:
   camp:
     ipam:
       config:
-        - subnet: "${CAMP_REMOTE_SUBNET:-}"
+        - subnet: '${CAMP_REMOTE_SUBNET:-}'
 volumes:
   server-data: {}
   server-certificates: {}

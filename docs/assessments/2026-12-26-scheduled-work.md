@@ -20,8 +20,8 @@ Local builds of Camp Server and a single-slot native Runner named Bench used an 
 
 An owner authorized two runs one minute apart with a maximum of eight model requests and three turns per run. Pausing and resuming left one pending timer. Chromium stayed closed from 10:39:00 to 10:41:05. The Server received SIGTERM at 10:40:24, was down at 10:40:31 and restarted at 10:40:36.
 
-| Due | Enqueued | Finished | Shared versions | Calls |
-| --- | --- | --- | --- | --- |
+| Due      | Enqueued | Finished | Shared versions         | Calls  |
+| -------- | -------- | -------- | ----------------------- | ------ |
 | 10:39:30 | 10:39:30 | 10:39:53 | `6e43bb12` → `6c51b7d8` | 4 of 8 |
 | 10:40:30 | 10:40:36 | 10:40:59 | `6c51b7d8` → `411c4df6` | 4 of 8 |
 
