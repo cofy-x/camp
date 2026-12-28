@@ -91,3 +91,58 @@ func TestModelProxyRecordsSSETokenUsageOnRunAndWorkItem(t *testing.T) {
 		t.Fatalf("unexpected WorkItem token usage: %+v", after.Usage)
 	}
 }
+
+func TestModelProxyRecordsNonStreamingLargeResponseTokenUsage(t *testing.T) {
+	largeText := strings.Repeat("b", 270<<10)
+	payload := `{"id":"msg_large","type":"message","role":"assistant","content":[{"type":"text","text":"` + largeText + `"}],"usage":{"input_tokens":500,"output_tokens":900,"cache_read_input_tokens":100}}`
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, payload)
+	}))
+	defer upstream.Close()
+	manager, store, actor, priorAttempt, _ := proxyFixture(t, upstream.URL)
+	_, run, attempt, command := prepareTaskProxy(t, manager, actor, priorAttempt)
+	server := httptest.NewTLSServer(manager.Handler())
+	defer server.Close()
+	const body = `{"model":"test-model","max_tokens":20,"stream":false}`
+	response := proxyRequest(t, server, attempt, command.Spec.ModelToken, body)
+	_, _ = io.Copy(io.Discard, response.Body)
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 from proxy, got %d", response.StatusCode)
+	}
+	want := orchestration.TokenUsage{InputTokens: 500, OutputTokens: 900, CacheReadTokens: 100}
+	gotRun, err := store.GetRun(actor, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotRun.TokenUsage == nil || *gotRun.TokenUsage != want {
+		t.Fatalf("expected run token usage %+v, got %+v", want, gotRun.TokenUsage)
+	}
+	timeline, err := store.RoomRunTimeline(actor, run.RoomID, "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found *orchestration.TokenUsage
+	for _, item := range timeline.Items {
+		if item.ID == run.ID {
+			found = item.TokenUsage
+		}
+	}
+	if found == nil || *found != want {
+		t.Fatalf("expected timeline token usage %+v, got %+v", want, found)
+	}
+	conv, err := store.ConversationRuns(actor, run.RoomID, []string{run.OriginMessageID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found = nil
+	for _, item := range conv.Items {
+		if item.ID == run.ID {
+			found = item.TokenUsage
+		}
+	}
+	if found == nil || *found != want {
+		t.Fatalf("expected conversation token usage %+v, got %+v", want, found)
+	}
+}

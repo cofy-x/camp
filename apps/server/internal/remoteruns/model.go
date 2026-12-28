@@ -130,13 +130,19 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 	m.mu.Unlock()
 	var stream modelStreamCompletion
 	var nonStreamBuf []byte
+	var nonStreamTail []byte
 	streaming := false
 	nonStreamOverflow := false
+	const maxNonStreamBuf = 256 << 10
+	const maxNonStreamTail = 8 << 10
 	currentUsage := func() orchestration.TokenUsage {
 		if streaming {
 			return stream.Usage()
 		}
-		if len(nonStreamBuf) == 0 || nonStreamOverflow {
+		if nonStreamOverflow {
+			return parseTrailingUsage(nonStreamTail)
+		}
+		if len(nonStreamBuf) == 0 {
 			return orchestration.TokenUsage{}
 		}
 		return parseMessagesUsage(nonStreamBuf)
@@ -238,12 +244,17 @@ func (m *Manager) modelProxy(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 				}
-			} else if !nonStreamOverflow {
-				if len(nonStreamBuf)+n > 64<<10 {
-					nonStreamBuf = nil
-					nonStreamOverflow = true
+			} else {
+				if !nonStreamOverflow {
+					if len(nonStreamBuf)+n > maxNonStreamBuf {
+						nonStreamTail = appendTail(nonStreamBuf, buffer[:n], maxNonStreamTail)
+						nonStreamBuf = nil
+						nonStreamOverflow = true
+					} else {
+						nonStreamBuf = append(nonStreamBuf, buffer[:n]...)
+					}
 				} else {
-					nonStreamBuf = append(nonStreamBuf, buffer[:n]...)
+					nonStreamTail = appendTail(nonStreamTail, buffer[:n], maxNonStreamTail)
 				}
 			}
 			output := buffer[:n]
@@ -353,18 +364,36 @@ type anthropicUsage struct {
 	CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 }
 
+func (u anthropicUsage) toTokenUsage() orchestration.TokenUsage {
+	var out orchestration.TokenUsage
+	if u.InputTokens > 0 {
+		out.InputTokens = u.InputTokens
+	}
+	if u.OutputTokens > 0 {
+		out.OutputTokens = u.OutputTokens
+	}
+	if u.CacheReadInputTokens > 0 {
+		out.CacheReadTokens = u.CacheReadInputTokens
+	}
+	if u.CacheCreationInputTokens > 0 {
+		out.CacheCreationTokens = u.CacheCreationInputTokens
+	}
+	return out
+}
+
 func (s *modelStreamCompletion) mergeUsage(u anthropicUsage) {
-	if u.InputTokens > s.usage.InputTokens {
-		s.usage.InputTokens = u.InputTokens
+	next := u.toTokenUsage()
+	if next.InputTokens > s.usage.InputTokens {
+		s.usage.InputTokens = next.InputTokens
 	}
-	if u.OutputTokens > s.usage.OutputTokens {
-		s.usage.OutputTokens = u.OutputTokens
+	if next.OutputTokens > s.usage.OutputTokens {
+		s.usage.OutputTokens = next.OutputTokens
 	}
-	if u.CacheReadInputTokens > s.usage.CacheReadTokens {
-		s.usage.CacheReadTokens = u.CacheReadInputTokens
+	if next.CacheReadTokens > s.usage.CacheReadTokens {
+		s.usage.CacheReadTokens = next.CacheReadTokens
 	}
-	if u.CacheCreationInputTokens > s.usage.CacheCreationTokens {
-		s.usage.CacheCreationTokens = u.CacheCreationInputTokens
+	if next.CacheCreationTokens > s.usage.CacheCreationTokens {
+		s.usage.CacheCreationTokens = next.CacheCreationTokens
 	}
 }
 
@@ -375,20 +404,42 @@ func parseMessagesUsage(raw []byte) orchestration.TokenUsage {
 	if json.Unmarshal(raw, &body) != nil {
 		return orchestration.TokenUsage{}
 	}
-	var out orchestration.TokenUsage
-	if body.Usage.InputTokens > 0 {
-		out.InputTokens = body.Usage.InputTokens
+	return body.Usage.toTokenUsage()
+}
+
+func appendTail(existing, chunk []byte, maxBytes int) []byte {
+	if len(chunk) >= maxBytes {
+		return append([]byte(nil), chunk[len(chunk)-maxBytes:]...)
 	}
-	if body.Usage.OutputTokens > 0 {
-		out.OutputTokens = body.Usage.OutputTokens
+	total := len(existing) + len(chunk)
+	if total <= maxBytes {
+		return append(existing, chunk...)
 	}
-	if body.Usage.CacheReadInputTokens > 0 {
-		out.CacheReadTokens = body.Usage.CacheReadInputTokens
+	drop := total - maxBytes
+	copy(existing, existing[drop:])
+	return append(existing[:len(existing)-drop], chunk...)
+}
+
+func parseTrailingUsage(tail []byte) orchestration.TokenUsage {
+	needle := []byte(`"usage"`)
+	idx := bytes.LastIndex(tail, needle)
+	if idx < 0 {
+		return orchestration.TokenUsage{}
 	}
-	if body.Usage.CacheCreationInputTokens > 0 {
-		out.CacheCreationTokens = body.Usage.CacheCreationInputTokens
+	rest := bytes.TrimSpace(tail[idx+len(needle):])
+	if len(rest) == 0 || rest[0] != ':' {
+		return orchestration.TokenUsage{}
 	}
-	return out
+	rest = bytes.TrimSpace(rest[1:])
+	if len(rest) == 0 || rest[0] != '{' {
+		return orchestration.TokenUsage{}
+	}
+	var usage anthropicUsage
+	dec := json.NewDecoder(bytes.NewReader(rest))
+	if dec.Decode(&usage) != nil {
+		return orchestration.TokenUsage{}
+	}
+	return usage.toTokenUsage()
 }
 
 func (s *modelStreamCompletion) feed(chunk []byte) (int, bool) {

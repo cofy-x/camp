@@ -1410,7 +1410,11 @@ func (q *Queries) RoomRunTimelineFrontier(ctx context.Context, roomID string) (R
 }
 
 const roomRunTimelinePage = `-- name: RoomRunTimelinePage :many
-SELECT metadata FROM run_summary_metadata r WHERE r.room_id=?1
+SELECT r.metadata,
+ CAST(coalesce(json_extract(base.snapshot,'$.tokenUsage'),'') AS TEXT) AS token_usage
+FROM run_summary_metadata r
+JOIN runs base ON base.id=r.id
+WHERE r.room_id=?1
  AND (r.created_at>?2 OR (r.created_at=?2 AND r.id>?3))
  AND (r.created_at<?4 OR (r.created_at=?4 AND r.id<=?5))
 ORDER BY r.created_at,r.id LIMIT ?6
@@ -1425,7 +1429,12 @@ type RoomRunTimelinePageParams struct {
 	PageLimit        int64
 }
 
-func (q *Queries) RoomRunTimelinePage(ctx context.Context, arg RoomRunTimelinePageParams) ([]string, error) {
+type RoomRunTimelinePageRow struct {
+	Metadata   string
+	TokenUsage string
+}
+
+func (q *Queries) RoomRunTimelinePage(ctx context.Context, arg RoomRunTimelinePageParams) ([]RoomRunTimelinePageRow, error) {
 	rows, err := q.db.QueryContext(ctx, roomRunTimelinePage,
 		arg.RoomID,
 		arg.AfterCreatedAt,
@@ -1438,13 +1447,13 @@ func (q *Queries) RoomRunTimelinePage(ctx context.Context, arg RoomRunTimelinePa
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []RoomRunTimelinePageRow{}
 	for rows.Next() {
-		var metadata string
-		if err := rows.Scan(&metadata); err != nil {
+		var i RoomRunTimelinePageRow
+		if err := rows.Scan(&i.Metadata, &i.TokenUsage); err != nil {
 			return nil, err
 		}
-		items = append(items, metadata)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

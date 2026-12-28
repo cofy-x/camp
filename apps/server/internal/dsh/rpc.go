@@ -211,7 +211,7 @@ func Run(ctx context.Context, cmd *exec.Cmd, c Config, session, prompt string, e
 						case data.Reason.Error.Code == "CONTENT_REFUSED":
 							turnReason = "provider-refused"
 							detail = refusedRequestMessage
-						case data.Reason.Error.Message == "The collaboration model request allowance is exhausted. Add an explicit allowance before continuing.":
+						case data.Reason.Error.Code == "task_budget_exhausted" || data.Reason.Error.Message == "The collaboration model request allowance is exhausted. Add an explicit allowance before continuing.":
 							turnReason = "model-request-allowance-exhausted"
 						}
 					}

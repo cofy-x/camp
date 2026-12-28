@@ -45,6 +45,7 @@ type Daemon struct {
 	grantRequests    map[string]time.Time
 	connectionCancel context.CancelFunc
 	connectionReason string
+	wake             chan struct{}
 	workers          sync.WaitGroup
 }
 
@@ -77,7 +78,7 @@ func (r *Registration) Run(ctx context.Context, output io.Writer) error {
 		return err
 	}
 	defer journal.db.Close()
-	d := &Daemon{config: config, client: client, journal: journal, output: output, active: map[string]*activeOperation{}, grants: map[string]grant{}, bootID: randomID()}
+	d := &Daemon{config: config, client: client, journal: journal, output: output, active: map[string]*activeOperation{}, grants: map[string]grant{}, bootID: randomID(), wake: make(chan struct{}, 1)}
 	// Invalidate the previous boot observation before a potentially slow native check.
 	if err := d.recordConnection(false); err != nil {
 		return err
@@ -193,6 +194,16 @@ func (r *Registration) Run(ctx context.Context, output io.Writer) error {
 		}
 	}
 	return nil
+}
+
+func (d *Daemon) wakeSchedule() {
+	if d.wake == nil {
+		return
+	}
+	select {
+	case d.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (d *Daemon) setFailure(err error) {
@@ -368,11 +379,13 @@ func (d *Daemon) connect(ctx context.Context) error {
 					d.setFailure(err)
 					return err
 				}
+				d.wakeSchedule()
 				if err = send(p.Message{Type: "accepted", RequestID: d.newGrantRequest(), CommandID: message.Command.ID, OperationID: message.Command.OperationID}); err != nil {
 					return err
 				}
 			case "grant":
 				d.setGrant(message.OperationID, message.RequestID, message.LeaseMS, message.LeaseUntil)
+				d.wakeSchedule()
 			case "cancel":
 				if err = d.journal.cancel(ctx, message.OperationID); err != nil {
 					d.setFailure(err)
@@ -384,6 +397,7 @@ func (d *Daemon) connect(ctx context.Context) error {
 					active.cancel()
 				}
 				d.mu.Unlock()
+				d.wakeSchedule()
 			case "event_ack":
 				if err = d.journal.acknowledge(ctx, message.OperationID, message.Sequence); err != nil {
 					d.setFailure(err)
@@ -408,6 +422,7 @@ func (d *Daemon) connect(ctx context.Context) error {
 				delete(d.grants, message.OperationID)
 				d.mu.Unlock()
 				d.pruneAcknowledged(ctx, message.OperationID)
+				d.wakeSchedule()
 			}
 		case <-heartbeat.C:
 			if err := d.recordConnection(true); err != nil {
@@ -530,16 +545,18 @@ func (d *Daemon) setGrant(id, requestID string, milliseconds int64, until string
 
 func (d *Daemon) schedule(ctx context.Context) {
 	fingerprint := d.capabilities().Fingerprint
-	ticker := time.NewTicker(100 * time.Millisecond)
+	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 	uploading := map[string]bool{}
 	uploadsDone := make(chan string, 16)
+	wake := d.wake
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case id := <-uploadsDone:
 			delete(uploading, id)
+		case <-wake:
 		case <-ticker.C:
 		}
 		ops, err := d.journal.operations(ctx)
@@ -599,7 +616,8 @@ func (d *Daemon) schedule(ctx context.Context) {
 				}
 				d.mu.Lock()
 				g, authorized := d.grants[id]
-				ready := d.failure == nil && len(d.active) < d.config.Slots && authorized && time.Now().Before(g.until)
+				_, alreadyActive := d.active[id]
+				ready := d.failure == nil && !alreadyActive && len(d.active) < d.config.Slots && authorized && time.Now().Before(g.until)
 				// Server may commit and dispatch the next request before its prior
 				// HTTP response reaches us. Native session eligibility becomes usable
 				// only with that receipt; serialize every generation of a conversation
@@ -611,23 +629,29 @@ func (d *Daemon) schedule(ctx context.Context) {
 					d.mu.Unlock()
 					continue
 				}
-				// Register the active cancellation handle atomically with beginning
-				// execution. A persisted cancel/rejection cannot miss this handoff.
-				started, err := d.journal.begin(ctx, id)
-				if err != nil {
-					d.mu.Unlock()
-					d.setFailure(err)
-					continue
-				}
-				if !started {
-					d.mu.Unlock()
-					continue
-				}
+				// Reserve the active cancellation handle before releasing d.mu for the
+				// journal write so a concurrent cancel/rejection cannot miss this handoff.
 				runCtx, cancel := context.WithCancel(ctx)
 				d.active[id] = &activeOperation{cancel: cancel, deadline: g.until}
 				d.mu.Unlock()
+				started, err := d.journal.begin(ctx, id)
+				if err != nil || !started {
+					d.mu.Lock()
+					delete(d.active, id)
+					d.mu.Unlock()
+					cancel()
+					if err != nil {
+						d.setFailure(err)
+					}
+					continue
+				}
 				d.workers.Add(1)
-				go func(op operation) { defer d.workers.Done(); defer cancel(); d.execute(runCtx, op) }(op)
+				go func(op operation) {
+					defer d.workers.Done()
+					defer cancel()
+					defer d.wakeSchedule()
+					d.execute(runCtx, op)
+				}(op)
 			}
 		}
 	}

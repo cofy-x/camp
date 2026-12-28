@@ -55,23 +55,29 @@ func (q *Queries) ConversationRunIDs(ctx context.Context, arg ConversationRunIDs
 }
 
 const conversationRunSummaries = `-- name: ConversationRunSummaries :many
-SELECT CAST(coalesce((SELECT metadata FROM run_summary_metadata r WHERE r.id=ids.value),'') AS TEXT) AS metadata
+SELECT CAST(coalesce((SELECT metadata FROM run_summary_metadata r WHERE r.id=ids.value),'') AS TEXT) AS metadata,
+ CAST(coalesce((SELECT json_extract(base.snapshot,'$.tokenUsage') FROM runs base WHERE base.id=ids.value),'') AS TEXT) AS token_usage
 FROM json_each(?1) ids
 `
 
-func (q *Queries) ConversationRunSummaries(ctx context.Context, runIds interface{}) ([]string, error) {
+type ConversationRunSummariesRow struct {
+	Metadata   string
+	TokenUsage string
+}
+
+func (q *Queries) ConversationRunSummaries(ctx context.Context, runIds interface{}) ([]ConversationRunSummariesRow, error) {
 	rows, err := q.db.QueryContext(ctx, conversationRunSummaries, runIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ConversationRunSummariesRow{}
 	for rows.Next() {
-		var metadata string
-		if err := rows.Scan(&metadata); err != nil {
+		var i ConversationRunSummariesRow
+		if err := rows.Scan(&i.Metadata, &i.TokenUsage); err != nil {
 			return nil, err
 		}
-		items = append(items, metadata)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

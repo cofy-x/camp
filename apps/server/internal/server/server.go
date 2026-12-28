@@ -99,11 +99,20 @@ func Run(ctx context.Context, config Config) (result error) {
 		setupPath = auth.SetupPath()
 		logger.Info("Camp setup required", "token_file", auth.SetupPath())
 	}
+	shutdownStarted := false
+	fallbackShutdown := func(stop func(context.Context) error) {
+		if shutdownStarted {
+			return
+		}
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = stop(cleanup)
+	}
 	runManager, err := remoteruns.New(ctx, store, remoteruns.Config{DataDir: config.DataDir, Models: config.Models, AllowFixture: config.AllowFixtureRunners, Concurrency: config.MaxConcurrentRuns}, logger)
 	if err != nil {
 		return fmt.Errorf("initialize agent runs: %w", err)
 	}
-	defer runManager.Shutdown(context.Background())
+	defer fallbackShutdown(runManager.Shutdown)
 	rooms, err := collaboration.New(ctx, store, runManager, config.DataDir)
 	if err != nil {
 		return fmt.Errorf("initialize rooms: %w", err)
@@ -128,18 +137,19 @@ func Run(ctx context.Context, config Config) (result error) {
 	if err != nil {
 		return fmt.Errorf("initialize event processing: %w", err)
 	}
-	defer events.Shutdown(context.Background())
+	defer fallbackShutdown(events.Shutdown)
 	deliveryCredentials, err := configuration.OpenGitHubCredentials(filepath.Join(config.DataDir, "configuration", "github-delivery"))
 	if err != nil {
 		return err
 	}
-	delivery := githubdelivery.New(store, deliveryCredentials, resources.New(filepath.Join(config.DataDir, "resources")), runManager.ModelConfiguration(), logger)
-	defer delivery.Shutdown(context.Background())
+	resourceFiles := resources.New(filepath.Join(config.DataDir, "resources"))
+	delivery := githubdelivery.New(store, deliveryCredentials, resourceFiles, runManager.ModelConfiguration(), logger)
+	defer fallbackShutdown(delivery.Shutdown)
 	api.EnableGitHubDelivery(delivery)
 	api.EnableAutomation(commentCredentials)
 	api.EnableTeam(auth, config.TrustedOrigins, config.PublicOrigin)
 	api.EnableSettings(runManager, importPolicy)
-	api.EnableLibrary(library.New(store, resources.New(filepath.Join(config.DataDir, "resources"))))
+	api.EnableLibrary(library.New(store, resourceFiles))
 	defer api.StopStreams()
 	mux.Handle("/api/daemon/", runManager.Handler())
 	mux.Handle("/api/", api)
@@ -187,6 +197,7 @@ func Run(ctx context.Context, config Config) (result error) {
 	shutdown, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	api.StopStreams()
+	shutdownStarted = true
 	return errors.Join(serveErr, shutdownService(shutdown, httpServer, func(ctx context.Context) error {
 		// Stop intake effects before the execution scheduler drains. Persisted
 		// uncertain work is reconciled on restart, never replayed at shutdown.

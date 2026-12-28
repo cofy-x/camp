@@ -56,10 +56,10 @@ func (s *Store) ConversationRuns(ctx context.Context, room string, messageIDs []
 			return out, err
 		}
 		for _, row := range rows {
-			if row == "" {
+			if row.Metadata == "" {
 				return out, missing(sql.ErrNoRows, "The run")
 			}
-			item, err := decodeRunSummary(row, "")
+			item, err := decodeRunSummary(row.Metadata, "", row.TokenUsage)
 			if err != nil {
 				return out, err
 			}

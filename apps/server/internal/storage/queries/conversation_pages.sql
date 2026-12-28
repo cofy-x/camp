@@ -27,7 +27,8 @@ SELECT coalesce((SELECT r.id FROM runs r WHERE r.room_id=m.room_id AND r.thread_
  AND r.status IN ('queued','preparing','running','checking','cancelling')
  ORDER BY r.created_at DESC,r.id DESC LIMIT 1),'') FROM visible m;
 -- name: ConversationRunSummaries :many
-SELECT CAST(coalesce((SELECT metadata FROM run_summary_metadata r WHERE r.id=ids.value),'') AS TEXT) AS metadata
+SELECT CAST(coalesce((SELECT metadata FROM run_summary_metadata r WHERE r.id=ids.value),'') AS TEXT) AS metadata,
+ CAST(coalesce((SELECT json_extract(base.snapshot,'$.tokenUsage') FROM runs base WHERE base.id=ids.value),'') AS TEXT) AS token_usage
 FROM json_each(sqlc.arg(run_ids)) ids;
 -- name: ConversationTaskLinks :many
 WITH linked(id) AS (

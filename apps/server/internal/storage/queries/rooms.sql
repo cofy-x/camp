@@ -176,7 +176,11 @@ ORDER BY m.seq DESC LIMIT 100;
 -- name: RoomRunTimelineFrontier :one
 SELECT created_at,id FROM runs WHERE room_id=? ORDER BY created_at DESC,id DESC LIMIT 1;
 -- name: RoomRunTimelinePage :many
-SELECT metadata FROM run_summary_metadata r WHERE r.room_id=sqlc.arg(room_id)
+SELECT r.metadata,
+ CAST(coalesce(json_extract(base.snapshot,'$.tokenUsage'),'') AS TEXT) AS token_usage
+FROM run_summary_metadata r
+JOIN runs base ON base.id=r.id
+WHERE r.room_id=sqlc.arg(room_id)
  AND (r.created_at>sqlc.arg(after_created_at) OR (r.created_at=sqlc.arg(after_created_at) AND r.id>sqlc.arg(after_id)))
  AND (r.created_at<sqlc.arg(through_created_at) OR (r.created_at=sqlc.arg(through_created_at) AND r.id<=sqlc.arg(through_id)))
 ORDER BY r.created_at,r.id LIMIT sqlc.arg(page_limit);

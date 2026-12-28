@@ -179,8 +179,14 @@ func (s *Store) RoomRunTimeline(ctx context.Context, room, cursor string, limit 
 			break
 		}
 		var item RunTimeline
-		if err = json.Unmarshal([]byte(row), &item); err != nil {
+		if err = json.Unmarshal([]byte(row.Metadata), &item); err != nil {
 			return page, err
+		}
+		if row.TokenUsage != "" {
+			var usage orchestration.TokenUsage
+			if json.Unmarshal([]byte(row.TokenUsage), &usage) == nil && usage.NonZero() {
+				item.TokenUsage = &usage
+			}
 		}
 		page.Items = append(page.Items, item)
 	}
@@ -204,23 +210,19 @@ func (s *Store) GetRunSummary(ctx context.Context, id string) (RunTimeline, erro
 	if err != nil {
 		return RunTimeline{}, missing(err, "The run")
 	}
-	item, err := decodeRunSummary(row.Metadata, row.WorkItemID)
-	if err != nil {
-		return item, err
-	}
-	if row.TokenUsage != "" {
-		var usage orchestration.TokenUsage
-		if json.Unmarshal([]byte(row.TokenUsage), &usage) == nil && usage.NonZero() {
-			item.TokenUsage = &usage
-		}
-	}
-	return item, nil
+	return decodeRunSummary(row.Metadata, row.WorkItemID, row.TokenUsage)
 }
 
-func decodeRunSummary(raw, owner string) (RunTimeline, error) {
+func decodeRunSummary(raw, owner, tokenUsageRaw string) (RunTimeline, error) {
 	item := RunTimeline{WorkItemID: owner}
 	if err := json.Unmarshal([]byte(raw), &item); err != nil {
 		return item, err
+	}
+	if tokenUsageRaw != "" {
+		var usage orchestration.TokenUsage
+		if json.Unmarshal([]byte(tokenUsageRaw), &usage) == nil && usage.NonZero() {
+			item.TokenUsage = &usage
+		}
 	}
 	return BoundRunSummary(item)
 }
