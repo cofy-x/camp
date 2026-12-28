@@ -53,9 +53,7 @@ func runRunner(ctx context.Context, args []string, output io.Writer) error {
 	return runRunnerWithInput(ctx, args, output, runnerInput{reader: os.Stdin, isTerminal: runnerTerminal, readSecret: readConnectionCode})
 }
 
-func runRunnerWithInput(ctx context.Context, args []string, output io.Writer, input runnerInput) error {
-	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" || (len(args) == 2 && (args[1] == "--help" || args[1] == "-h")) {
-		_, err := fmt.Fprint(output, `Usage: camp runner <setup|run|status|archive|config|service> [options]
+const runnerUsageText = `Usage: camp runner <setup|run|status|archive|config|service> [options]
 
   setup             Guided setup in a terminal
   setup --server https://camp.example --name linux-a --data-dir /private/camp-runner --code-file /private/connect-code
@@ -91,154 +89,196 @@ Options:
 Setup never installs a system service. Service installation, starting it, and
 running it at boot are separate explicit actions. Removing a service keeps data.
 On Mac use service enable-login / disable-login to choose login startup.
-`)
-		return err
-	}
-	if args[0] == "archive" {
-		return runRunnerArchive(ctx, args[1:], output)
-	}
-	if args[0] == "service" {
-		return runRunnerService(ctx, args[1:], output)
-	}
-	if args[0] == "config" {
-		return runRunnerConfig(args[1:], output)
-	}
-	action := args[0]
-	if action != "setup" && action != "run" && action != "status" {
-		return fmt.Errorf("Unknown Runner command %q", action)
-	}
+`
+
+type runnerFlags struct {
+	directory      string
+	server         string
+	name           string
+	codeFile       string
+	caFile         string
+	executor       string
+	docker         string
+	slots          int
+	sources        sourceFlags
+	toolRoots      toolRootFlags
+	clearToolRoots bool
+	replaceSources bool
+	clearSources   bool
+	jsonOutput     bool
+	serviceLogs    bool
+	explicitCode   bool
+	explicitDocker bool
+	explicitCA     bool
+	explicitExec   bool
+	explicitSlots  bool
+}
+
+func parseRunnerFlags(action string, args []string) (runnerFlags, error) {
+	var opts runnerFlags
 	flags := flag.NewFlagSet("runner "+action, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	var directory, server, name, codeFile, caFile, executor, docker string
-	var slots int
-	var sources sourceFlags
-	var toolRoots toolRootFlags
-	var clearToolRoots, replaceSources, clearSources, jsonOutput, serviceLogs bool
-	flags.StringVar(&directory, "data-dir", "", "private Runner directory")
+	flags.StringVar(&opts.directory, "data-dir", "", "private Runner directory")
 	if action == "run" {
-		flags.BoolVar(&serviceLogs, "service-logs", false, "managed private bounded service logs")
+		flags.BoolVar(&opts.serviceLogs, "service-logs", false, "managed private bounded service logs")
 	}
 	if action == "status" {
-		flags.BoolVar(&jsonOutput, "json", false, "machine-readable status")
+		flags.BoolVar(&opts.jsonOutput, "json", false, "machine-readable status")
 	}
-
 	if action == "setup" {
-		flags.StringVar(&server, "server", "", "Camp origin")
-		flags.StringVar(&name, "name", "", "Runner name")
-		flags.StringVar(&codeFile, "code-file", "-", "connection code file or stdin")
-		flags.StringVar(&caFile, "ca-file", "", "additional CA trust bundle")
-		flags.IntVar(&slots, "slots", 1, "concurrent operations")
-		flags.Var(&sources, "source", "authorized source alias=path")
-		flags.BoolVar(&replaceSources, "replace-sources", false, "replace saved source aliases")
-		flags.BoolVar(&clearSources, "clear-sources", false, "revoke saved source aliases")
-		flags.Var(&toolRoots, "tool-root", "approved Mac tool directory; replaces saved tool roots")
-		flags.BoolVar(&clearToolRoots, "clear-tool-roots", false, "revoke saved Mac tool grants")
-		flags.StringVar(&executor, "executor", "native", "native or explicit fixture protocol tests")
+		flags.StringVar(&opts.server, "server", "", "Camp origin")
+		flags.StringVar(&opts.name, "name", "", "Runner name")
+		flags.StringVar(&opts.codeFile, "code-file", "-", "connection code file or stdin")
+		flags.StringVar(&opts.caFile, "ca-file", "", "additional CA trust bundle")
+		flags.IntVar(&opts.slots, "slots", 1, "concurrent operations")
+		flags.Var(&opts.sources, "source", "authorized source alias=path")
+		flags.BoolVar(&opts.replaceSources, "replace-sources", false, "replace saved source aliases")
+		flags.BoolVar(&opts.clearSources, "clear-sources", false, "revoke saved source aliases")
+		flags.Var(&opts.toolRoots, "tool-root", "approved Mac tool directory; replaces saved tool roots")
+		flags.BoolVar(&opts.clearToolRoots, "clear-tool-roots", false, "revoke saved Mac tool grants")
+		flags.StringVar(&opts.executor, "executor", "native", "native or explicit fixture protocol tests")
 	}
 	if action != "status" {
-		flags.StringVar(&docker, "docker-socket", daemonDefault("CAMP_DOCKER_SOCKET", "/var/run/docker.sock"), "local Docker socket")
+		flags.StringVar(&opts.docker, "docker-socket", daemonDefault("CAMP_DOCKER_SOCKET", "/var/run/docker.sock"), "local Docker socket")
 	}
-	if err := flags.Parse(args[1:]); err != nil {
-		return err
+	if err := flags.Parse(args); err != nil {
+		return opts, err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("Runner commands do not accept positional arguments")
+		return opts, errors.New("Runner commands do not accept positional arguments")
 	}
-	var explicitCode, explicitDocker, explicitCA, explicitExecutor, explicitSlots bool
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "code-file":
-			explicitCode = true
+			opts.explicitCode = true
 		case "docker-socket":
-			explicitDocker = true
+			opts.explicitDocker = true
 		case "ca-file":
-			explicitCA = true
+			opts.explicitCA = true
 		case "executor":
-			explicitExecutor = true
+			opts.explicitExec = true
 		case "slots":
-			explicitSlots = true
+			opts.explicitSlots = true
 		}
 	})
-	interactive := input.isTerminal(input.reader)
-	var previous *daemon.Config
-	var err error
-	if action == "setup" {
-		location, err := resolveRunnerSetup(input.reader, output, runnerSetupLocation{directory: directory, server: server, name: name}, interactive)
+	return opts, nil
+}
+
+func runRunnerRun(ctx context.Context, opts runnerFlags, output io.Writer) error {
+	directory, err := runnerConfigDirectory(opts.directory)
+	if err != nil {
+		return err
+	}
+	runner, err := daemon.OpenRegistration(directory)
+	if err != nil {
+		return err
+	}
+	defer runner.Close()
+	config := &runner.Config
+	if opts.explicitDocker || config.DockerSocket == "" {
+		config.DockerSocket = opts.docker
+	}
+	if config.Executor == "native" {
+		config.Native, err = sourceRuntime(*config)
 		if err != nil {
-			return err
-		}
-		directory, server, name, previous = location.directory, location.server, location.name, location.previous
-	} else {
-		directory, err = runnerConfigDirectory(directory)
-		if err != nil {
-			return err
+			config.NativeUnavailable = err.Error()
 		}
 	}
-	if action == "status" {
-		return runRunnerStatus(ctx, directory, output, jsonOutput)
-	}
-	if action == "run" {
-		runner, err := daemon.OpenRegistration(directory)
-		if err != nil {
-			return err
-		}
-		defer runner.Close()
-		config := &runner.Config
-		if explicitDocker || config.DockerSocket == "" {
-			config.DockerSocket = docker
-		}
-		if config.Executor == "native" {
-			config.Native, err = sourceRuntime(*config)
-			if err != nil {
-				config.NativeUnavailable = err.Error()
-			}
-		}
-		if serviceLogs {
-			logs, err := servicelog.Open(filepath.Join(config.DataDir, "logs"), "runner.log")
-			if err != nil {
-				return err
-			}
-			defer logs.Close()
-			failures, err := servicelog.Open(filepath.Join(config.DataDir, "logs"), "runner-error.log")
-			if err != nil {
-				return err
-			}
-			defer failures.Close()
-			err = runner.Run(ctx, logs)
-			if err != nil {
-				_, _ = fmt.Fprintf(failures, "Runner stopped: %v\n", err)
-			}
-			return err
-		}
+	if !opts.serviceLogs {
 		return runner.Run(ctx, output)
 	}
+	logs, err := servicelog.Open(filepath.Join(config.DataDir, "logs"), "runner.log")
+	if err != nil {
+		return err
+	}
+	defer logs.Close()
+	failures, err := servicelog.Open(filepath.Join(config.DataDir, "logs"), "runner-error.log")
+	if err != nil {
+		return err
+	}
+	defer failures.Close()
+	err = runner.Run(ctx, logs)
+	if err != nil {
+		_, _ = fmt.Fprintf(failures, "Runner stopped: %v\n", err)
+	}
+	return err
+}
+
+func readRunnerConnectionCode(codeFile string, interactive bool, input runnerInput, output io.Writer) ([]byte, error) {
+	var codeInput io.Reader = input.reader
+	if codeFile != "-" {
+		file, err := os.Open(codeFile)
+		if err != nil {
+			return nil, err
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+			return nil, errors.New("Connection code files must be regular private files (mode 600)")
+		}
+		codeInput = file
+	}
+	var data []byte
+	var err error
+	if codeFile == "-" {
+		if interactive {
+			fmt.Fprintln(output, "Enter the connection code (input is hidden):")
+		}
+		data, err = input.readSecret(codeInput)
+		if interactive {
+			fmt.Fprintln(output)
+		}
+	} else {
+		data, err = io.ReadAll(io.LimitReader(codeInput, 8193))
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > 8192 {
+		return nil, errors.New("The connection code is too large")
+	}
+	return data, nil
+}
+
+func runRunnerSetup(ctx context.Context, opts runnerFlags, output io.Writer, input runnerInput) error {
+	interactive := input.isTerminal(input.reader)
+	location, err := resolveRunnerSetup(input.reader, output, runnerSetupLocation{directory: opts.directory, server: opts.server, name: opts.name}, interactive)
+	if err != nil {
+		return err
+	}
+	directory, server, name, previous := location.directory, location.server, location.name, location.previous
+	slots, executor, docker, caFile := opts.slots, opts.executor, opts.docker, opts.caFile
+	toolRoots, sources := opts.toolRoots, opts.sources
 	if previous != nil {
-		if !explicitSlots {
+		if !opts.explicitSlots {
 			slots = previous.Slots
 		}
-		if !explicitExecutor {
+		if !opts.explicitExec {
 			executor = previous.Executor
 		}
 		if executor != previous.Executor {
 			return errors.New("Use the executor of this registration or choose another private directory")
 		}
-		if !explicitDocker && previous.DockerSocket != "" {
+		if !opts.explicitDocker && previous.DockerSocket != "" {
 			docker = previous.DockerSocket
 		}
-		if !explicitCA {
+		if !opts.explicitCA {
 			caFile = previous.CAFile
 		}
 	}
 	if slots < 1 || slots > p.MaxSlots {
 		return fmt.Errorf("Runner slots must be between 1 and %d", p.MaxSlots)
 	}
-	if clearToolRoots && len(toolRoots) > 0 {
+	if opts.clearToolRoots && len(toolRoots) > 0 {
 		return errors.New("Choose --tool-root or --clear-tool-roots")
 	}
-	if runtime.GOOS != "darwin" && (clearToolRoots || len(toolRoots) > 0) {
+	if runtime.GOOS != "darwin" && (opts.clearToolRoots || len(toolRoots) > 0) {
 		return errors.New("Native tool roots apply only to Mac Runners")
 	}
-	updateToolRoots := clearToolRoots || len(toolRoots) > 0
+	updateToolRoots := opts.clearToolRoots || len(toolRoots) > 0
 	if !updateToolRoots && previous != nil {
 		toolRoots = previous.ToolRoots
 	}
@@ -248,16 +288,16 @@ On Mac use service enable-login / disable-login to choose login startup.
 			return err
 		}
 	}
-	if clearSources && (replaceSources || len(sources) > 0) {
+	if opts.clearSources && (opts.replaceSources || len(sources) > 0) {
 		return errors.New("Choose --clear-sources or --replace-sources with --source")
 	}
-	if replaceSources && len(sources) == 0 {
+	if opts.replaceSources && len(sources) == 0 {
 		return errors.New("Provide --source with --replace-sources; use --clear-sources to revoke every alias")
 	}
-	if previous != nil && len(sources) > 0 && !replaceSources && !maps.Equal(map[string]string(sources), previous.Sources) {
+	if previous != nil && len(sources) > 0 && !opts.replaceSources && !maps.Equal(map[string]string(sources), previous.Sources) {
 		return errors.New("Source aliases differ from the saved configuration. Stop this Runner and repeat setup with --replace-sources and the complete --source map, or --clear-sources")
 	}
-	if previous != nil && replaceSources {
+	if previous != nil && opts.replaceSources {
 		resolved, sourceErr := daemon.ResolveSources(directory, sources)
 		if sourceErr != nil {
 			return sourceErr
@@ -265,7 +305,7 @@ On Mac use service enable-login / disable-login to choose login startup.
 		sources = sourceFlags(resolved)
 	}
 	needsCode := previous == nil || (previous.PendingToken == "" && previous.RunnerID == "")
-	if needsCode && !interactive && !explicitCode {
+	if needsCode && !interactive && !opts.explicitCode {
 		return errors.New("Noninteractive setup requires --code-file; use --code-file - to read the connection code from stdin")
 	}
 	if executor != "native" && executor != "fixture" {
@@ -301,46 +341,17 @@ On Mac use service enable-login / disable-login to choose login startup.
 	}
 	var data []byte
 	if needsCode {
-		var codeInput io.Reader = input.reader
-		if codeFile != "-" {
-			file, err := os.Open(codeFile)
-			if err != nil {
-				return err
-			}
-			defer file.Close()
-			info, err := file.Stat()
-			if err != nil {
-				return err
-			}
-			if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-				return errors.New("Connection code files must be regular private files (mode 600)")
-			}
-			codeInput = file
-		}
-		if codeFile == "-" {
-			if interactive {
-				fmt.Fprintln(output, "Enter the connection code (input is hidden):")
-			}
-			data, err = input.readSecret(codeInput)
-			if interactive {
-				fmt.Fprintln(output)
-			}
-		} else {
-			data, err = io.ReadAll(io.LimitReader(codeInput, 8193))
-		}
+		data, err = readRunnerConnectionCode(opts.codeFile, interactive, input, output)
 		if err != nil {
 			return err
 		}
-		if len(data) > 8192 {
-			return errors.New("The connection code is too large")
-		}
 	}
-	registration, err := daemon.BeginSetup(ctx, daemon.Config{DataDir: directory, ServerURL: strings.TrimRight(server, "/"), Name: name, CAFile: caFile, CAFileSet: explicitCA, Executor: executor, Slots: slots, Sources: sources, ToolRoots: toolRoots, SourceRoot: sourceRoot, NodePath: nodePath, DockerSocket: docker}, previous, string(data))
+	registration, err := daemon.BeginSetup(ctx, daemon.Config{DataDir: directory, ServerURL: strings.TrimRight(server, "/"), Name: name, CAFile: caFile, CAFileSet: opts.explicitCA, Executor: executor, Slots: slots, Sources: sources, ToolRoots: toolRoots, SourceRoot: sourceRoot, NodePath: nodePath, DockerSocket: docker}, previous, string(data))
 	if err != nil {
 		return err
 	}
 	defer registration.Close()
-	if replaceSources || clearSources {
+	if opts.replaceSources || opts.clearSources {
 		if err := registration.SaveSources(sources); err != nil {
 			return err
 		}
@@ -372,6 +383,40 @@ On Mac use service enable-login / disable-login to choose login startup.
 		return err
 	}
 	return runnerNextSteps(output, executable, directory)
+}
+
+func runRunnerWithInput(ctx context.Context, args []string, output io.Writer, input runnerInput) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" || (len(args) == 2 && (args[1] == "--help" || args[1] == "-h")) {
+		_, err := fmt.Fprint(output, runnerUsageText)
+		return err
+	}
+	switch args[0] {
+	case "archive":
+		return runRunnerArchive(ctx, args[1:], output)
+	case "service":
+		return runRunnerService(ctx, args[1:], output)
+	case "config":
+		return runRunnerConfig(args[1:], output)
+	case "setup", "run", "status":
+	default:
+		return fmt.Errorf("Unknown Runner command %q", args[0])
+	}
+	opts, err := parseRunnerFlags(args[0], args[1:])
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "status":
+		directory, err := runnerConfigDirectory(opts.directory)
+		if err != nil {
+			return err
+		}
+		return runRunnerStatus(ctx, directory, output, opts.jsonOutput)
+	case "run":
+		return runRunnerRun(ctx, opts, output)
+	default:
+		return runRunnerSetup(ctx, opts, output, input)
+	}
 }
 
 // Setup owns the directory lock until it publishes the observation.

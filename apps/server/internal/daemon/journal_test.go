@@ -467,7 +467,7 @@ func TestLateWorkerOutputDoesNotSuspendOtherOperations(t *testing.T) {
 	defer stop()
 	command := testCommand()
 	command.Kind, command.Spec = "source.capture", nil
-	command.Source = &p.SourceCapture{SourceID: "project", Revision: sourceRevision(source)}
+	command.Source = &p.SourceCapture{SourceID: "project", Revision: sha256Hex(source)}
 	start := func(c p.Command) {
 		t.Helper()
 		if _, err := j.accept(t.Context(), c); err != nil {
@@ -523,7 +523,7 @@ func TestEventPersistenceFailureSuspendsRunner(t *testing.T) {
 	defer cancel()
 	command := testCommand()
 	command.Kind, command.Spec = "source.capture", nil
-	command.Source = &p.SourceCapture{SourceID: "project", Revision: sourceRevision(source)}
+	command.Source = &p.SourceCapture{SourceID: "project", Revision: sha256Hex(source)}
 	if _, err = j.accept(ctx, command); err != nil {
 		t.Fatal(err)
 	}
@@ -562,7 +562,7 @@ func TestSourceCannotContainSymlinkedRunnerData(t *testing.T) {
 	if len(sources) != 1 || sources[0].Available {
 		t.Fatal("a source exposing symlinked private Runner storage was offered", sources)
 	}
-	command := p.Command{OperationID: "capture", Source: &p.SourceCapture{SourceID: "project", Revision: sourceRevision(source)}}
+	command := p.Command{OperationID: "capture", Source: &p.SourceCapture{SourceID: "project", Revision: sha256Hex(source)}}
 	result, _, err := d.capture(context.Background(), command, t.TempDir(), func(string, string) error { return nil })
 	if err == nil || result.Archive != nil || !strings.Contains(err.Error(), "overlaps private Runner data") {
 		t.Fatal("private Runner credentials entered an archive", result, err)

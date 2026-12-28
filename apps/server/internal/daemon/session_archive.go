@@ -5,11 +5,9 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -43,37 +41,30 @@ func ArchiveSessions(ctx context.Context, directory string, apply, restore bool)
 	if reg.Config.Executor != "native" {
 		return stats, errors.New("Session archiving requires a native Runner")
 	}
-	name := filepath.Join(reg.Config.DataDir, "journal.sqlite")
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: name, RawQuery: "mode=ro"}).String())
+	j, err := openReadOnlyJournal(reg.Config.DataDir)
 	if err != nil {
 		return stats, err
 	}
-	defer db.Close()
-	var pending bool
-	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM commands WHERE state<>'terminal')
-	 OR EXISTS(SELECT 1 FROM events WHERE acknowledged=0) OR EXISTS(SELECT 1 FROM coordination_intents)`).Scan(&pending); err != nil {
+	defer j.close()
+	pending, err := j.hasPendingWork(ctx)
+	if err != nil {
 		return stats, err
 	}
 	if pending {
 		return stats, errors.New("Finish pending Runner recovery before archiving sessions")
 	}
-	rows, err := db.QueryContext(ctx, "SELECT substr(key,9),value FROM metadata WHERE key GLOB 'session:*'")
+	sessions, err := j.listSessionMetadata(ctx)
 	if err != nil {
 		return stats, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var key, id string
-		if err := rows.Scan(&key, &id); err != nil {
-			return stats, err
-		}
-		if _, err := processSession(reg.Config, key, id, apply, restore, &stats); errors.Is(err, errNoSession) {
+	for _, rec := range sessions {
+		if _, err := processSession(reg.Config, rec.key, rec.id, apply, restore, &stats); errors.Is(err, errNoSession) {
 			stats.Skipped++
 		} else if err != nil {
 			return stats, errSessionArchive
 		}
 	}
-	return stats, rows.Err()
+	return stats, nil
 }
 
 // A resumed command must find exactly one matching generation. Returning
@@ -87,7 +78,7 @@ func processSession(config Config, key, id string, apply, restore bool, stats *A
 		return false, err
 	}
 	defer base.Close()
-	tree := filepath.Join("sessions", sourceRevision(key), "sessions")
+	tree := filepath.Join("sessions", sha256Hex(key), "sessions")
 	for _, part := range []string{"sessions", filepath.Dir(tree), tree} {
 		info, err := base.Lstat(part)
 		if errors.Is(err, os.ErrNotExist) {

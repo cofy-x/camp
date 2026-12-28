@@ -88,15 +88,24 @@ type repository struct {
 	} `json:"permissions"`
 }
 
+type githubActor struct {
+	ID int64 `json:"id"`
+}
+
+type gitRef struct {
+	Object struct {
+		SHA  string `json:"sha"`
+		Type string `json:"type"`
+	} `json:"object"`
+}
+
 func (c *Client) Verify(ctx context.Context, token string, input orchestration.GitHubRepositoryInput) (out orchestration.GitHubRepository, err error) {
 	if !githubhooks.RepositoryPattern.MatchString(input.Repository) {
 		return out, errors.New("Use owner/repository for a GitHub repository")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	var actor struct {
-		ID int64 `json:"id"`
-	}
+	var actor githubActor
 	status, _, e := c.request(ctx, token, "GET", "/user", nil, &actor)
 	if e != nil || status != 200 || actor.ID < 1 {
 		return out, errors.New("The GitHub credential could not be verified")
@@ -158,441 +167,495 @@ func sourceBody(d orchestration.GitHubDelivery) string { return d.PullRequestBod
 
 // Step dispatches at most one visible effect. Lost responses are reconciled with
 // reads in the same invocation; absence never authorizes a second write.
+type deliveryStep struct {
+	c         *Client
+	ctx       context.Context
+	token     string
+	base      string
+	d         orchestration.GitHubDelivery
+	result    orchestration.GitHubDeliveryResult
+	reconcile bool
+}
+
+func (s *deliveryStep) fail(reason string) orchestration.GitHubDeliveryResult {
+	s.result.Delivery.Status = "blocked"
+	if s.reconcile {
+		s.result.Delivery.Status, s.result.Delivery.Reconcile = "unknown", true
+	}
+	s.result.Delivery.Reason = reason
+	if s.result.Delivery.FailureCode == "" {
+		s.result.Delivery.FailureCode = "action_failed"
+	}
+	return s.result
+}
+
+func (s *deliveryStep) failWith(code, reason string) orchestration.GitHubDeliveryResult {
+	s.result.Delivery.FailureCode = code
+	return s.fail(reason)
+}
+
+func (s *deliveryStep) scheduleCheck(at time.Time) {
+	if deadline, err := time.Parse(time.RFC3339Nano, s.d.Deadline); err == nil && at.After(deadline) {
+		at = deadline
+	}
+	s.result.Delivery.NextCheckAt = at.UTC().Format(time.RFC3339Nano)
+}
+
+func (s *deliveryStep) readFailure(err error, reason string) orchestration.GitHubDeliveryResult {
+	if s.result.Delivery.Stage == "merge" && !s.reconcile {
+		s.result.Delivery.Stage = "checks"
+	}
+	var scope evidenceError
+	if errors.As(err, &scope) {
+		return s.failWith("check_scope", scope.Error())
+	}
+	if retry, ok := githubReadRetry(err, time.Now()); ok && !s.d.Reconcile {
+		if s.d.ReadFailures >= 3 {
+			if s.result.Delivery.WorkflowObservationStage() {
+				return s.failWith("read_unavailable", "GitHub is still unavailable. Check the recorded delivery again.")
+			}
+			return s.failWith("connection", reason)
+		}
+		s.result.Delivery.ReadFailures++
+		s.result.Delivery.Status, s.result.Delivery.Reason = "waiting", "Waiting for GitHub to respond."
+		s.scheduleCheck(retry)
+		return s.result
+	}
+	return s.failWith("connection", reason)
+}
+
+func (s *deliveryStep) next(stage string) {
+	s.result.Delivery.Stage = stage
+	s.result.Delivery.Status = "queued"
+	s.result.Delivery.NextCheckAt = time.Now().UTC().Format(time.RFC3339Nano)
+	s.result.Delivery.Reason = ""
+	s.result.Delivery.Reconcile = false
+	s.result.Delivery.FailureCode, s.result.Delivery.ReadFailures = "", 0
+	s.result.Delivery.CheckURL, s.result.Delivery.RepairCause, s.result.Delivery.Diagnostics = "", "", ""
+}
+
+func (s *deliveryStep) done() {
+	s.result.Delivery.Status = "succeeded"
+	s.result.Delivery.Reason = ""
+	s.result.Delivery.Reconcile = false
+	s.result.Delivery.CheckURL, s.result.Delivery.RepairCause, s.result.Delivery.Diagnostics = "", "", ""
+}
+
+func (s *deliveryStep) wait(reason string) orchestration.GitHubDeliveryResult {
+	s.result.Delivery.Checks++
+	if s.result.Delivery.Checks >= 120 {
+		return s.failWith("check_ended", "The finite GitHub check allowance ended. Check again after reviewing the recorded delivery.")
+	}
+	s.result.Delivery.FailureCode, s.result.Delivery.ReadFailures = "", 0
+	s.result.Delivery.Status = "waiting"
+	s.result.Delivery.Reason = reason
+	s.scheduleCheck(time.Now().Add(30 * time.Second))
+	return s.result
+}
+
+func (s *deliveryStep) confirmRepairPR() error {
+	var pr pullRequest
+	path := s.base + "/pulls/" + strconv.FormatInt(s.d.PullRequest, 10)
+	if err := s.c.call(s.ctx, s.token, "GET", path, nil, &pr); err != nil {
+		return err
+	}
+	if !validPR(pr, s.d) || pr.State != "open" {
+		return evidenceError{"The pull request changed while its repair evidence was read. Review its current source."}
+	}
+	return nil
+}
+
+func (s *deliveryStep) readPRChecks() (workflowCheck, error) {
+	check, err := s.c.checks(s.ctx, s.token, s.base, s.d.HeadSHA, s.d.CIWorkflowID, "pull_request")
+	if err != nil || check.state != workflowSourceFailure {
+		return check, err
+	}
+	if err = s.confirmRepairPR(); err != nil {
+		return workflowCheck{}, err
+	}
+	return check, nil
+}
+
+func (s *deliveryStep) applyPRCheck(check workflowCheck) orchestration.GitHubDeliveryResult {
+	s.result.Delivery.Stage = "checks"
+	s.result.Delivery.CheckURL = check.url(s.d.Repository)
+	s.result.Delivery.Diagnostics = check.diagnostics
+	switch check.state {
+	case workflowSourceFailure:
+		s.result.Delivery.RepairCause = orchestration.GitHubRepairSourceCI
+		return s.failWith("ci_source_failed", "An authorized source check failed on this pull request.")
+	case workflowNeedsInspection:
+		return s.failWith("ci_inspection", check.reason)
+	default:
+		return s.wait("Waiting for CI.")
+	}
+}
+
+func (s *deliveryStep) applyReviewFeedback(feedback string) orchestration.GitHubDeliveryResult {
+	s.result.Delivery.Stage = "checks"
+	if err := s.confirmRepairPR(); err != nil {
+		return s.readFailure(err, "The current pull request could not be confirmed after reading its reviews.")
+	}
+	s.result.Delivery.Diagnostics = feedback
+	s.result.Delivery.RepairCause = orchestration.GitHubRepairApprovedReview
+	return s.failWith("review_changes", "An approved reviewer requested changes on this exact source version.")
+}
+
+func (s *deliveryStep) finishEffect(effectErr error) orchestration.GitHubDeliveryResult {
+	if effectErr != nil {
+		if s.reconcile {
+			s.result.Delivery.Status = "unknown"
+			s.result.Delivery.Reconcile = true
+			s.result.Delivery.Reason = "GitHub has not confirmed the recorded action. Check its receipt; Camp will not resend it."
+			return s.result
+		}
+		return s.fail("GitHub rejected the authorized " + strings.ReplaceAll(s.d.Stage, "_", " ") + " action. Repair its permission, source conflict, or repository rule.")
+	}
+	if s.result.Effect != "" && s.result.Outcome == "" {
+		s.result.Outcome = "confirmed"
+	}
+	return s.result
+}
+
+func (s *deliveryStep) prepare() orchestration.GitHubDeliveryResult {
+	if s.d.SourceSelection != "gitignore-v1" {
+		return s.fail("Review and authorize the source selection before preparing this delivery.")
+	}
+	if s.d.Spec.VersionLine != "" {
+		tag, err := s.c.sourceTag(s.ctx, s.d)
+		if err != nil {
+			return s.failWith("version", err.Error())
+		}
+		s.d.Spec.Tag, s.result.Delivery.Spec.Tag = tag, tag
+	}
+	if s.d.Spec.Mode == "release" {
+		var tag any
+		err := s.c.call(s.ctx, s.token, "GET", s.base+"/git/ref/tags/"+url.PathEscape(s.d.Spec.Tag), nil, &tag)
+		if err == nil {
+			return s.failWith("version", "The authorized release tag already exists. Review the accepted source version before delivering.")
+		}
+		if !missing(err) {
+			return s.readFailure(err, "The release version could not be checked.")
+		}
+	}
+	head, parent, e := s.c.prepare(s.ctx, s.token, s.base, s.d)
+	if e != nil {
+		return s.failWith("source_changed", "The accepted patch could not be prepared: "+e.Error())
+	}
+	s.result.Delivery.HeadSHA, s.result.Delivery.BaseSHA = head, parent
+	if s.d.PreviousHeadSHA != "" {
+		s.next("update_branch")
+	} else {
+		s.next("branch")
+	}
+	return s.finishEffect(nil)
+}
+
+func (s *deliveryStep) updateBranch() orchestration.GitHubDeliveryResult {
+	path := s.base + "/git/refs/heads/" + url.PathEscape(s.d.Branch)
+	var ref gitRef
+	if e := s.c.call(s.ctx, s.token, "GET", s.base+"/git/ref/heads/"+url.PathEscape(s.d.Branch), nil, &ref); e != nil {
+		return s.readFailure(e, "The delivery branch could not be checked.")
+	}
+	var effectErr error
+	if !s.reconcile {
+		if ref.Object.SHA != s.d.PreviousHeadSHA {
+			return s.failWith("source_changed", "The pull request branch changed outside this repair. Review its source.")
+		}
+		s.result.Effect = "update_branch"
+		effectErr = s.c.call(s.ctx, s.token, "PATCH", path, map[string]any{"sha": s.d.HeadSHA, "force": false}, &ref)
+		if uncertain(effectErr) {
+			s.result.Outcome, s.reconcile = "unknown", true
+			effectErr = s.c.call(s.ctx, s.token, "GET", s.base+"/git/ref/heads/"+url.PathEscape(s.d.Branch), nil, &ref)
+		}
+	}
+	if effectErr == nil && ref.Object.SHA == s.d.HeadSHA && ref.Object.Type == "commit" {
+		s.next("checks")
+	} else if effectErr == nil {
+		effectErr = errors.New("The repaired branch head is not confirmed")
+	}
+	return s.finishEffect(effectErr)
+}
+
+func (s *deliveryStep) createBranch() orchestration.GitHubDeliveryResult {
+	path := s.base + "/git/ref/heads/" + url.PathEscape(s.d.Branch)
+	var ref gitRef
+	var effectErr error
+	if s.reconcile {
+		effectErr = s.c.call(s.ctx, s.token, "GET", path, nil, &ref)
+	} else {
+		s.result.Effect = "branch"
+		effectErr = s.c.call(s.ctx, s.token, "POST", s.base+"/git/refs", map[string]any{"ref": "refs/heads/" + s.d.Branch, "sha": s.d.HeadSHA}, &ref)
+		if uncertain(effectErr) {
+			s.result.Outcome = "unknown"
+			s.reconcile = true
+			effectErr = s.c.call(s.ctx, s.token, "GET", path, nil, &ref)
+		}
+	}
+	if effectErr == nil && ref.Object.SHA == s.d.HeadSHA && ref.Object.Type == "commit" {
+		s.next("pull_request")
+	} else if effectErr == nil {
+		effectErr = errors.New("The branch points to a different source version")
+	}
+	return s.finishEffect(effectErr)
+}
+
+func (s *deliveryStep) createPR() orchestration.GitHubDeliveryResult {
+	var pr pullRequest
+	var effectErr error
+	if s.reconcile {
+		effectErr = s.c.findPullRequest(s.ctx, s.token, s.base, s.d, &pr)
+	} else {
+		s.result.Effect = "pull_request"
+		effectErr = s.c.call(s.ctx, s.token, "POST", s.base+"/pulls", map[string]any{"title": s.d.Title, "head": s.d.Branch, "base": s.d.Spec.BaseBranch, "body": sourceBody(s.d), "maintainer_can_modify": false}, &pr)
+		if uncertain(effectErr) {
+			s.result.Outcome = "unknown"
+			s.reconcile = true
+			effectErr = s.c.findPullRequest(s.ctx, s.token, s.base, s.d, &pr)
+		}
+	}
+	if effectErr == nil && !validPR(pr, s.d) {
+		effectErr = errors.New("The pull request does not match the authorized source and destination")
+	}
+	if effectErr == nil {
+		s.result.Delivery.PullRequest, s.result.Delivery.PullRequestURL = pr.Number, pr.URL
+		if s.d.Spec.Mode == "pr" {
+			s.done()
+		} else {
+			s.next("checks")
+		}
+	}
+	return s.finishEffect(effectErr)
+}
+
+func (s *deliveryStep) checkPR() orchestration.GitHubDeliveryResult {
+	var pr pullRequest
+	if e := s.c.call(s.ctx, s.token, "GET", s.base+"/pulls/"+strconv.FormatInt(s.d.PullRequest, 10), nil, &pr); e != nil {
+		return s.readFailure(e, "The pull request could not be checked.")
+	}
+	if !validPR(pr, s.d) || pr.State != "open" {
+		return s.failWith("source_changed", "The pull request changed or closed before its checks were accepted.")
+	}
+	check, e := s.readPRChecks()
+	if e != nil {
+		return s.readFailure(e, "The exact-source CI results could not be read.")
+	}
+	if check.state != workflowPassed {
+		return s.applyPRCheck(check)
+	}
+	feedback, e := s.c.reviewFeedback(s.ctx, s.token, s.base, s.d)
+	if e != nil {
+		return s.readFailure(e, "Approved review feedback could not be checked.")
+	}
+	if feedback != "" {
+		return s.applyReviewFeedback(feedback)
+	}
+	if pr.MergeableState == "blocked" || pr.MergeableState == "unknown" || pr.MergeableState == "unstable" {
+		s.result.Delivery.Stage = "review"
+		return s.wait("Waiting for GitHub repository checks and review requirements.")
+	}
+	if pr.MergeableState == "behind" || pr.MergeableState == "dirty" {
+		return s.failWith("source_changed", "The target branch moved or has conflicts. Review the source before rebasing this delivery.")
+	}
+	s.next("merge")
+	return s.finishEffect(nil)
+}
+
+func (s *deliveryStep) mergePR() orchestration.GitHubDeliveryResult {
+	path := s.base + "/pulls/" + strconv.FormatInt(s.d.PullRequest, 10)
+	var pr pullRequest
+	if e := s.c.call(s.ctx, s.token, "GET", path, nil, &pr); e != nil {
+		return s.readFailure(e, "The pull request could not be checked before merging.")
+	}
+	if !validPR(pr, s.d) {
+		return s.failWith("source_changed", "The pull request head or target changed. Review the authorized merge source.")
+	}
+	if !s.reconcile && (pr.MergeableState == "blocked" || pr.MergeableState == "unknown" || pr.MergeableState == "unstable") {
+		s.result.Delivery.Stage = "review"
+		return s.wait("Waiting for GitHub repository checks and review requirements.")
+	}
+	var effectErr error
+	if s.reconcile {
+		if !pr.Merged {
+			effectErr = protocolError{uncertain: true}
+		} else {
+			s.result.Delivery.MergeSHA = pr.MergeSHA
+		}
+	} else {
+		// Re-read exact-head checks immediately before the CAS merge. GitHub's own
+		// branch protection remains authoritative; no admin bypass is requested.
+		check, e := s.readPRChecks()
+		if e != nil {
+			s.result.Delivery.Stage = "checks"
+			return s.readFailure(e, "Current exact-source CI could not be verified before merging.")
+		}
+		if check.state != workflowPassed {
+			return s.applyPRCheck(check)
+		}
+		feedback, err := s.c.reviewFeedback(s.ctx, s.token, s.base, s.d)
+		if err != nil {
+			s.result.Delivery.Stage = "checks"
+			return s.readFailure(err, "Approved review feedback could not be checked.")
+		}
+		if feedback != "" {
+			return s.applyReviewFeedback(feedback)
+		}
+		var merged struct {
+			Merged bool   `json:"merged"`
+			SHA    string `json:"sha"`
+		}
+		s.result.Effect = "merge"
+		merge := map[string]any{"sha": s.d.HeadSHA, "merge_method": "squash", "commit_title": s.d.CommitTitle()}
+		if s.d.IssueNumber > 0 {
+			merge["commit_message"] = sourceBody(s.d)
+		}
+		effectErr = s.c.call(s.ctx, s.token, "PUT", path+"/merge", merge, &merged)
+		if effectErr == nil && !merged.Merged {
+			effectErr = errors.New("GitHub repository rules did not allow this merge")
+		}
+		if effectErr == nil {
+			s.result.Delivery.MergeSHA = merged.SHA
+		}
+		if uncertain(effectErr) {
+			s.result.Outcome = "unknown"
+			s.reconcile = true
+			effectErr = s.c.call(s.ctx, s.token, "GET", path, nil, &pr)
+			if effectErr == nil && validPR(pr, s.d) && pr.Merged {
+				s.result.Delivery.MergeSHA = pr.MergeSHA
+			} else {
+				effectErr = protocolError{uncertain: true}
+			}
+		}
+	}
+	if effectErr == nil {
+		if !validSHA(s.result.Delivery.MergeSHA) {
+			return s.fail("GitHub did not return an exact merged source version.")
+		}
+		if s.d.Spec.Mode == "release" {
+			s.next("release")
+		} else if s.d.Spec.WaitForDeployment {
+			s.next("deployment")
+		} else {
+			s.done()
+		}
+	}
+	return s.finishEffect(effectErr)
+}
+
+func (s *deliveryStep) publishRelease() orchestration.GitHubDeliveryResult {
+	var effectErr error
+	if s.reconcile {
+		effectErr = s.c.releaseReceipt(s.ctx, s.token, s.base, s.d, &s.result.Delivery.ReleaseURL)
+	} else {
+		var tag gitRef
+		e := s.c.call(s.ctx, s.token, "GET", s.base+"/git/ref/tags/"+url.PathEscape(s.d.Spec.Tag), nil, &tag)
+		if e != nil && !missing(e) {
+			return s.fail("The release tag could not be verified.")
+		}
+		if e == nil && (tag.Object.SHA != s.d.MergeSHA || tag.Object.Type != "commit") {
+			return s.fail("The release tag already points to another version. It was not overwritten.")
+		}
+		var release struct {
+			URL string `json:"html_url"`
+		}
+		s.result.Effect = "release"
+		effectErr = s.c.call(s.ctx, s.token, "POST", s.base+"/releases", map[string]any{"tag_name": s.d.Spec.Tag, "target_commitish": s.d.MergeSHA, "name": s.d.Spec.Tag, "body": sourceBody(s.d) + "\n\nPull request: " + s.d.PullRequestURL, "draft": false, "prerelease": s.d.Spec.Prerelease}, &release)
+		if effectErr == nil {
+			s.result.Delivery.ReleaseURL = release.URL
+			effectErr = s.c.releaseReceipt(s.ctx, s.token, s.base, s.d, &s.result.Delivery.ReleaseURL)
+			if effectErr != nil {
+				s.result.Outcome = "unknown"
+				s.reconcile = true
+			}
+		}
+		if uncertain(effectErr) {
+			s.result.Outcome = "unknown"
+			s.reconcile = true
+			effectErr = s.c.releaseReceipt(s.ctx, s.token, s.base, s.d, &s.result.Delivery.ReleaseURL)
+		}
+	}
+	if effectErr == nil {
+		if s.d.Spec.WaitForDeployment {
+			s.next("deployment")
+		} else {
+			s.done()
+		}
+	}
+	return s.finishEffect(effectErr)
+}
+
+func (s *deliveryStep) checkDeployment() orchestration.GitHubDeliveryResult {
+	check, e := s.c.checks(s.ctx, s.token, s.base, s.d.MergeSHA, s.d.DeploymentWorkflowID, "push")
+	if e != nil {
+		return s.readFailure(e, "The exact merged-version deployment could not be read.")
+	}
+	s.result.Delivery.CheckURL = check.url(s.d.Repository)
+	switch check.state {
+	case workflowPending:
+		return s.wait("Waiting for deployment.")
+	case workflowNeedsInspection:
+		return s.failWith("deployment_inspection", "Deployment did not pass for the merged version. Review the workflow before checking again.")
+	}
+	var pages struct {
+		URL string `json:"html_url"`
+	}
+	if e = s.c.call(s.ctx, s.token, "GET", s.base+"/pages", nil, &pages); e == nil && strings.HasPrefix(pages.URL, "https://") {
+		s.result.Delivery.DeploymentURL = pages.URL
+	}
+	s.done()
+	return s.finishEffect(nil)
+}
+
 func (c *Client) Step(ctx context.Context, d orchestration.GitHubDelivery, ref string) orchestration.GitHubDeliveryResult {
-	result := orchestration.GitHubDeliveryResult{Delivery: d}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	reconcile := d.Reconcile && d.VisibleWriteStage()
-	fail := func(reason string) orchestration.GitHubDeliveryResult {
-		result.Delivery.Status = "blocked"
-		if reconcile {
-			result.Delivery.Status, result.Delivery.Reconcile = "unknown", true
-		}
-		result.Delivery.Reason = reason
-		if result.Delivery.FailureCode == "" {
-			result.Delivery.FailureCode = "action_failed"
-		}
-		return result
-	}
-	failWith := func(code, reason string) orchestration.GitHubDeliveryResult {
-		result.Delivery.FailureCode = code
-		return fail(reason)
-	}
-	scheduleCheck := func(at time.Time) {
-		if deadline, err := time.Parse(time.RFC3339Nano, d.Deadline); err == nil && at.After(deadline) {
-			at = deadline
-		}
-		result.Delivery.NextCheckAt = at.UTC().Format(time.RFC3339Nano)
-	}
-	readFailure := func(err error, reason string) orchestration.GitHubDeliveryResult {
-		if result.Delivery.Stage == "merge" && !reconcile {
-			result.Delivery.Stage = "checks"
-		}
-		var scope evidenceError
-		if errors.As(err, &scope) {
-			return failWith("check_scope", scope.Error())
-		}
-		now := time.Now()
-		if retry, ok := githubReadRetry(err, now); ok && !d.Reconcile {
-			if d.ReadFailures >= 3 {
-				if result.Delivery.WorkflowObservationStage() {
-					return failWith("read_unavailable", "GitHub is still unavailable. Check the recorded delivery again.")
-				}
-				return failWith("connection", reason)
-			}
-			result.Delivery.ReadFailures++
-			result.Delivery.Status, result.Delivery.Reason = "waiting", "Waiting for GitHub to respond."
-			scheduleCheck(retry)
-			return result
-		}
-		return failWith("connection", reason)
+	s := &deliveryStep{
+		c:         c,
+		ctx:       ctx,
+		base:      "/repos/" + d.Repository,
+		d:         d,
+		result:    orchestration.GitHubDeliveryResult{Delivery: d},
+		reconcile: d.Reconcile && d.VisibleWriteStage(),
 	}
 	credential, e := c.credentials.Read(ref)
 	if e != nil || credential.ActorID != d.ActorID {
-		return failWith("credential", "The authorized GitHub account credential is unavailable.")
+		return s.failWith("credential", "The authorized GitHub account credential is unavailable.")
 	}
-	token := credential.Token
-	base := "/repos/" + d.Repository
+	s.token = credential.Token
 	var repo repository
-	if e = c.call(ctx, token, "GET", base, nil, &repo); e != nil {
-		return readFailure(e, "Reconnect the repository before continuing delivery.")
+	if e = c.call(ctx, s.token, "GET", s.base, nil, &repo); e != nil {
+		return s.readFailure(e, "Reconnect the repository before continuing delivery.")
 	}
-	if repo.ID != d.RepositoryID || repo.Private != d.Private || !strings.EqualFold(repo.FullName, d.Repository) || (!repo.Permissions.Push && !reconcile) {
-		return failWith("repository_changed", "Repository identity, visibility, or current write permission no longer matches the authorization.")
+	if repo.ID != d.RepositoryID || repo.Private != d.Private || !strings.EqualFold(repo.FullName, d.Repository) || (!repo.Permissions.Push && !s.reconcile) {
+		return s.failWith("repository_changed", "Repository identity, visibility, or current write permission no longer matches the authorization.")
 	}
-	var actor struct {
-		ID int64 `json:"id"`
-	}
-	if e = c.call(ctx, token, "GET", "/user", nil, &actor); e != nil {
-		return readFailure(e, "Reconnect the authorized GitHub account.")
+	var actor githubActor
+	if e = c.call(ctx, s.token, "GET", "/user", nil, &actor); e != nil {
+		return s.readFailure(e, "Reconnect the authorized GitHub account.")
 	}
 	if actor.ID != d.ActorID {
-		return failWith("credential", "The GitHub account no longer matches the authorized actor.")
+		return s.failWith("credential", "The GitHub account no longer matches the authorized actor.")
 	}
-	next := func(stage string) {
-		result.Delivery.Stage = stage
-		result.Delivery.Status = "queued"
-		result.Delivery.NextCheckAt = time.Now().UTC().Format(time.RFC3339Nano)
-		result.Delivery.Reason = ""
-		result.Delivery.Reconcile = false
-		result.Delivery.FailureCode, result.Delivery.ReadFailures = "", 0
-		result.Delivery.CheckURL, result.Delivery.RepairCause, result.Delivery.Diagnostics = "", "", ""
-	}
-	done := func() {
-		result.Delivery.Status = "succeeded"
-		result.Delivery.Reason = ""
-		result.Delivery.Reconcile = false
-		result.Delivery.CheckURL, result.Delivery.RepairCause, result.Delivery.Diagnostics = "", "", ""
-	}
-	wait := func(reason string) orchestration.GitHubDeliveryResult {
-		result.Delivery.Checks++
-		if result.Delivery.Checks >= 120 {
-			return failWith("check_ended", "The finite GitHub check allowance ended. Check again after reviewing the recorded delivery.")
-		}
-		result.Delivery.FailureCode, result.Delivery.ReadFailures = "", 0
-		result.Delivery.Status = "waiting"
-		result.Delivery.Reason = reason
-		scheduleCheck(time.Now().Add(30 * time.Second))
-		return result
-	}
-	confirmRepairPR := func() error {
-		var pr pullRequest
-		path := base + "/pulls/" + strconv.FormatInt(d.PullRequest, 10)
-		if err := c.call(ctx, token, "GET", path, nil, &pr); err != nil {
-			return err
-		}
-		if !validPR(pr, d) || pr.State != "open" {
-			return evidenceError{"The pull request changed while its repair evidence was read. Review its current source."}
-		}
-		return nil
-	}
-	readPRChecks := func() (workflowCheck, error) {
-		check, err := c.checks(ctx, token, base, d.HeadSHA, d.CIWorkflowID, "pull_request")
-		if err != nil || check.state != workflowSourceFailure {
-			return check, err
-		}
-		if err = confirmRepairPR(); err != nil {
-			return workflowCheck{}, err
-		}
-		return check, nil
-	}
-	applyPRCheck := func(check workflowCheck) orchestration.GitHubDeliveryResult {
-		result.Delivery.Stage = "checks"
-		result.Delivery.CheckURL = check.url(d.Repository)
-		result.Delivery.Diagnostics = check.diagnostics
-		switch check.state {
-		case workflowSourceFailure:
-			result.Delivery.RepairCause = orchestration.GitHubRepairSourceCI
-			return failWith("ci_source_failed", "An authorized source check failed on this pull request.")
-		case workflowNeedsInspection:
-			return failWith("ci_inspection", check.reason)
-		default:
-			return wait("Waiting for CI.")
-		}
-	}
-	applyReviewFeedback := func(feedback string) orchestration.GitHubDeliveryResult {
-		result.Delivery.Stage = "checks"
-		if err := confirmRepairPR(); err != nil {
-			return readFailure(err, "The current pull request could not be confirmed after reading its reviews.")
-		}
-		result.Delivery.Diagnostics = feedback
-		result.Delivery.RepairCause = orchestration.GitHubRepairApprovedReview
-		return failWith("review_changes", "An approved reviewer requested changes on this exact source version.")
-	}
-
-	var effectErr error
 	switch d.Stage {
 	case "prepare":
-		if d.SourceSelection != "gitignore-v1" {
-			return fail("Review and authorize the source selection before preparing this delivery.")
-		}
-		if d.Spec.VersionLine != "" {
-			tag, err := c.sourceTag(ctx, d)
-			if err != nil {
-				return failWith("version", err.Error())
-			}
-			d.Spec.Tag, result.Delivery.Spec.Tag = tag, tag
-		}
-		if d.Spec.Mode == "release" {
-			var tag any
-			err := c.call(ctx, token, "GET", base+"/git/ref/tags/"+url.PathEscape(d.Spec.Tag), nil, &tag)
-			if err == nil {
-				return failWith("version", "The authorized release tag already exists. Review the accepted source version before delivering.")
-			}
-			if !missing(err) {
-				return readFailure(err, "The release version could not be checked.")
-			}
-		}
-		head, parent, e := c.prepare(ctx, token, base, d)
-		if e != nil {
-			return failWith("source_changed", "The accepted patch could not be prepared: "+e.Error())
-		}
-		result.Delivery.HeadSHA, result.Delivery.BaseSHA = head, parent
-		if d.PreviousHeadSHA != "" {
-			next("update_branch")
-		} else {
-			next("branch")
-		}
+		return s.prepare()
 	case "update_branch":
-		path := base + "/git/refs/heads/" + url.PathEscape(d.Branch)
-		var ref struct {
-			Object struct {
-				SHA  string `json:"sha"`
-				Type string `json:"type"`
-			} `json:"object"`
-		}
-		if e = c.call(ctx, token, "GET", base+"/git/ref/heads/"+url.PathEscape(d.Branch), nil, &ref); e != nil {
-			return readFailure(e, "The delivery branch could not be checked.")
-		}
-		if !reconcile {
-			if ref.Object.SHA != d.PreviousHeadSHA {
-				return failWith("source_changed", "The pull request branch changed outside this repair. Review its source.")
-			}
-			result.Effect = "update_branch"
-			effectErr = c.call(ctx, token, "PATCH", path, map[string]any{"sha": d.HeadSHA, "force": false}, &ref)
-			if uncertain(effectErr) {
-				result.Outcome, reconcile = "unknown", true
-				effectErr = c.call(ctx, token, "GET", base+"/git/ref/heads/"+url.PathEscape(d.Branch), nil, &ref)
-			}
-		}
-		if effectErr == nil && ref.Object.SHA == d.HeadSHA && ref.Object.Type == "commit" {
-			next("checks")
-		} else if effectErr == nil {
-			effectErr = errors.New("The repaired branch head is not confirmed")
-		}
+		return s.updateBranch()
 	case "branch":
-		path := base + "/git/ref/heads/" + url.PathEscape(d.Branch)
-		var ref struct {
-			Object struct {
-				SHA  string `json:"sha"`
-				Type string `json:"type"`
-			} `json:"object"`
-		}
-		if reconcile {
-			effectErr = c.call(ctx, token, "GET", path, nil, &ref)
-		} else {
-			result.Effect = "branch"
-			effectErr = c.call(ctx, token, "POST", base+"/git/refs", map[string]any{"ref": "refs/heads/" + d.Branch, "sha": d.HeadSHA}, &ref)
-			if uncertain(effectErr) {
-				result.Outcome = "unknown"
-				reconcile = true
-				effectErr = c.call(ctx, token, "GET", path, nil, &ref)
-			}
-		}
-		if effectErr == nil && ref.Object.SHA == d.HeadSHA && ref.Object.Type == "commit" {
-			next("pull_request")
-		} else if effectErr == nil {
-			effectErr = errors.New("The branch points to a different source version")
-		}
+		return s.createBranch()
 	case "pull_request":
-		var pr pullRequest
-		if reconcile {
-			effectErr = c.findPullRequest(ctx, token, base, d, &pr)
-		} else {
-			result.Effect = "pull_request"
-			effectErr = c.call(ctx, token, "POST", base+"/pulls", map[string]any{"title": d.Title, "head": d.Branch, "base": d.Spec.BaseBranch, "body": sourceBody(d), "maintainer_can_modify": false}, &pr)
-			if uncertain(effectErr) {
-				result.Outcome = "unknown"
-				reconcile = true
-				effectErr = c.findPullRequest(ctx, token, base, d, &pr)
-			}
-		}
-		if effectErr == nil && !validPR(pr, d) {
-			effectErr = errors.New("The pull request does not match the authorized source and destination")
-		}
-		if effectErr == nil {
-			result.Delivery.PullRequest, result.Delivery.PullRequestURL = pr.Number, pr.URL
-			if d.Spec.Mode == "pr" {
-				done()
-			} else {
-				next("checks")
-			}
-		}
+		return s.createPR()
 	case "checks", "review":
-		var pr pullRequest
-		if e = c.call(ctx, token, "GET", base+"/pulls/"+strconv.FormatInt(d.PullRequest, 10), nil, &pr); e != nil {
-			return readFailure(e, "The pull request could not be checked.")
-		}
-		if !validPR(pr, d) || pr.State != "open" {
-			return failWith("source_changed", "The pull request changed or closed before its checks were accepted.")
-		}
-		check, e := readPRChecks()
-		if e != nil {
-			return readFailure(e, "The exact-source CI results could not be read.")
-		}
-		if check.state != workflowPassed {
-			return applyPRCheck(check)
-		}
-		feedback, e := c.reviewFeedback(ctx, token, base, d)
-		if e != nil {
-			return readFailure(e, "Approved review feedback could not be checked.")
-		}
-		if feedback != "" {
-			return applyReviewFeedback(feedback)
-		}
-		if pr.MergeableState == "blocked" || pr.MergeableState == "unknown" || pr.MergeableState == "unstable" {
-			result.Delivery.Stage = "review"
-			return wait("Waiting for GitHub repository checks and review requirements.")
-		}
-		if pr.MergeableState == "behind" || pr.MergeableState == "dirty" {
-			return failWith("source_changed", "The target branch moved or has conflicts. Review the source before rebasing this delivery.")
-		}
-		next("merge")
+		return s.checkPR()
 	case "merge":
-		path := base + "/pulls/" + strconv.FormatInt(d.PullRequest, 10)
-		var pr pullRequest
-		if e = c.call(ctx, token, "GET", path, nil, &pr); e != nil {
-			return readFailure(e, "The pull request could not be checked before merging.")
-		}
-		if !validPR(pr, d) {
-			return failWith("source_changed", "The pull request head or target changed. Review the authorized merge source.")
-		}
-		if !reconcile && (pr.MergeableState == "blocked" || pr.MergeableState == "unknown" || pr.MergeableState == "unstable") {
-			result.Delivery.Stage = "review"
-			return wait("Waiting for GitHub repository checks and review requirements.")
-		}
-		if reconcile {
-			if !pr.Merged {
-				effectErr = protocolError{uncertain: true}
-			} else {
-				result.Delivery.MergeSHA = pr.MergeSHA
-			}
-		} else {
-			// Re-read exact-head checks immediately before the CAS merge. GitHub's own
-			// branch protection remains authoritative; no admin bypass is requested.
-			check, e := readPRChecks()
-			if e != nil {
-				result.Delivery.Stage = "checks"
-				return readFailure(e, "Current exact-source CI could not be verified before merging.")
-			}
-			if check.state != workflowPassed {
-				return applyPRCheck(check)
-			}
-			feedback, err := c.reviewFeedback(ctx, token, base, d)
-			if err != nil {
-				result.Delivery.Stage = "checks"
-				return readFailure(err, "Approved review feedback could not be checked.")
-			}
-			if feedback != "" {
-				return applyReviewFeedback(feedback)
-			}
-			var merged struct {
-				Merged bool   `json:"merged"`
-				SHA    string `json:"sha"`
-			}
-			result.Effect = "merge"
-			merge := map[string]any{"sha": d.HeadSHA, "merge_method": "squash", "commit_title": d.CommitTitle()}
-			if d.IssueNumber > 0 {
-				merge["commit_message"] = sourceBody(d)
-			}
-			effectErr = c.call(ctx, token, "PUT", path+"/merge", merge, &merged)
-			if effectErr == nil && !merged.Merged {
-				effectErr = errors.New("GitHub repository rules did not allow this merge")
-			}
-			if effectErr == nil {
-				result.Delivery.MergeSHA = merged.SHA
-			}
-			if uncertain(effectErr) {
-				result.Outcome = "unknown"
-				reconcile = true
-				effectErr = c.call(ctx, token, "GET", path, nil, &pr)
-				if effectErr == nil && validPR(pr, d) && pr.Merged {
-					result.Delivery.MergeSHA = pr.MergeSHA
-				} else {
-					effectErr = protocolError{uncertain: true}
-				}
-			}
-		}
-		if effectErr == nil {
-			if !validSHA(result.Delivery.MergeSHA) {
-				return fail("GitHub did not return an exact merged source version.")
-			}
-			if d.Spec.Mode == "release" {
-				next("release")
-			} else if d.Spec.WaitForDeployment {
-				next("deployment")
-			} else {
-				done()
-			}
-		}
+		return s.mergePR()
 	case "release":
-		if reconcile {
-			effectErr = c.releaseReceipt(ctx, token, base, d, &result.Delivery.ReleaseURL)
-		} else {
-			var tag struct {
-				Object struct {
-					SHA  string `json:"sha"`
-					Type string `json:"type"`
-				} `json:"object"`
-			}
-			e = c.call(ctx, token, "GET", base+"/git/ref/tags/"+url.PathEscape(d.Spec.Tag), nil, &tag)
-			if e != nil && !missing(e) {
-				return fail("The release tag could not be verified.")
-			}
-			if e == nil && (tag.Object.SHA != d.MergeSHA || tag.Object.Type != "commit") {
-				return fail("The release tag already points to another version. It was not overwritten.")
-			}
-			var release struct {
-				URL string `json:"html_url"`
-			}
-			result.Effect = "release"
-			effectErr = c.call(ctx, token, "POST", base+"/releases", map[string]any{"tag_name": d.Spec.Tag, "target_commitish": d.MergeSHA, "name": d.Spec.Tag, "body": sourceBody(d) + "\n\nPull request: " + d.PullRequestURL, "draft": false, "prerelease": d.Spec.Prerelease}, &release)
-			if effectErr == nil {
-				result.Delivery.ReleaseURL = release.URL
-				effectErr = c.releaseReceipt(ctx, token, base, d, &result.Delivery.ReleaseURL)
-				if effectErr != nil {
-					result.Outcome = "unknown"
-					reconcile = true
-				}
-			}
-			if uncertain(effectErr) {
-				result.Outcome = "unknown"
-				reconcile = true
-				effectErr = c.releaseReceipt(ctx, token, base, d, &result.Delivery.ReleaseURL)
-			}
-		}
-		if effectErr == nil {
-			if d.Spec.WaitForDeployment {
-				next("deployment")
-			} else {
-				done()
-			}
-		}
+		return s.publishRelease()
 	case "deployment":
-		check, e := c.checks(ctx, token, base, d.MergeSHA, d.DeploymentWorkflowID, "push")
-		if e != nil {
-			return readFailure(e, "The exact merged-version deployment could not be read.")
-		}
-		result.Delivery.CheckURL = check.url(d.Repository)
-		switch check.state {
-		case workflowPending:
-			return wait("Waiting for deployment.")
-		case workflowNeedsInspection:
-			return failWith("deployment_inspection", "Deployment did not pass for the merged version. Review the workflow before checking again.")
-		}
-		var pages struct {
-			URL string `json:"html_url"`
-		}
-		if e = c.call(ctx, token, "GET", base+"/pages", nil, &pages); e == nil && strings.HasPrefix(pages.URL, "https://") {
-			result.Delivery.DeploymentURL = pages.URL
-		}
-		done()
+		return s.checkDeployment()
 	default:
-		return fail("The recorded GitHub delivery stage is unsupported.")
+		return s.fail("The recorded GitHub delivery stage is unsupported.")
 	}
-	if effectErr != nil {
-		if reconcile {
-			result.Delivery.Status = "unknown"
-			result.Delivery.Reconcile = true
-			result.Delivery.Reason = "GitHub has not confirmed the recorded action. Check its receipt; Camp will not resend it."
-			return result
-		}
-		return fail("GitHub rejected the authorized " + strings.ReplaceAll(d.Stage, "_", " ") + " action. Repair its permission, source conflict, or repository rule.")
-	}
-	if result.Effect != "" && result.Outcome == "" {
-		result.Outcome = "confirmed"
-	}
-	return result
 }
 
 func validSHA(s string) bool {
@@ -667,12 +730,7 @@ func (c *Client) releaseReceipt(ctx context.Context, token, base string, d orche
 	if e := c.call(ctx, token, "GET", base+"/releases/tags/"+url.PathEscape(d.Spec.Tag), nil, &release); e != nil {
 		return e
 	}
-	var tag struct {
-		Object struct {
-			SHA  string `json:"sha"`
-			Type string `json:"type"`
-		} `json:"object"`
-	}
+	var tag gitRef
 	if e := c.call(ctx, token, "GET", base+"/git/ref/tags/"+url.PathEscape(d.Spec.Tag), nil, &tag); e != nil {
 		return e
 	}

@@ -43,7 +43,7 @@ func TestArchiveConfirmedSessionsAndResume(t *testing.T) {
 	must(registered.Close())
 	original := bytes.Repeat([]byte("{\"text\":\"shortage ✓\"}\n"), 300)
 	write := func(id string) string {
-		dir := filepath.Join(config.DataDir, "sessions", sourceRevision("chat:1"), "sessions", "project", id)
+		dir := filepath.Join(config.DataDir, "sessions", sha256Hex("chat:1"), "sessions", "project", id)
 		must(os.MkdirAll(dir, 0700))
 		path := filepath.Join(dir, sessionLog)
 		must(os.WriteFile(path, original, 0600))

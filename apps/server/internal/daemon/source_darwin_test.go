@@ -30,14 +30,14 @@ func TestMacSourceCaptureAcceptsSystemAliasButRejectsUserAlias(t *testing.T) {
 	}
 	d := &Daemon{config: Config{DataDir: directory, Sources: map[string]string{"native": alias}}}
 	items := d.sources()
-	if len(items) != 1 || !items[0].Available || items[0].Revision != sourceRevision(alias) {
+	if len(items) != 1 || !items[0].Available || items[0].Revision != sha256Hex(alias) {
 		t.Fatal("system alias lost source availability or its frozen identity", items)
 	}
 	operation := filepath.Join(directory, "capture")
 	if err := os.Mkdir(operation, 0700); err != nil {
 		t.Fatal(err)
 	}
-	_, archive, err := d.capture(context.Background(), p.Command{Kind: "source.capture", Source: &p.SourceCapture{SourceID: "native", Revision: sourceRevision(alias)}}, operation, func(string, string) error { return nil })
+	_, archive, err := d.capture(context.Background(), p.Command{Kind: "source.capture", Source: &p.SourceCapture{SourceID: "native", Revision: sha256Hex(alias)}}, operation, func(string, string) error { return nil })
 	if err != nil || archive == "" {
 		t.Fatal("native source capture failed", err)
 	}

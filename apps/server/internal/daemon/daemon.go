@@ -252,7 +252,7 @@ func (d *Daemon) sources() []p.Source {
 	result := []p.Source{}
 	private, privateErr := filepath.EvalSymlinks(d.config.DataDir)
 	for alias, directory := range d.config.Sources {
-		item := p.Source{ID: alias, Alias: alias, Revision: sourceRevision(directory), Available: true}
+		item := p.Source{ID: alias, Alias: alias, Revision: sha256Hex(directory), Available: true}
 		directory = resources.CanonicalSystemPath(directory)
 		info, err := os.Lstat(directory)
 		resolved, resolveErr := filepath.EvalSymlinks(directory)
@@ -357,72 +357,29 @@ func (d *Daemon) connect(ctx context.Context) error {
 			message := frame.message
 			switch message.Type {
 			case "welcome":
-				if message.Version != p.Version {
-					return &connectionRefusedError{reason: fmt.Sprintf("Upgrade required: Runner protocol %d does not match Server protocol %d. Rebuild the Runner from the matching Camp source checkout.", p.Version, message.Version)}
-				}
-				epoch = message.Epoch
-				d.mu.Lock()
-				d.connectionReason = ""
-				d.mu.Unlock()
-				if err := d.recordConnection(true); err != nil {
+				if epoch, err = d.handleWelcome(message); err != nil {
 					return err
 				}
 			case "command":
-				if message.Command == nil {
-					return errors.New("Camp sent an empty command")
-				}
-				if err = validateCommand(*message.Command); err != nil {
-					return err
-				}
-				_, err = d.journal.accept(ctx, *message.Command)
-				if err != nil {
-					d.setFailure(err)
-					return err
-				}
-				d.wakeSchedule()
-				if err = send(p.Message{Type: "accepted", RequestID: d.newGrantRequest(), CommandID: message.Command.ID, OperationID: message.Command.OperationID}); err != nil {
+				if err = d.handleCommand(ctx, send, message); err != nil {
 					return err
 				}
 			case "grant":
 				d.setGrant(message.OperationID, message.RequestID, message.LeaseMS, message.LeaseUntil)
 				d.wakeSchedule()
 			case "cancel":
-				if err = d.journal.cancel(ctx, message.OperationID); err != nil {
-					d.setFailure(err)
+				if err = d.handleCancel(ctx, message.OperationID); err != nil {
 					return err
 				}
-				d.mu.Lock()
-				if active := d.active[message.OperationID]; active != nil {
-					active.cancelled = true
-					active.cancel()
-				}
-				d.mu.Unlock()
-				d.wakeSchedule()
 			case "event_ack":
 				if err = d.journal.acknowledge(ctx, message.OperationID, message.Sequence); err != nil {
 					d.setFailure(err)
 					return err
 				}
 			case "rejected":
-				if message.OperationID == "" {
-					reason := message.Reason
-					if reason == "" {
-						reason = "Camp refused this Runner connection. Check the Server and Runner versions before restarting."
-					}
-					return &connectionRefusedError{reason: reason}
-				}
-				if err = d.journal.receipt(ctx, message.OperationID, p.Receipt{Disposition: "rejected", Reason: message.Reason}); err != nil {
-					d.setFailure(err)
+				if err = d.handleRejected(ctx, message); err != nil {
 					return err
 				}
-				d.mu.Lock()
-				if active := d.active[message.OperationID]; active != nil {
-					active.cancel()
-				}
-				delete(d.grants, message.OperationID)
-				d.mu.Unlock()
-				d.pruneAcknowledged(ctx, message.OperationID)
-				d.wakeSchedule()
 			}
 		case <-heartbeat.C:
 			if err := d.recordConnection(true); err != nil {
@@ -458,6 +415,72 @@ func (d *Daemon) connect(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+func (d *Daemon) handleWelcome(message p.Message) (int64, error) {
+	if message.Version != p.Version {
+		return 0, &connectionRefusedError{reason: fmt.Sprintf("Upgrade required: Runner protocol %d does not match Server protocol %d. Rebuild the Runner from the matching Camp source checkout.", p.Version, message.Version)}
+	}
+	d.mu.Lock()
+	d.connectionReason = ""
+	d.mu.Unlock()
+	if err := d.recordConnection(true); err != nil {
+		return 0, err
+	}
+	return message.Epoch, nil
+}
+
+func (d *Daemon) handleCommand(ctx context.Context, send func(p.Message) error, message p.Message) error {
+	if message.Command == nil {
+		return errors.New("Camp sent an empty command")
+	}
+	if err := validateCommand(*message.Command); err != nil {
+		return err
+	}
+	if _, err := d.journal.accept(ctx, *message.Command); err != nil {
+		d.setFailure(err)
+		return err
+	}
+	d.wakeSchedule()
+	return send(p.Message{Type: "accepted", RequestID: d.newGrantRequest(), CommandID: message.Command.ID, OperationID: message.Command.OperationID})
+}
+
+func (d *Daemon) handleCancel(ctx context.Context, operationID string) error {
+	if err := d.journal.cancel(ctx, operationID); err != nil {
+		d.setFailure(err)
+		return err
+	}
+	d.mu.Lock()
+	if active := d.active[operationID]; active != nil {
+		active.cancelled = true
+		active.cancel()
+	}
+	d.mu.Unlock()
+	d.wakeSchedule()
+	return nil
+}
+
+func (d *Daemon) handleRejected(ctx context.Context, message p.Message) error {
+	if message.OperationID == "" {
+		reason := message.Reason
+		if reason == "" {
+			reason = "Camp refused this Runner connection. Check the Server and Runner versions before restarting."
+		}
+		return &connectionRefusedError{reason: reason}
+	}
+	if err := d.journal.receipt(ctx, message.OperationID, p.Receipt{Disposition: "rejected", Reason: message.Reason}); err != nil {
+		d.setFailure(err)
+		return err
+	}
+	d.mu.Lock()
+	if active := d.active[message.OperationID]; active != nil {
+		active.cancel()
+	}
+	delete(d.grants, message.OperationID)
+	d.mu.Unlock()
+	d.pruneAcknowledged(ctx, message.OperationID)
+	d.wakeSchedule()
+	return nil
 }
 
 func validateCommand(command p.Command) error {
