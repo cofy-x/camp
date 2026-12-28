@@ -2,13 +2,18 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
-import { Button, Checkbox, PixelIcon } from '@cofy-x/camp-platinum';
+import { Button, PixelIcon } from '@cofy-x/camp-platinum';
+import { ComposerMentions, type MentionSuggestion } from './ComposerMentions';
+import {
+  ComposerRecipientPicker,
+  ComposerRoutingBar,
+} from './ComposerRecipientPicker';
 import { RoomContacts } from './RoomContacts';
-import { IdentityAvatar } from '../identity/IdentityAvatar';
 import type { Resource } from '../library/resource';
 import type { Agent, Room } from './api';
 import { workspaceApi } from './api';
@@ -36,6 +41,18 @@ import { useRead } from '../../shared/reads/useRead';
 import { useConversationDraft } from './useConversationDraft';
 import { APIError } from '../../shared/api/http';
 import { roomPoliciesPath, type RoomPolicies } from '../automation/api';
+
+function useStoredValue(storageKey: string) {
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeStored(storageKey, listener),
+    [storageKey],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => readStored(storageKey),
+    () => '',
+  );
+}
 
 export function Composer({
   room,
@@ -68,34 +85,21 @@ export function Composer({
     key,
     `${room.id}:${threadId || 'room'}`,
   );
-  const content = useSyncExternalStore(
-    useCallback((listener) => subscribeStored(`draft:${key}`, listener), [key]),
-    () => readStored(`draft:${key}`),
-    () => '',
+  const content = useStoredValue(`draft:${key}`);
+  const savedRecipients = useStoredValue(`recipients:${key}`);
+  const recipients = useMemo(() => {
+    try {
+      return JSON.parse(savedRecipients) as string[] | null;
+    } catch {
+      return null;
+    }
+  }, [savedRecipients]);
+  const savedReferences = useStoredValue(`references:${key}`);
+  const references = useMemo(
+    () => (savedReferences ? draftReferences(key) : []),
+    [savedReferences, key],
   );
-  const savedRecipients = useSyncExternalStore(
-    useCallback(
-      (listener) => subscribeStored(`recipients:${key}`, listener),
-      [key],
-    ),
-    () => readStored(`recipients:${key}`),
-    () => '',
-  );
-  let recipients: string[] | null = null;
-  try {
-    recipients = JSON.parse(savedRecipients) as string[] | null;
-  } catch {
-    /* Use room routing. */
-  }
-  const savedReferences = useSyncExternalStore(
-    useCallback(
-      (listener) => subscribeStored(`references:${key}`, listener),
-      [key],
-    ),
-    () => readStored(`references:${key}`),
-    () => '',
-  );
-  const references = savedReferences ? draftReferences(key) : [];
+  const referenceNote = useStoredValue(`reference-note:${key}`);
   const uploads = useDraftUploads(key);
   const attachmentCount = references.length + uploads.length;
   const uploadFailed = uploads.some((entry) => entry.state === 'error');
@@ -107,14 +111,7 @@ export function Composer({
         ? 'Uploading…'
         : 'Ready';
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
-  const handoff = useSyncExternalStore(
-    useCallback(
-      (listener) => subscribeStored(`handoff:${key}`, listener),
-      [key],
-    ),
-    () => readStored(`handoff:${key}`),
-    () => '',
-  );
+  const handoff = useStoredValue(`handoff:${key}`);
   const needsRecipient = Boolean(handoff && recipients === null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | APIError>('');
@@ -131,42 +128,48 @@ export function Composer({
   } | null>(null);
   const [suggestionIndex, setSuggestionIndex] = useState(0);
   const mentionListId = useId();
-  const selectedMention = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const context = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (picking && context.current) context.current.scrollTop = 0;
   }, [picking]);
-  const mentionMembers = [
-    ...members
-      .filter((member) => member.enabled)
-      .map((member) => ({
-        id: member.id,
-        name: member.name,
-        handle: member.handle,
-        kind: 'agent',
-        avatar: member.avatar,
-      })),
-    ...team.members
-      .filter((member) => member.enabled)
-      .map((member) => ({
-        id: member.id,
-        name: member.name,
-        handle: member.username,
-        kind: 'person',
-        avatar: member.avatar,
-      })),
-  ];
-  const suggestions = mention
-    ? mentionMembers.filter((member) =>
-        member.handle.toLowerCase().startsWith(mention.query.toLowerCase()),
-      )
-    : [];
+  const mentionMembers = useMemo<MentionSuggestion[]>(
+    () => [
+      ...members
+        .filter((member) => member.enabled)
+        .map((member) => ({
+          id: member.id,
+          name: member.name,
+          handle: member.handle,
+          kind: 'agent' as const,
+          avatar: member.avatar,
+        })),
+      ...team.members
+        .filter((member) => member.enabled)
+        .map((member) => ({
+          id: member.id,
+          name: member.name,
+          handle: member.username,
+          kind: 'person' as const,
+          avatar: member.avatar,
+        })),
+    ],
+    [members, team.members],
+  );
+  const suggestions = useMemo(
+    () =>
+      mention
+        ? mentionMembers.filter((member) =>
+            member.handle.toLowerCase().startsWith(mention.query.toLowerCase()),
+          )
+        : [],
+    [mention, mentionMembers],
+  );
   const activeMention = suggestions[suggestionIndex]?.id;
-  useEffect(() => {
-    selectedMention.current?.scrollIntoView({ block: 'nearest' });
-  }, [activeMention]);
-  const mentioned = mentionedAgents(content, members);
+  const mentioned = useMemo(
+    () => mentionedAgents(content, members),
+    [content, members],
+  );
   const effective =
     recipients === null
       ? mentioned
@@ -375,121 +378,51 @@ export function Composer({
           Drop files to attach to this message
         </p>
       )}
-      <div className="workspace-composer-routing">
-        <Button
-          type="button"
-          ref={recipientTrigger}
-          onClick={() => {
-            setMention(null);
-            setPicking(!picking);
-          }}
-          onKeyDown={(event) => {
-            if (picking && event.key === 'Escape') {
-              event.stopPropagation();
-              setPicking(false);
-            }
-          }}
-          aria-controls={picking ? recipientPickerId : undefined}
-          title={'To: ' + recipientLabel}
-          aria-expanded={picking}
-        >
-          <PixelIcon name={hasAgentWork ? 'agent' : 'conversation'} size={16} />
-          <span>To: {recipientLabel} ▾</span>
-        </Button>
-        {hasAgentWork && !picking && !needsRecipient && (
-          <Button type="button" variant="text" onClick={() => address([])}>
-            Post only
-          </Button>
-        )}
-        {needsRecipient || postOnly ? (
-          <span className="workspace-description" role="status">
-            {needsRecipient
-              ? 'Choose a recipient to continue'
-              : 'Agent mentions will not start work'}
-          </span>
-        ) : available === false ? (
-          <div className="workspace-unavailable" role="status">
-            <span>
-              {hasAgentWork && user.role === 'admin'
-                ? 'Agent setup required'
-                : 'Agent work unavailable'}
-            </span>
-            {user.role === 'admin' ? (
-              <Button type="button" onClick={setup}>
-                Set up…
-              </Button>
-            ) : hasAgentWork ? (
-              <span>Ask an administrator to set it up.</span>
-            ) : null}
-          </div>
-        ) : hasAgentWork ? (
-          <span className="workspace-description">
-            Visible in this {threadId ? 'thread' : 'room'}
-          </span>
-        ) : null}
-      </div>
+      <ComposerRoutingBar
+        recipientTrigger={recipientTrigger}
+        recipientPickerId={recipientPickerId}
+        picking={picking}
+        hasAgentWork={hasAgentWork}
+        recipientLabel={recipientLabel}
+        needsRecipient={needsRecipient}
+        postOnly={postOnly}
+        available={available}
+        isAdmin={user.role === 'admin'}
+        threadId={threadId}
+        onTogglePicking={() => {
+          setMention(null);
+          setPicking(!picking);
+        }}
+        onClosePicking={() => setPicking(false)}
+        onAddress={address}
+        onSetup={setup}
+      />
       <div className="workspace-composer-context" ref={context}>
         {picking && (
-          <fieldset
-            className="workspace-recipient-picker"
+          <ComposerRecipientPicker
             id={recipientPickerId}
             disabled={!privateDraft.loaded}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.stopPropagation();
-                setPicking(false);
-                recipientTrigger.current?.focus();
-              }
+            handoff={handoff}
+            discussionLabel={discussionLabel}
+            mentioned={mentioned}
+            postOnly={postOnly}
+            members={members}
+            recipients={recipients}
+            onClose={() => {
+              setPicking(false);
+              recipientTrigger.current?.focus();
             }}
-          >
-            <legend>Send to</legend>
-            <div className="app-actions">
-              <Button
-                type="button"
-                disabled={Boolean(handoff)}
-                onClick={() => address(null)}
-              >
-                {discussionLabel}
-              </Button>
-              <Button type="button" onClick={() => address([])}>
-                Post only
-              </Button>
-              <Button
-                type="button"
-                onClick={() => {
-                  setPicking(false);
-                  input.current?.focus();
-                }}
-              >
-                Done
-              </Button>
-            </div>
-            {mentioned.length > 0 && !postOnly && (
-              <span className="workspace-description">
-                Agents mentioned in your message are included automatically.
-              </span>
-            )}
-            {members
-              .filter((member) => member.enabled)
-              .map((member) => (
-                <Checkbox
-                  key={member.id}
-                  label={member.name}
-                  checked={recipients?.includes(member.id) ?? false}
-                  onChange={(event) =>
-                    choose(
-                      event.target.checked
-                        ? [...(recipients ?? []), member.id]
-                        : (recipients ?? []).filter((id) => id !== member.id),
-                    )
-                  }
-                />
-              ))}
-          </fieldset>
+            onAddress={address}
+            onChoose={choose}
+            onDone={() => {
+              setPicking(false);
+              input.current?.focus();
+            }}
+          />
         )}
-        {readStored(`reference-note:${key}`) && (
+        {referenceNote && (
           <p className="workspace-reference-note" role="status">
-            {readStored(`reference-note:${key}`)}
+            {referenceNote}
           </p>
         )}
         {attachmentCount > 0 && (
@@ -525,35 +458,13 @@ export function Composer({
             setMention(null);
         }}
       >
-        {suggestions.length > 0 && (
-          <div
-            className="workspace-mentions"
-            id={mentionListId}
-            role="listbox"
-            aria-label="Member mentions"
-          >
-            {suggestions.map((agent, index) => (
-              <button
-                id={`${mentionListId}-${agent.id}`}
-                ref={index === suggestionIndex ? selectedMention : undefined}
-                role="option"
-                aria-selected={index === suggestionIndex}
-                key={agent.id}
-                type="button"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => complete(agent)}
-              >
-                <IdentityAvatar
-                  avatar={agent.avatar}
-                  kind={agent.kind === 'agent' ? 'agent' : 'member'}
-                  size={24}
-                />
-                <strong>{agent.name}</strong>
-                <span>@{agent.handle}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        <ComposerMentions
+          id={mentionListId}
+          suggestions={suggestions}
+          suggestionIndex={suggestionIndex}
+          activeMention={activeMention}
+          onSelect={complete}
+        />
         <textarea
           ref={input}
           className="p9-field"

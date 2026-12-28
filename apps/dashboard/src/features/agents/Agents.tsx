@@ -18,7 +18,7 @@ import {
   type Room,
   type WorkspaceStatus,
 } from '../workspace/api';
-import { AgentEditor, agentEditorBlock } from '../workspace/AgentsPanel';
+import { AgentEditor, agentEditorBlock } from '../workspace/AgentEditor';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
 import { useAccount } from '../../team/AuthContext';
 import { useTeam } from '../../team/TeamContext';
