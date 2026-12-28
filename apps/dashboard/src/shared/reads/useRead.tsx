@@ -74,6 +74,20 @@ export function useReadVisibility() {
   return windowVisible && active && document.visibilityState !== 'hidden';
 }
 
+const noopSubscribe = () => () => {};
+const alwaysActive = () => true;
+
+export function useOptionalReadVisibility() {
+  const store = useContext(Context);
+  const windowVisible = useWindowVisibility();
+  const active = useSyncExternalStore(
+    store ? store.subscribeActivity : noopSubscribe,
+    store ? store.isActive : alwaysActive,
+  );
+  if (typeof document === 'undefined') return true;
+  return windowVisible && active && document.visibilityState !== 'hidden';
+}
+
 export function useRead<T>(
   path: string | null,
   { enabled = true }: { enabled?: boolean } = {},

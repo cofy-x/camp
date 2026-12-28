@@ -8,6 +8,9 @@ describe('tokenUsage formatting', () => {
     expect(formatTokenCount(620)).toBe('620');
     expect(formatTokenCount(1000)).toBe('1k');
     expect(formatTokenCount(3420)).toBe('3.4k');
+    expect(formatTokenCount(999_949)).toBe('999.9k');
+    expect(formatTokenCount(999_950)).toBe('1M');
+    expect(formatTokenCount(999_999)).toBe('1M');
     expect(formatTokenCount(1_250_000)).toBe('1.3M');
     expect(formatTokenCount(2_000_000)).toBe('2M');
   });

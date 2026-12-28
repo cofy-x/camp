@@ -9,6 +9,7 @@ import { summarizeActivity } from './activity';
 import { fileURL } from '../../shared/content/fileVersion';
 import { formatTokenUsage } from '../../shared/content/tokenUsage';
 import { MarkdownContent } from '../../shared/content/MarkdownContent';
+import { isLongReport } from '../../shared/content/Report';
 import { References } from './References';
 import { ResultFiles } from './ResultFiles';
 import { RunDiagnostics } from './RunDiagnostics';
@@ -65,6 +66,7 @@ export function RunInspector({
   const acceptedReply = useRef<{ key: string; messageId?: string } | null>(
     null,
   );
+  const tokenLabel = formatTokenUsage(run?.tokenUsage);
   const fileCount = run ? (run.fileCount ?? run.files?.length ?? 0) : 0;
   const plainReply = Boolean(
     terminal &&
@@ -97,9 +99,7 @@ export function RunInspector({
         setReply(message);
         if (acceptedReply.current?.messageId !== message?.id) {
           const shouldExpand = Boolean(
-            message &&
-            message.content.length <= 1200 &&
-            message.content.split('\n').length <= 18,
+            message && !isLongReport(message.content),
           );
           setReplyExpanded(shouldExpand);
           if (shouldExpand) setReplyOpened(true);
@@ -238,9 +238,7 @@ export function RunInspector({
               {run.agentSnapshot.access === 'read' && (
                 <span>Read-only access</span>
               )}
-              {formatTokenUsage(run.tokenUsage) && (
-                <span>Tokens: {formatTokenUsage(run.tokenUsage)}</span>
-              )}
+              {tokenLabel && <span>Tokens: {tokenLabel}</span>}
             </div>
             {run.waitingReason && isActiveRun(run) && (
               <p role="status">{run.waitingReason}</p>

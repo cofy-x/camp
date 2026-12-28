@@ -100,4 +100,33 @@ describe('parseUnifiedDiff', () => {
       binary: true,
     });
   });
+
+  it('parses quoted paths with spaces, escaped quotes and UTF-8 octal escapes', () => {
+    const patch = [
+      'diff --git "a/notes/\\344\\270\\255\\346\\226\\207 file \\"1\\".md" "b/notes/\\344\\270\\255\\346\\226\\207 file \\"1\\".md"',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ "b/notes/\\344\\270\\255\\346\\226\\207 file \\"1\\".md"',
+      '@@ -0,0 +1,1 @@',
+      '+hello',
+      'diff --git "a/old \\346\\226\\207.md" b/new.md',
+      'similarity index 100%',
+      'rename from "old \\346\\226\\207.md"',
+      'rename to new.md',
+      '',
+    ].join('\n');
+
+    const files = parseUnifiedDiff(patch);
+    expect(files).toHaveLength(2);
+    expect(files[0]).toMatchObject({
+      path: 'notes/中文 file "1".md',
+      status: 'added',
+      additions: 1,
+    });
+    expect(files[1]).toMatchObject({
+      oldPath: 'old 文.md',
+      path: 'new.md',
+      status: 'renamed',
+    });
+  });
 });

@@ -550,7 +550,22 @@
   background: #ececec;
   border-bottom: 1px solid #ccc;
   cursor: pointer;
+  list-style: none;
   font: 13px/1.4 var(--p9-body-font);
+}
+.camp-diff-file > summary::-webkit-details-marker {
+  display: none;
+}
+.camp-diff-file > summary::before {
+  content: '▸';
+  display: inline-block;
+  flex: none;
+  margin-right: 2px;
+  color: #555;
+  transition: transform 0.1s ease;
+}
+.camp-diff-file[open] > summary::before {
+  transform: rotate(90deg);
 }
 .camp-diff-file:not([open]) > summary {
   border-bottom: 0;

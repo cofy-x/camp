@@ -69,7 +69,8 @@ function GoalBar() {
             if (
               event.key === 'Enter' &&
               !event.shiftKey &&
-              !event.nativeEvent.isComposing
+              !event.nativeEvent.isComposing &&
+              event.nativeEvent.keyCode !== 229
             ) {
               event.preventDefault();
               if (!event.repeat) open();
@@ -92,8 +93,8 @@ function FirstSetup() {
   const team = useTeam();
   const { loading, error, runners } = useRunners();
   const active = user.role === 'admin' && !loading && !error && !runners.length;
-  const { readiness } = useReadiness(active);
-  if (!active) return null;
+  const { readiness, error: readinessError } = useReadiness(active);
+  if (!active || (!readiness && !readinessError)) return null;
   const modelReady =
     readiness?.components.find((item) => item.id === 'model')?.status ===
     'ready';

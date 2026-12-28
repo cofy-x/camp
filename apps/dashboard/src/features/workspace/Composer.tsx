@@ -593,7 +593,11 @@ export function Composer({
             setSuggestionIndex(0);
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (
+              event.nativeEvent.isComposing ||
+              event.nativeEvent.keyCode === 229
+            )
+              return;
             if (
               suggestions.length &&
               ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(event.key)

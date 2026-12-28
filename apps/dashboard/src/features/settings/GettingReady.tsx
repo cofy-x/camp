@@ -177,7 +177,7 @@ export function GettingReady({
         <Button onClick={onWork}>Open Work</Button>
         {onTestModel && model?.status === 'ready' && (
           <Button disabled={Boolean(testingModel)} onClick={onTestModel}>
-            {testingModel ? 'Testing Model…' : 'Test Model'}
+            {testingModel ? 'Testing…' : 'Test Connection'}
           </Button>
         )}
         <Button disabled={loading} onClick={onRefresh}>

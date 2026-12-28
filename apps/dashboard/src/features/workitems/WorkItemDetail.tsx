@@ -16,7 +16,7 @@ import type { Agent, WorkspaceStatus } from '../workspace/api';
 import type { AutomationPolicy } from '../automation/api';
 import { Report } from '../../shared/content/Report';
 import { formatTokenUsage } from '../../shared/content/tokenUsage';
-import { useElapsedLabel } from '../../shared/content/useElapsed';
+import { ElapsedTime } from '../../shared/content/ElapsedTime';
 import { WorkItemActivity } from './WorkItemActivity';
 import { WorkItemRecords } from './WorkItemRecords';
 import { RelatedWork } from './RelatedWork';
@@ -303,9 +303,11 @@ export function WorkItemDetail({
     selectedView === 'overview',
   );
 
-  const elapsed = useElapsedLabel(
-    item?.execution?.updatedAt,
-    Boolean(item?.activeTaskId && item.execution?.activeRunId),
+  const activeStartedAt =
+    item?.tasks.find((task) => task.id === item.activeTaskId)?.createdAt ??
+    item?.execution?.updatedAt;
+  const elapsedActive = Boolean(
+    active && item?.activeTaskId && item.execution?.activeRunId,
   );
   const tokenLabel = formatTokenUsage(item?.usage);
   const requestCountLabel =
@@ -369,17 +371,26 @@ export function WorkItemDetail({
               <div className="work-detail-title-line">
                 <h2>{title}</h2>
                 {showStatus && (
-                  <span
-                    className="work-detail-status"
-                    data-state={item.status}
-                    role="status"
-                  >
-                    {displayStatus}
-                    {workAgent && ` · ${workAgent}`}
-                    {requestCountLabel && ` · ${requestCountLabel}`}
-                    {tokenLabel && ` · ${tokenLabel}`}
-                    {elapsed && ` · ${elapsed}`}
-                  </span>
+                  <div className="work-detail-status-group">
+                    <span
+                      className="work-detail-status"
+                      data-state={item.status}
+                      role="status"
+                    >
+                      {displayStatus}
+                      {workAgent && ` · ${workAgent}`}
+                      {requestCountLabel && ` · ${requestCountLabel}`}
+                    </span>
+                    {(tokenLabel || elapsedActive) && (
+                      <span className="work-detail-meta">
+                        {tokenLabel && <span>{tokenLabel}</span>}
+                        <ElapsedTime
+                          startedAt={activeStartedAt}
+                          active={elapsedActive}
+                        />
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
               {owner &&

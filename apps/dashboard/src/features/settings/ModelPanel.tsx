@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Select } from '@cofy-x/camp-platinum';
 import { useRead, useReadStore } from '../../shared/reads/useRead';
 import { modelSettingsPath, settingsApi, type ModelSettings } from './api';
+import { useModelConnectionTest } from './useModelConnectionTest';
 
 const modelFields = [
   'model',
@@ -59,10 +60,8 @@ function ModelForm({
   const [apiKey, setAPIKey] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testNotice, setTestNotice] = useState('');
-  const [testError, setTestError] = useState('');
   const [notice, setNotice] = useState('');
+  const connectionTest = useModelConnectionTest(onSaved);
 
   const edits: Partial<ModelValues> = {};
   for (const field of modelFields)
@@ -78,8 +77,7 @@ function ModelForm({
 
   function edit<K extends keyof ModelValues>(field: K, next: ModelValues[K]) {
     setNotice('');
-    setTestNotice('');
-    setTestError('');
+    connectionTest.clear();
     setDraft((current) => {
       const updated = { ...current };
       if (next === saved[field]) delete updated[field];
@@ -88,34 +86,12 @@ function ModelForm({
     });
   }
 
-  async function testConnection() {
-    if (pending || testing || changed || !value.apiKeyConfigured) return;
-    setTesting(true);
-    setTestError('');
-    setTestNotice('');
-    try {
-      const result = await settingsApi.testModelConnection();
-      if (!form.current) return onSaved();
-      if (result.status === 'ready') setTestNotice(result.detail);
-      else setTestError(result.detail);
-      onSaved();
-    } catch (error) {
-      if (!form.current) return;
-      setTestError(
-        error instanceof Error
-          ? error.message
-          : 'Could not test the model connection.',
-      );
-    } finally {
-      if (form.current) setTesting(false);
-    }
-  }
-
   async function save(clearAPIKey = false) {
     if (pending) return;
     setPending(true);
     setError('');
     setNotice('');
+    connectionTest.clear();
     try {
       const { saved: result, auditWarning } = await settingsApi.saveModel(
         clearAPIKey
@@ -138,7 +114,7 @@ function ModelForm({
         error instanceof Error ? error.message : 'Settings were not saved.',
       );
     } finally {
-      setPending(false);
+      if (form.current) setPending(false);
     }
   }
 
@@ -239,6 +215,7 @@ function ModelForm({
               }
               onChange={(event) => {
                 setNotice('');
+                connectionTest.clear();
                 setAPIKey(event.target.value);
               }}
             />
@@ -363,18 +340,14 @@ function ModelForm({
             {exitMessage}
           </p>
         )}
-        {error && (
+        {(error || connectionTest.error) && (
           <div className="app-error" role="alert">
-            {error}
+            {error || connectionTest.error}
           </div>
         )}
-        {testError && (
-          <div className="app-error" role="alert">
-            {testError}
-          </div>
+        {(notice || connectionTest.notice) && (
+          <p role="status">{notice || connectionTest.notice}</p>
         )}
-        {notice && <p role="status">{notice}</p>}
-        {testNotice && <p role="status">{testNotice}</p>}
         <div className="app-actions">
           {!changed && !pending && (
             <Button variant="text" onClick={onReadiness}>
@@ -384,22 +357,25 @@ function ModelForm({
           {!changed && value.apiKeyConfigured && (
             <Button
               type="button"
-              disabled={pending || testing}
-              onClick={() => void testConnection()}
+              disabled={pending || connectionTest.testing}
+              onClick={() => {
+                setError('');
+                setNotice('');
+                void connectionTest.test();
+              }}
             >
-              {testing ? 'Testing…' : 'Test Connection'}
+              {connectionTest.testing ? 'Testing…' : 'Test Connection'}
             </Button>
           )}
           {changed && (
             <Button
-              disabled={pending || testing}
+              disabled={pending || connectionTest.testing}
               onClick={() => {
                 setDraft({});
                 setAPIKey('');
                 setError('');
                 setNotice('');
-                setTestError('');
-                setTestNotice('');
+                connectionTest.clear();
               }}
             >
               Discard Edits
@@ -408,7 +384,7 @@ function ModelForm({
           {value.apiKeyConfigured && !saved.fields.apiKey?.overridden && (
             <Button
               type="button"
-              disabled={pending || testing}
+              disabled={pending || connectionTest.testing}
               onClick={() => void save(true)}
             >
               Clear Saved Key
@@ -417,7 +393,7 @@ function ModelForm({
           <Button
             primary
             type="submit"
-            disabled={pending || testing || !changed}
+            disabled={pending || connectionTest.testing || !changed}
           >
             {pending ? 'Saving…' : 'Save Model Settings'}
           </Button>

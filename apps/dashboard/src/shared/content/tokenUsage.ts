@@ -8,7 +8,7 @@ export interface TokenUsage {
 export function formatTokenCount(count: number): string {
   const safe = Math.max(0, Math.floor(count));
   if (safe < 1000) return String(safe);
-  if (safe < 1_000_000) {
+  if (safe < 999_950) {
     const k = safe / 1000;
     return `${k.toFixed(1).replace(/\.0$/, '')}k`;
   }

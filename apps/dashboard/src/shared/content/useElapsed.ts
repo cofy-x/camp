@@ -12,17 +12,20 @@ export function formatElapsed(seconds: number): string {
 }
 
 export function useElapsedLabel(startedAt?: string, active = false): string {
-  const [now, setNow] = useState(() => Date.now());
   const parsed = startedAt ? Date.parse(startedAt) : NaN;
   const valid = active && Number.isFinite(parsed);
+  const [tick, setTick] = useState(() => ({ parsed, now: Date.now() }));
 
   useEffect(() => {
     if (!valid) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(
+      () => setTick({ parsed, now: Date.now() }),
+      1000,
+    );
     return () => window.clearInterval(timer);
   }, [valid, parsed]);
 
   if (!valid) return '';
+  const now = tick.parsed === parsed ? tick.now : Date.now();
   return formatElapsed((now - parsed) / 1000);
 }

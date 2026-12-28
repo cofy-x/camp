@@ -1,6 +1,6 @@
 import { isRunnerResultStatus } from '../../shared/api/runnerResult';
 import { compareServerTimestamps } from '../../shared/api/timestamp';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   PixelIcon,
@@ -206,7 +206,15 @@ export function RoomTimeline({
   const hadNewer = useRef(false);
   const acceptedPosition = useRef('');
   const scrollIntent = useRef(false);
+  const scrollFrame = useRef<number | null>(null);
   const [newActivity, setNewActivity] = useState(false);
+  useEffect(
+    () => () => {
+      if (scrollFrame.current !== null)
+        window.cancelAnimationFrame(scrollFrame.current);
+    },
+    [],
+  );
   const key = conversationKey(room.id, threadId);
   const lookup = useMemo(() => {
     const replies = new Set(
@@ -406,8 +414,11 @@ export function RoomTimeline({
             ].includes(event.key);
         }}
         onScroll={() => {
-          const node = scroll.current;
-          if (node) {
+          if (scrollFrame.current !== null) return;
+          scrollFrame.current = window.requestAnimationFrame(() => {
+            scrollFrame.current = null;
+            const node = scroll.current;
+            if (!node) return;
             const top = node.getBoundingClientRect().top;
             const anchor = [
               ...node.querySelectorAll<HTMLElement>('[data-message-id]'),
@@ -424,7 +435,7 @@ export function RoomTimeline({
               node.scrollHeight - node.clientHeight - node.scrollTop < 80;
             if (follow.current) setNewActivity(false);
             else if (scrollIntent.current) history.pin();
-          }
+          });
         }}
       >
         {!messages.length && !threadId && (

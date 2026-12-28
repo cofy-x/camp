@@ -21,13 +21,18 @@ export function VersionComparison({
   publication: Publication;
   onClose: () => void;
 }) {
-  const [text, setText] = useState<string | null>(null);
-  const [error, setError] = useState('');
   const url = libraryApi.patchURL(
     resourceId,
     publication.previousCommit,
     publication.commit,
   );
+  const [loaded, setLoaded] = useState<{
+    url: string;
+    text: string | null;
+    error: string;
+  }>({ url, text: null, error: '' });
+  const text = loaded.url === url ? loaded.text : null;
+  const error = loaded.url === url ? loaded.error : '';
   useEffect(() => {
     const controller = new AbortController();
     // Let a same-turn cleanup (including Strict Mode) cancel before dispatch.
@@ -38,22 +43,38 @@ export function VersionComparison({
         if (!response.ok)
           throw new Error('Could not read this version comparison.');
         const content = await readBoundedText(response, 2 * 1024 * 1024);
-        if (!controller.signal.aborted) setText(content);
+        if (!controller.signal.aborted)
+          setLoaded({ url, text: content, error: '' });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
-          setError(
-            error instanceof Error
-              ? error.message
-              : 'Could not compare these versions.',
-          );
+          setLoaded({
+            url,
+            text: null,
+            error:
+              error instanceof Error
+                ? error.message
+                : 'Could not compare these versions.',
+          });
       });
     return () => controller.abort();
   }, [url]);
-  const lines = useMemo(() => text?.split('\n') ?? [], [text]);
+  const lineCount = useMemo(() => {
+    if (!text) return 0;
+    let count = 1;
+    for (let i = 0; i < text.length; i++) {
+      if (text.charCodeAt(i) === 10) count++;
+    }
+    return count;
+  }, [text]);
+  const truncated = lineCount > 10000;
   const files = useMemo(
-    () => (text && lines.length <= 10000 ? parseUnifiedDiff(text) : []),
-    [text, lines.length],
+    () => (text && !truncated ? parseUnifiedDiff(text) : []),
+    [text, truncated],
+  );
+  const fallbackLines = useMemo(
+    () => (text && files.length === 0 ? text.split('\n').slice(0, 10000) : []),
+    [text, files.length],
   );
   const totals = useMemo(
     () =>
@@ -84,7 +105,9 @@ export function VersionComparison({
         <span>
           {files.length > 0
             ? `${files.length} ${files.length === 1 ? 'file' : 'files'} changed · +${totals.additions} −${totals.deletions}`
-            : 'Git diff · .patch'}
+            : truncated
+              ? 'Large diff · Showing first 10,000 lines'
+              : 'Git diff · .patch'}
         </span>
       </div>
       {error && (
@@ -96,7 +119,7 @@ export function VersionComparison({
         <p role="status">Loading version comparison…</p>
       )}
       {text === '' && <p>No file differences in this version.</p>}
-      {lines.length > 10000 && (
+      {truncated && (
         <p>
           Showing the first 10,000 lines. Download the patch for all changes.
         </p>
@@ -138,7 +161,12 @@ export function VersionComparison({
               ) : file.hunks.length === 0 ? (
                 <p className="camp-diff-note">No text line changes.</p>
               ) : (
-                <div className="camp-diff-scroll">
+                <div
+                  className="camp-diff-scroll"
+                  tabIndex={0}
+                  role="region"
+                  aria-label={`Changes in ${file.path}`}
+                >
                   <table className="camp-diff-table">
                     <tbody>
                       {file.hunks.map((hunk, hunkIndex) => (
@@ -156,8 +184,8 @@ export function VersionComparison({
         </div>
       ) : (
         text && (
-          <pre aria-label="Version differences">
-            {lines.slice(0, 10000).map((line, index) => (
+          <pre tabIndex={0} aria-label="Version differences">
+            {fallbackLines.map((line, index) => (
               <span
                 key={index}
                 className={
@@ -218,13 +246,15 @@ function HunkRows({ hunk }: { hunk: DiffFile['hunks'][number] }) {
             {line.newLine ?? ''}
           </td>
           <td className="camp-diff-code">
-            <span className="camp-diff-sigil" aria-hidden="true">
-              {line.kind === 'addition'
-                ? '+'
-                : line.kind === 'deletion'
-                  ? '-'
-                  : ' '}
-            </span>
+            {line.kind !== 'meta' && (
+              <span className="camp-diff-sigil">
+                {line.kind === 'addition'
+                  ? '+'
+                  : line.kind === 'deletion'
+                    ? '-'
+                    : ' '}
+              </span>
+            )}
             {line.text}
           </td>
         </tr>

@@ -22,20 +22,106 @@ export interface DiffFile {
   hunks: DiffHunk[];
 }
 
+const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
+
 function unquoteGitPath(raw: string): string {
   const value = raw.trim();
-  if (value.startsWith('"') && value.endsWith('"')) {
-    return value.slice(1, -1).replace(/\\(["\\])/g, '$1');
+  if (!value.startsWith('"') || !value.endsWith('"') || value.length < 2) {
+    return value;
   }
-  return value;
+  const inner = value.slice(1, -1);
+  const bytes: number[] = [];
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch !== '\\' || i + 1 >= inner.length) {
+      bytes.push(...new TextEncoder().encode(ch));
+      continue;
+    }
+    const next = inner[i + 1];
+    if (/[0-7]/.test(next) && /^[0-7]{3}/.test(inner.slice(i + 1, i + 4))) {
+      bytes.push(Number.parseInt(inner.slice(i + 1, i + 4), 8));
+      i += 3;
+      continue;
+    }
+    i += 1;
+    switch (next) {
+      case 'n':
+        bytes.push(0x0a);
+        break;
+      case 'r':
+        bytes.push(0x0d);
+        break;
+      case 't':
+        bytes.push(0x09);
+        break;
+      case 'b':
+        bytes.push(0x08);
+        break;
+      case 'f':
+        bytes.push(0x0c);
+        break;
+      case 'v':
+        bytes.push(0x0b);
+        break;
+      case 'a':
+        bytes.push(0x07);
+        break;
+      case '"':
+      case '\\':
+      default:
+        bytes.push(...new TextEncoder().encode(next));
+        break;
+    }
+  }
+  return utf8Decoder.decode(new Uint8Array(bytes));
+}
+
+function readDiffToken(input: string, start: number): [string, number] {
+  let i = start;
+  while (i < input.length && input[i] === ' ') i++;
+  if (i >= input.length) return ['', i];
+  if (input[i] === '"') {
+    let end = i + 1;
+    while (end < input.length) {
+      if (input[end] === '\\' && end + 1 < input.length) {
+        end += 2;
+        continue;
+      }
+      if (input[end] === '"') {
+        return [unquoteGitPath(input.slice(i, end + 1)), end + 1];
+      }
+      end++;
+    }
+    return [input.slice(i), input.length];
+  }
+  const space = input.indexOf(' ', i);
+  if (space < 0) return [input.slice(i), input.length];
+  return [input.slice(i, space), space];
+}
+
+function stripDiffPrefix(path: string, prefix: 'a/' | 'b/'): string {
+  return path.startsWith(prefix) ? path.slice(2) : path;
 }
 
 function parseHeaderPaths(line: string): { oldPath: string; newPath: string } {
-  const match = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
+  const prefix = 'diff --git ';
+  if (!line.startsWith(prefix)) return { oldPath: '', newPath: '' };
+  const rest = line.slice(prefix.length);
+  if (rest.includes('"')) {
+    const [first, nextIndex] = readDiffToken(rest, 0);
+    const [second] = readDiffToken(rest, nextIndex);
+    if (first && second) {
+      return {
+        oldPath: stripDiffPrefix(first, 'a/'),
+        newPath: stripDiffPrefix(second, 'b/'),
+      };
+    }
+  }
+  const match = /^a\/(.+?) b\/(.+)$/.exec(rest);
   if (match) {
     return {
-      oldPath: unquoteGitPath(match[1]),
-      newPath: unquoteGitPath(match[2]),
+      oldPath: match[1],
+      newPath: match[2],
     };
   }
   return { oldPath: '', newPath: '' };

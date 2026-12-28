@@ -60,4 +60,23 @@ describe('Report disclosure and previews', () => {
     );
     expect(html).toContain('Summary paragraph shown before expanding.');
   });
+
+  it('skips multiple headings and fenced code blocks for preview selection', () => {
+    const long = [
+      '# Title',
+      '## Overview',
+      '```ts\nconst previewSkip = true;\n```',
+      'Actual lead sentence shown while collapsed.',
+      ...Array.from({ length: 10 }, () => 'Extra details. '.repeat(12)),
+    ].join('\n\n');
+    const html = renderToStaticMarkup(
+      createElement(Report, {
+        content: long,
+        kind: 'reply',
+        stateKey: 'fenced-reply',
+      }),
+    );
+    expect(html).toContain('Actual lead sentence shown while collapsed.');
+    expect(html).not.toMatch(/<summary[\s\S]*previewSkip/);
+  });
 });

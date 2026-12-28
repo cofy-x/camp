@@ -436,13 +436,20 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
         item.commit === pendingCompareCommit &&
         item.previousCommit,
     );
-    setPendingCompareCommit('');
-    if (match) setComparison(match);
+    if (match) {
+      setPendingCompareCommit('');
+      setComparison(match);
+      return;
+    }
+    if (!historyRead.loading && !historyRead.refreshing)
+      setPendingCompareCommit('');
   }, [
     pendingCompareCommit,
     history,
     comparison,
     historyRead.data,
+    historyRead.loading,
+    historyRead.refreshing,
     resourceId,
     setComparison,
   ]);
