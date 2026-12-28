@@ -69,12 +69,13 @@ export function matchesWorkDefaults(
   defaults: WorkDefaultsFields,
 ) {
   return (
-    canonical(workDefaultsFields(values)) ===
-    canonical(workDefaultsFields(defaults))
+    canonicalJSON(workDefaultsFields(values)) ===
+    canonicalJSON(workDefaultsFields(defaults))
   );
 }
 
-function canonical(value: unknown) {
+/** Deterministic JSON serialization with sorted object keys at every depth. */
+export function canonicalJSON(value: unknown) {
   return JSON.stringify(value, (_key, entry: unknown) =>
     entry && typeof entry === 'object' && !Array.isArray(entry)
       ? Object.fromEntries(
@@ -91,7 +92,7 @@ function canonical(value: unknown) {
 export function matchesCreationDraft(current: unknown, snapshot?: string) {
   if (snapshot === undefined) return false;
   try {
-    return canonical(current) === canonical(JSON.parse(snapshot));
+    return canonicalJSON(current) === canonicalJSON(JSON.parse(snapshot));
   } catch {
     return false;
   }

@@ -1,87 +1,31 @@
 import { useId, useRef, useState } from 'react';
-import { Button, Checkbox, Radio, Select } from '@cofy-x/camp-platinum';
-import { usePrivateDraft } from '../../team/usePrivateDraft';
-import { useTeam } from '../../team/TeamContext';
-import { DraftRecovery } from '../../team/DraftRecovery';
-import type { Agent, Room } from '../workspace/api';
+import { Checkbox, Radio, Select } from '@cofy-x/camp-platinum';
 import { useAccount } from '../../team/AuthContext';
-import { useRead } from '../../shared/reads/useRead';
-import type { SourceEventPage } from '../source-events/api';
-import { eventStatus } from './EventRecord';
+import { DraftRecovery } from '../../team/DraftRecovery';
+import { useTeam } from '../../team/TeamContext';
+import { usePrivateDraft } from '../../team/usePrivateDraft';
+import type { Agent, Room } from '../workspace/api';
 import { automationApi, type AutomationPolicy } from './api';
-import { useAutomationOperation } from './useAutomationOperation';
 import { CommentCredential } from './CommentCredential';
-import { PolicySelection } from './PolicySelection';
 import { PolicyAllowance } from './PolicyAllowance';
-import { PolicyReview, ReviewActions } from './PolicyReview';
 import {
   policyInput,
-  stockNoteSettings,
-  stockNoteRules,
-  policySettings,
-  policyProblem,
   policyPreview,
+  policyProblem,
+  policySettings,
   reviewPolicy,
+  stockNoteRules,
+  stockNoteSettings,
   type PolicyChoices,
   type PolicyDraft,
   type PolicyProblem,
   type PolicySettings,
 } from './policyDraft';
-
-function showField(
-  form: HTMLFormElement | null,
-  field: PolicyProblem['field'],
-) {
-  const selector = field.startsWith('itemBudget.')
-    ? `[data-budget-field="${field.slice('itemBudget.'.length)}"]`
-    : `[data-policy-field="${field}"]`;
-  const target = form?.querySelector<HTMLElement>(selector);
-  if (!target) return;
-  const details = target.closest('details');
-  if (details) details.open = true;
-  const control = target.matches('summary')
-    ? (details?.querySelector<HTMLInputElement>('input:enabled') ?? target)
-    : target;
-  control.scrollIntoView({ block: 'center', inline: 'nearest' });
-  control.focus({ preventScroll: true });
-}
-
-function LastRoomDecision({
-  roomId,
-  active,
-}: {
-  roomId: string;
-  active: boolean;
-}) {
-  const read = useRead<SourceEventPage>(
-    `/rooms/${encodeURIComponent(roomId)}/automation-events?direction=desc&sourceId=room&decisionsOnly=true&limit=1`,
-    { enabled: active },
-  );
-  if (read.error)
-    return (
-      <p className="app-error" role="alert">
-        {read.error}{' '}
-        <Button type="button" onClick={() => void read.refresh()}>
-          Retry
-        </Button>
-      </p>
-    );
-  if (!read.data) return <p role="status">Checking recent decisions…</p>;
-  const item = read.data.items[0];
-  return item ? (
-    <p>
-      <strong>Last request</strong> ·{' '}
-      {new Date(item.occurredAt).toLocaleString()} · {eventStatus(item)}
-      {item.reason === 'daily_task_limit'
-        ? ' · Daily task limit reached'
-        : item.reason === 'daily_evaluation_limit'
-          ? ' · Daily assessment limit reached'
-          : ''}
-    </p>
-  ) : (
-    <p>No Room requests assessed yet.</p>
-  );
-}
+import { PolicyFooter } from './PolicyFooter';
+import { PolicyReview } from './PolicyReview';
+import { PolicySelection } from './PolicySelection';
+import { RoomRuleBanner } from './RoomRuleBanner';
+import { useAutomationOperation } from './useAutomationOperation';
 
 export function PolicyEditor({
   room,
@@ -256,49 +200,20 @@ export function PolicyEditor({
               />
             </fieldset>
           )}
-          {sourceId === 'room' && (!draft.value || stock || policy) && (
-            <fieldset className="automation-room-rule">
-              <legend>Rule for {room.name}</legend>
-              {!policy && !draft.value && (
-                <div className="automation-heading">
-                  <span>Turn a stock count into a restock note.</span>
-                  <Button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => edit(stockNoteSettings(user.id, writer?.id))}
-                  >
-                    Use stock template
-                  </Button>
-                </div>
-              )}
-              {stock && (
-                <>
-                  <p>
-                    <strong>Example</strong> · STOCK: badges, target 36,
-                    available 13 → {room.name}/restock.md · 23 badges needed
-                  </p>
-                  <p>
-                    {values.dailyTasks}{' '}
-                    {values.dailyTasks === 1 ? 'task' : 'tasks'}/day ·{' '}
-                    {values.dailyEvaluations} assessments/day · No comment
-                    delivery
-                  </p>
-                  <p>
-                    First Agent ·{' '}
-                    {names.agents.get(values.firstAgentId) ??
-                      'Choose a writer below'}{' '}
-                    · Write access to Room files required
-                  </p>
-                  {!input.enabled && (
-                    <p>
-                      Off. Select Auto and save to let an Agent update Room
-                      files.
-                    </p>
-                  )}
-                </>
-              )}
-              {policy && <LastRoomDecision roomId={roomId} active={active} />}
-            </fieldset>
+          {sourceId === 'room' && (
+            <RoomRuleBanner
+              roomId={roomId}
+              roomName={room.name}
+              active={active}
+              policy={policy}
+              hasDraft={Boolean(draft.value)}
+              stock={stock}
+              values={values}
+              enabled={input.enabled}
+              disabled={disabled}
+              firstAgentName={names.agents.get(values.firstAgentId)}
+              onUseTemplate={() => edit(stockNoteSettings(user.id, writer?.id))}
+            />
           )}
           <fieldset
             disabled={disabled}
@@ -493,58 +408,28 @@ export function PolicyEditor({
           onEditingBlocked={onEditingBlocked}
         />
       )}
-      <footer className="automation-policy-footer">
-        {review ? (
-          <ReviewActions
-            pending={review.pending}
-            values={review.values}
-            revision={revision}
-            saved={saved}
-            onApply={(next) => {
-              operation.clearFeedback();
-              draft.setValue(next);
-            }}
-          />
-        ) : (
-          <>
-            {operation.recovering && !draft.loaded && !draft.error ? (
-              <p role="status">Restoring your draft…</p>
-            ) : (
-              operation.feedback
-            )}
-            {!operation.recovering && (
-              <div className="automation-save-row">
-                {problem && !disabled ? (
-                  <>
-                    <p className="app-error" id={problemId} role="alert">
-                      {problem.message}
-                    </p>
-                    <Button
-                      aria-describedby={problemId}
-                      onClick={() => showField(form.current, problem.field)}
-                    >
-                      Show field
-                    </Button>
-                  </>
-                ) : (
-                  <span role="status">
-                    {draft.error
-                      ? 'Review your private draft.'
-                      : draft.value
-                        ? 'Unsaved policy'
-                        : policy
-                          ? `Saved · Revision ${revision}`
-                          : ''}
-                  </span>
-                )}
-                <Button primary type="submit" form={formId} disabled={!canSave}>
-                  {operation.busy ? 'Saving…' : 'Save Policy'}
-                </Button>
-              </div>
-            )}
-          </>
-        )}
-      </footer>
+      <PolicyFooter
+        form={form}
+        formId={formId}
+        problemId={problemId}
+        review={review || null}
+        revision={revision}
+        saved={saved}
+        recovering={operation.recovering}
+        draftLoaded={draft.loaded}
+        draftError={draft.error}
+        hasDraft={Boolean(draft.value)}
+        feedback={operation.feedback}
+        problem={problem}
+        disabled={disabled}
+        canSave={canSave}
+        busy={operation.busy}
+        policy={policy}
+        onApplyReview={(next) => {
+          operation.clearFeedback();
+          draft.setValue(next);
+        }}
+      />
     </>
   );
 }

@@ -1,35 +1,31 @@
-import { stripMarkdownForGoal } from '../../shared/content/plainText';
-import { useWorkFieldFocus } from './useWorkFieldFocus';
-import { GitHubDeliverySummary } from '../github-delivery/GitHubDeliverySummary';
 import { useId, useState } from 'react';
+import { Checkbox } from '@cofy-x/camp-platinum';
+import { stripMarkdownForGoal } from '../../shared/content/plainText';
 import { useRevealInvalidInDetails } from '../../shared/hooks/useRevealInvalidInDetails';
-import { Button, Checkbox, Radio } from '@cofy-x/camp-platinum';
-import { usePrivateDraft } from '../../team/usePrivateDraft';
-import { useGlobalWorkDraft } from './GlobalWorkDraft';
 import { useAccount } from '../../team/AuthContext';
 import { DraftRecovery } from '../../team/DraftRecovery';
-import type { Agent, Message } from '../workspace/api';
-import type { WorkSource } from '../source-events/api';
+import { usePrivateDraft } from '../../team/usePrivateDraft';
 import type { AutomationPolicy } from '../automation/api';
-import { useWorkItemOperation } from './useWorkItemOperation';
-import { WorkCreationOptions } from './WorkCreationOptions';
+import type { WorkSource } from '../source-events/api';
+import type { Agent, Message } from '../workspace/api';
+import type { WorkItem } from './api';
 import {
-  WorkGrant,
-  WorkSetupNotice,
-  workStartBlock,
-  type WorkAvailability,
-} from './WorkGrant';
-import { useWorkDefaults } from './useWorkDefaults';
-import { useWorkExecution } from './useWorkExecution';
-import {
-  recordingInput,
   matchesCreationDraft,
   matchesWorkDefaults,
+  recordingInput,
   workDefaultsFields,
-  type CreationDraft,
   type CreateDraft,
+  type CreationDraft,
 } from './creationDraft';
-import type { WorkItem } from './api';
+import { useGlobalWorkDraft } from './GlobalWorkDraft';
+import { useWorkDefaults } from './useWorkDefaults';
+import { useWorkExecution } from './useWorkExecution';
+import { useWorkFieldFocus } from './useWorkFieldFocus';
+import { useWorkItemOperation } from './useWorkItemOperation';
+import { WorkCreationOptions } from './WorkCreationOptions';
+import { WorkDelegationSection } from './WorkDelegationSection';
+import { WorkFormFooter } from './WorkFormFooter';
+import { workStartBlock, type WorkAvailability } from './WorkGrant';
 import { utcDateTime, workParticipants } from './workSettings';
 import './new-work.css';
 
@@ -383,134 +379,32 @@ function WorkFields({
           />
         )}
       </fieldset>
-      {delegating && roomId && contextReady && defaults && (
-        <fieldset className="work-proposal" disabled={disabled}>
-          <legend>Agent access</legend>
-          {project && !staleProject && (
-            <fieldset
-              className="work-default-mode"
-              aria-label="Settings for this Work"
-            >
-              <Radio
-                name={settingsModeId}
-                label="Use my defaults"
-                checked={usesProject}
-                onChange={usePersonalDefaults}
-              />
-              <Radio
-                name={settingsModeId}
-                label="This Work only"
-                checked={!usesProject}
-                onChange={customizeWork}
-              />
-            </fieldset>
-          )}
-          <WorkGrant
-            members={members}
-            selected={participants}
-            completionMode={values.completionMode}
-            limits={defaults.execution}
-            maxRequests={
-              values.budget?.maxModelRequests ??
-              defaults.budget.maxModelRequests
-            }
-            editable={!usesProject && !staleProject}
-            showTotalAllowance
-            execution={execution}
-            executionNoticeId={blockedStart ? undefined : startNoticeId}
-            firstAgentId={first}
-            onChange={(participantAgentIds) => edit({ participantAgentIds })}
-            onFirstChange={(firstAgentId) => edit({ firstAgentId })}
-          />
-          {blockedStart && (
-            <WorkSetupNotice
-              roomId={roomId}
-              blocked={blockedStart}
-              id={startNoticeId}
-            />
-          )}
-          {values.githubDelivery && (
-            <GitHubDeliverySummary
-              value={values.githubDelivery}
-              onReady={setDeliveryReady}
-            />
-          )}
-          {values.githubDelivery && values.completionMode !== 'automatic' && (
-            <p role="alert" className="app-error">
-              GitHub delivery requires automatic completion.
-            </p>
-          )}
-          {incompleteGitHub && (
-            <p role="status">
-              Choose a GitHub repository or switch to Room files.
-            </p>
-          )}
-        </fieldset>
-      )}
-      {delegating &&
-        contextReady &&
-        values.policyId &&
-        !selectedPolicy &&
-        !settings.error && (
-          <p className="app-error" role="alert">
-            The saved follow-up rule is unavailable.{' '}
-            <Button disabled={disabled} onClick={() => edit({ policyId: '' })}>
-              Clear follow-up rule
-            </Button>
-          </p>
-        )}
-      {delegating && selectedPolicy && (
-        <div className="work-item-delegation">
-          <p>
-            Future evidence may start work automatically under this rule and the
-            total allowance.
-          </p>
-          {selectedPolicy.allowComments && (
-            <p>
-              May send questions and results as comments to the configured
-              source.
-            </p>
-          )}
-          <details>
-            <summary>Automatic follow-up rule</summary>
-            <pre>{selectedPolicy.rules}</pre>
-          </details>
-        </div>
-      )}
-      {staleProject && project && (
-        <p role="alert" className="app-error">
-          Work defaults changed.{' '}
-          <Button onClick={usePersonalDefaults}>Use current defaults</Button>{' '}
-          <Button onClick={customizeWork}>
-            Keep these choices for this Work
-          </Button>
-        </p>
-      )}
-      {staleProject && !project && (
-        <p role="alert" className="app-error">
-          Work defaults are disabled. Your goal and choices are preserved.{' '}
-          <Button onClick={customizeWork}>
-            Keep these choices for this Work
-          </Button>
-        </p>
-      )}
-      {delegating &&
-        roomId &&
-        (!contextReady || !defaults) &&
-        !settings.error && <p role="status">Loading work settings…</p>}
-      {delegating && settings.error && (
-        <p className="app-error" role="alert">
-          {settings.error}{' '}
-          <Button onClick={() => void settings.retry()}>
-            Retry work settings
-          </Button>
-          {values.policyId && (
-            <Button onClick={() => edit({ policyId: '' })}>
-              Clear follow-up rule
-            </Button>
-          )}
-        </p>
-      )}
+      <WorkDelegationSection
+        delegating={delegating}
+        roomId={roomId}
+        contextReady={contextReady}
+        defaults={defaults}
+        project={project}
+        staleProject={staleProject}
+        usesProject={usesProject}
+        settingsModeId={settingsModeId}
+        startNoticeId={startNoticeId}
+        disabled={disabled}
+        members={members}
+        participants={participants}
+        first={first}
+        values={values}
+        execution={execution}
+        blockedStart={blockedStart}
+        incompleteGitHub={incompleteGitHub}
+        selectedPolicy={selectedPolicy}
+        settingsError={settings.error}
+        onRetrySettings={() => void settings.retry()}
+        onUsePersonalDefaults={usePersonalDefaults}
+        onCustomizeWork={customizeWork}
+        onEdit={edit}
+        onDeliveryReady={setDeliveryReady}
+      />
       {!collapsed && roomId && (
         <WorkCreationOptions
           delegating={delegating}
@@ -528,58 +422,22 @@ function WorkFields({
       )}
       {operation.feedback}
       {!collapsed && (
-        <footer className="work-create-actions">
-          {!roomId && <span>Choose a Room to continue.</span>}
-          {roomId && !delegating && !sourceMessage && !sourceEvent && (
-            <span>
-              For recurring AI work, choose Keep track, then Schedule AI.
-            </span>
-          )}
-          {delegating && (
-            <span id={recordNoticeId}>
-              {values.policyId
-                ? 'Keep track allows this rule to start future work automatically.'
-                : 'Keep track saves the goal without starting an Agent.'}
-            </span>
-          )}
-          <div className="app-actions">
-            {compact && (
-              <Button
-                variant="text"
-                disabled={disabled}
-                onClick={() => setExpanded(false)}
-              >
-                Collapse
-              </Button>
-            )}
-            <Button
-              type={delegating ? 'button' : 'submit'}
-              primary={!delegating || showStartNotice}
-              disabled={!canRecord}
-              aria-describedby={delegating ? recordNoticeId : undefined}
-              onClick={
-                delegating
-                  ? (event) => {
-                      if (event.currentTarget.form?.reportValidity())
-                        create(false);
-                    }
-                  : undefined
-              }
-            >
-              {operation.busy && !delegating ? 'Saving…' : 'Keep track'}
-            </Button>
-            {delegating && (
-              <Button
-                type="submit"
-                primary={!showStartNotice}
-                disabled={!canStart}
-                aria-describedby={showStartNotice ? startNoticeId : undefined}
-              >
-                {operation.busy ? 'Saving…' : 'Start work'}
-              </Button>
-            )}
-          </div>
-        </footer>
+        <WorkFormFooter
+          roomId={roomId}
+          delegating={delegating}
+          hasSource={Boolean(sourceMessage || sourceEvent)}
+          hasPolicy={Boolean(values.policyId)}
+          recordNoticeId={recordNoticeId}
+          startNoticeId={startNoticeId}
+          showStartNotice={showStartNotice}
+          compact={compact}
+          disabled={disabled}
+          canRecord={canRecord}
+          canStart={canStart}
+          busy={operation.busy}
+          onCollapse={() => setExpanded(false)}
+          onRecord={() => create(false)}
+        />
       )}
     </form>
   );

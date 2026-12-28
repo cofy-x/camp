@@ -1,24 +1,25 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button, Checkbox } from '@cofy-x/camp-platinum';
+import { request } from '../../shared/api/http';
 import { useRevealInvalidInDetails } from '../../shared/hooks/useRevealInvalidInDetails';
-import { Button, Checkbox, Select } from '@cofy-x/camp-platinum';
-import { usePrivateDraft } from '../../team/usePrivateDraft';
+import { useRead } from '../../shared/reads/useRead';
 import { useAccount } from '../../team/AuthContext';
 import { DraftRecovery } from '../../team/DraftRecovery';
-import { request } from '../../shared/api/http';
-import { useRead } from '../../shared/reads/useRead';
+import { usePrivateDraft } from '../../team/usePrivateDraft';
 import { useRecordedOperation } from '../../team/useRecordedOperation';
-import type { Agent } from '../workspace/api';
 import type { AutomationPolicy } from '../automation/api';
 import type { GitHubSource } from '../github/api';
-import type {
-  GitHubDeliverySpec,
-  GitHubRepository,
-} from '../github-delivery/api';
-import { GitHubDeliveryChooser } from '../github-delivery/GitHubDeliveryChooser';
-import { workAgentSummary, WorkParticipants } from './WorkGrant';
-import { WorkBudgetEditor } from './WorkBudgetEditor';
-import { useWorkDefaults } from './useWorkDefaults';
+import type { GitHubRepository } from '../github-delivery/api';
+import type { Agent } from '../workspace/api';
 import type { ProjectSettings as Settings } from './api';
+import { canonicalJSON } from './creationDraft';
+import {
+  DefaultSection,
+  ProjectDeliverySection,
+} from './ProjectDeliverySection';
+import { useWorkDefaults } from './useWorkDefaults';
+import { WorkBudgetEditor } from './WorkBudgetEditor';
+import { workAgentSummary, WorkParticipants } from './WorkGrant';
 import './project-settings.css';
 
 type Receipt = { kind: string; settings?: Settings };
@@ -84,7 +85,7 @@ export function ProjectSettings({
         setConfirmed((current) =>
           !current || accepted.revision > current.revision ? accepted : current,
         );
-        if (JSON.stringify(draft.getValue()) === submitted.current)
+        if (canonicalJSON(draft.getValue()) === submitted.current)
           draft.setValue(null);
       }
       void read.retry();
@@ -150,7 +151,9 @@ export function ProjectSettings({
       : useGitHub && !github
         ? 'Choose a repository or switch delivery to Room files.'
         : '';
-  const savedConnectionIssue = github && repositories.data && !repositoryReady;
+  const savedConnectionIssue = Boolean(
+    github && repositories.data && !repositoryReady,
+  );
   const saveBlocked =
     operation.blocked ||
     Boolean(draft.error) ||
@@ -160,7 +163,7 @@ export function ProjectSettings({
         Boolean(github && !repositoryReady) ||
         ruleChanged));
   const unsaved =
-    draft.value !== null && JSON.stringify(value) !== JSON.stringify(saved);
+    draft.value !== null && canonicalJSON(value) !== canonicalJSON(saved);
   const canSave = !saveBlocked && (!saved || unsaved);
   const showScope = canSave && value.enabled;
   const saveStatus = showScope
@@ -185,7 +188,7 @@ export function ProjectSettings({
         event.preventDefault();
         if (!canSave) return;
         const frozen = { ...value };
-        submitted.current = JSON.stringify(draft.getValue());
+        submitted.current = canonicalJSON(draft.getValue());
         void operation.run((requestId) =>
           request<Receipt>(`/rooms/${roomId}/project-settings`, {
             method: 'POST',
@@ -248,168 +251,30 @@ export function ProjectSettings({
                     </p>
                   )}
                 </DefaultSection>
-                <DefaultSection
+                <ProjectDeliverySection
                   group={sectionGroup}
-                  title="Delivery"
+                  value={value}
+                  members={members}
+                  rules={rules}
+                  selectedRule={selectedRule}
+                  currentRule={currentRule}
+                  ruleChanged={ruleChanged}
+                  useGitHub={useGitHub}
+                  github={github}
+                  repository={repository}
+                  repositoriesLoaded={Boolean(repositories.data)}
+                  repositoriesError={repositories.error}
+                  sources={sources.data?.sources}
+                  sourcesError={sources.error}
+                  completionOpen={completionOpen}
+                  deliveryIssue={deliveryIssue}
+                  savedConnectionIssue={savedConnectionIssue}
                   onOpenChange={setCompletionOpen}
-                  summary={
-                    <>
-                      <span>
-                        {completionLabels[value.completionMode]} ·{' '}
-                        {github
-                          ? deliverySummary(github, repository)
-                          : useGitHub
-                            ? 'Choose a GitHub repository'
-                            : 'Room files'}
-                      </span>
-                      {selectedRule && currentRule && (
-                        <span className="project-setting-context">
-                          Automatic delivery from{' '}
-                          {ruleSourceLabel(selectedRule, sources.data?.sources)}
-                        </span>
-                      )}
-                    </>
-                  }
-                >
-                  <div className="project-settings-completion-fields">
-                    <Select
-                      label="Completion"
-                      value={value.completionMode}
-                      onChange={(event) =>
-                        edit({
-                          completionMode: event.target
-                            .value as Settings['completionMode'],
-                        })
-                      }
-                    >
-                      <option value="automatic">
-                        {completionLabels.automatic}
-                      </option>
-                      <option value="human">{completionLabels.human}</option>
-                    </Select>
-                    <Select
-                      label="Destination"
-                      value={useGitHub ? 'github' : 'room'}
-                      onChange={(event) => {
-                        const nextGitHub = event.target.value === 'github';
-                        setChoosingGitHub(nextGitHub);
-                        if (!nextGitHub && (github || value.ruleId))
-                          edit({
-                            githubDelivery: undefined,
-                            ruleId: '',
-                            ruleRevision: undefined,
-                          });
-                      }}
-                    >
-                      <option value="room">Room files</option>
-                      <option value="github">GitHub</option>
-                    </Select>
-                  </div>
-                  {useGitHub && (completionOpen || github) && (
-                    <GitHubDeliveryChooser
-                      value={github}
-                      onChange={(githubDelivery) =>
-                        edit({
-                          githubDelivery,
-                          ...(!githubDelivery
-                            ? { ruleId: '', ruleRevision: undefined }
-                            : {}),
-                        })
-                      }
-                    />
-                  )}
-                  {github && (rules.length > 0 || value.ruleId) && (
-                    <Select
-                      label="Allow delivery from this rule"
-                      value={ruleChanged ? 'saved-rule' : (value.ruleId ?? '')}
-                      onChange={(event) => {
-                        const rule = rules.find(
-                          (item) => item.id === event.target.value,
-                        );
-                        edit({
-                          ruleId: rule?.id ?? '',
-                          ruleRevision: rule?.revision,
-                        });
-                      }}
-                    >
-                      <option value="">Only work I start</option>
-                      {rules.map((rule) => (
-                        <option
-                          key={rule.id}
-                          value={rule.id}
-                          disabled={rule.sourceId !== 'room' && !sources.data}
-                        >
-                          {ruleSourceLabel(rule, sources.data?.sources)}
-                        </option>
-                      ))}
-                      {ruleChanged && (
-                        <option value="saved-rule" disabled>
-                          {selectedRule
-                            ? 'Saved rule changed'
-                            : 'Saved rule unavailable'}
-                        </option>
-                      )}
-                    </Select>
-                  )}
-                  {value.ruleId && (
-                    <p>
-                      Future matching events may execute and deliver within this
-                      rule’s existing limits.
-                    </p>
-                  )}
-                  {selectedRule && (
-                    <details className="p9-disclosure">
-                      <summary>Rule scope</summary>
-                      <p>
-                        {selectedRule.participantAgentIds
-                          .map(
-                            (id) =>
-                              members.find((member) => member.id === id)
-                                ?.name ?? 'Unavailable Agent',
-                          )
-                          .join(', ')}{' '}
-                        · {selectedRule.maxTurns} turns ·{' '}
-                        {selectedRule.maxModelRequests} requests per task ·{' '}
-                        {selectedRule.dailyTasks} tasks per day
-                      </p>
-                      <pre>{selectedRule.rules}</pre>
-                    </details>
-                  )}
-                </DefaultSection>
-                <div className="project-settings-delivery-issues">
-                  {deliveryIssue && (
-                    <p className="app-error" role="alert">
-                      {deliveryIssue}
-                    </p>
-                  )}
-                  {repositories.error ? (
-                    <p className="app-error" role="alert">
-                      {repositories.error}{' '}
-                      <Button onClick={() => void repositories.refresh()}>
-                        Retry repositories
-                      </Button>
-                    </p>
-                  ) : savedConnectionIssue ? (
-                    <p className="app-error" role="alert">
-                      Review the repository connection under Delivery.
-                    </p>
-                  ) : github && !repositories.data ? (
-                    <p role="status">Checking delivery settings…</p>
-                  ) : null}
-                  {sources.error && (
-                    <p className="app-error" role="alert">
-                      {sources.error}{' '}
-                      <Button onClick={() => void sources.refresh()}>
-                        Retry source names
-                      </Button>
-                    </p>
-                  )}
-                  {ruleChanged && (
-                    <p className="app-error" role="alert">
-                      Review the saved rule or choose Only work I start.
-                    </p>
-                  )}
-                </div>
+                  onChoosingGitHubChange={setChoosingGitHub}
+                  onEdit={edit}
+                  onRetryRepositories={() => void repositories.refresh()}
+                  onRetrySources={() => void sources.refresh()}
+                />
                 <DefaultSection
                   group={sectionGroup}
                   title="Allowance"
@@ -460,66 +325,4 @@ export function ProjectSettings({
       </footer>
     </form>
   );
-}
-
-function DefaultSection({
-  group,
-  title,
-  summary,
-  children,
-  keepValue = false,
-  onOpenChange,
-}: {
-  group: string;
-  title: string;
-  summary: ReactNode;
-  children: ReactNode;
-  keepValue?: boolean;
-  onOpenChange?: (open: boolean) => void;
-}) {
-  return (
-    <details
-      name={group}
-      className="project-setting-section"
-      data-keep-value={keepValue}
-      onToggle={(event) => {
-        if (event.target === event.currentTarget)
-          onOpenChange?.(event.currentTarget.open);
-      }}
-    >
-      <summary>
-        <span className="project-setting-title">{title}</span>
-        <span className="project-setting-value">{summary}</span>
-      </summary>
-      <div className="project-setting-controls">{children}</div>
-    </details>
-  );
-}
-
-const completionLabels = {
-  automatic: 'When the goal is met',
-  human: "I'll confirm",
-};
-
-function deliverySummary(
-  value: GitHubDeliverySpec,
-  repository?: GitHubRepository,
-) {
-  const destination = repository
-    ? `${repository.private ? 'Private' : 'Public'} ${repository.repository}`
-    : 'GitHub repository';
-  const action =
-    value.mode === 'pr'
-      ? 'Open pull request'
-      : value.mode === 'merge'
-        ? 'Merge after CI'
-        : `Merge and release ${value.versionLine ? `${value.versionLine}.x from package.json` : (value.tag ?? '')} after CI`;
-  return `${destination} · ${value.baseBranch} · ${action}${value.maxRepairs ? ` · Up to ${value.maxRepairs} automatic repair${value.maxRepairs === 1 ? '' : 's'}` : ''}`;
-}
-
-function ruleSourceLabel(rule: AutomationPolicy, sources: GitHubSource[] = []) {
-  if (rule.sourceId === 'room') return 'Room discussion';
-  const source = sources.find((item) => item.id === rule.sourceId);
-  if (!source) return 'External event source';
-  return source.enabled ? source.repository : `${source.repository} (disabled)`;
 }

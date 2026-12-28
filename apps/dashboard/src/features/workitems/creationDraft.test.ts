@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { matchesCreationDraft, recordingInput } from './creationDraft';
+import {
+  canonicalJSON,
+  matchesCreationDraft,
+  recordingInput,
+} from './creationDraft';
 import { initialWorkBudget, workParticipants } from './workSettings';
 
 describe('Work participants', () => {
@@ -45,6 +49,25 @@ describe('creation draft cleanup', () => {
         snapshot,
       ),
     ).toBe(true);
+  });
+
+  it('produces identical canonical JSON for nested objects with reordered keys', () => {
+    const first = {
+      roomId: 'room-1',
+      enabled: true,
+      budget: { maxTasks: 4, maxModelRequests: 20, maxActions: 8 },
+      githubDelivery: { mode: 'pr', baseBranch: 'main', connectionId: 'gh-1' },
+    };
+    const reordered = {
+      githubDelivery: { connectionId: 'gh-1', baseBranch: 'main', mode: 'pr' },
+      enabled: true,
+      budget: { maxActions: 8, maxModelRequests: 20, maxTasks: 4 },
+      roomId: 'room-1',
+    };
+    expect(canonicalJSON(first)).toBe(canonicalJSON(reordered));
+    expect(canonicalJSON(first)).not.toBe(
+      canonicalJSON({ ...reordered, enabled: false }),
+    );
   });
 
   it('preserves a newer draft even when its goal has not changed', () => {
