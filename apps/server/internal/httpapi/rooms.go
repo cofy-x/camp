@@ -70,7 +70,15 @@ func (a *API) runtime(w http.ResponseWriter) bool {
 	return true
 }
 func queryCursor(w http.ResponseWriter, r *http.Request, key string) (int64, bool) {
-	v := r.URL.Query().Get(key)
+	values := r.URL.Query()[key]
+	if len(values) == 0 {
+		return 0, true
+	}
+	if len(values) > 1 {
+		writeError(w, 400, "invalid_cursor", "Use a nonnegative numeric cursor.")
+		return 0, false
+	}
+	v := values[0]
 	if v == "" {
 		return 0, true
 	}
@@ -82,7 +90,7 @@ func queryCursor(w http.ResponseWriter, r *http.Request, key string) (int64, boo
 	return n, true
 }
 func (a *API) roomRoutes(mux *http.ServeMux) {
-	register := func(route string, h http.HandlerFunc) { mux.HandleFunc(route, a.authorizeRoute(route, h)) }
+	register := func(route string, h http.HandlerFunc) { a.handle(mux, route, h) }
 	register("GET /api/workspace/status", func(w http.ResponseWriter, r *http.Request) {
 		if !a.runtime(w) {
 			return
@@ -191,7 +199,7 @@ func (a *API) roomRoutes(mux *http.ServeMux) {
 		v, e := a.store.GetResource(r.Context(), r.PathValue("id"))
 		a.respond(w, r, map[string]any{"resource": v}, e)
 	})
-	register("POST /api/resources", func(w http.ResponseWriter, r *http.Request) {
+	a.handleAdmin(mux, "POST /api/resources", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Name        string          `json:"name"`
 			Path        string          `json:"path"`
@@ -208,7 +216,7 @@ func (a *API) roomRoutes(mux *http.ServeMux) {
 		v, e := a.rooms.ImportResource(r.Context(), in.Name, resolved, in.Environment)
 		a.respond(w, r, map[string]any{"resource": v}, e)
 	})
-	register("PATCH /api/resources/{id}", a.updateResource)
+	a.handleAdmin(mux, "PATCH /api/resources/{id}", a.updateResource)
 	register("GET /api/resources/{id}/archive", a.resourceArchive)
 	register("GET /api/resources/{id}/files", func(w http.ResponseWriter, r *http.Request) {
 		if !a.runtime(w) {
@@ -250,14 +258,13 @@ func (a *API) roomRoutes(mux *http.ServeMux) {
 		message, err := a.store.GetRunReply(r.Context(), r.PathValue("id"))
 		a.respond(w, r, map[string]any{"message": message}, err)
 	})
-	register("POST /api/runs/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
-		var in struct{}
-		if !decode(w, r, &in, 1024) || !a.runtime(w) {
+	register("POST /api/runs/{id}/cancel", a.authorizeRunCancel(func(w http.ResponseWriter, r *http.Request) {
+		if !decodeEmpty(w, r) || !a.runtime(w) {
 			return
 		}
 		v, e := a.rooms.Cancel(r.Context(), r.PathValue("id"))
 		a.respond(w, r, map[string]any{"run": v}, e)
-	})
+	}))
 	register("GET /api/runs/{id}/activity", a.runActivity)
 	register("GET /api/runs/{id}/events", func(w http.ResponseWriter, r *http.Request) {
 		after, ok := queryCursor(w, r, "after")

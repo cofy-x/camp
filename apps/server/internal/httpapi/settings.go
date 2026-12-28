@@ -54,6 +54,9 @@ func (a *API) settingsRoutes(mux *http.ServeMux) {
 		a.settingsRespond(w, r, value, err)
 	})
 	register("POST /api/settings/models/test", func(w http.ResponseWriter, r *http.Request) {
+		if !decodeEmpty(w, r) {
+			return
+		}
 		value, err := a.settings.TestModelConnection(r.Context())
 		a.settingsRespond(w, r, value, err)
 	})

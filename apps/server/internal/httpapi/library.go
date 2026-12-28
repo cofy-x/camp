@@ -8,7 +8,7 @@ import (
 
 func (a *API) EnableLibrary(service *library.Service) { a.library = service }
 func (a *API) libraryRoutes(mux *http.ServeMux) {
-	register := func(route string, h http.HandlerFunc) { mux.HandleFunc(route, a.authorizeRoute(route, h)) }
+	register := func(route string, h http.HandlerFunc) { a.handle(mux, route, h) }
 	register("GET /api/library", func(w http.ResponseWriter, r *http.Request) {
 		files, err := a.store.LibraryResources(r.Context())
 		if err != nil {

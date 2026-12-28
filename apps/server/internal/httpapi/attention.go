@@ -8,7 +8,7 @@ import (
 
 func (a *API) attentionRoutes(mux *http.ServeMux) {
 	const route = "GET /api/attention"
-	mux.HandleFunc(route, a.authorizeRoute(route, func(w http.ResponseWriter, r *http.Request) {
+	a.handle(mux, route, func(w http.ResponseWriter, r *http.Request) {
 		allowed := map[string]bool{"roomId": true, "kind": true, "cursor": true, "limit": true}
 		for key, values := range r.URL.Query() {
 			if !allowed[key] || len(values) != 1 || (key == "kind" && values[0] == "") {
@@ -27,5 +27,5 @@ func (a *API) attentionRoutes(mux *http.ServeMux) {
 		query := r.URL.Query()
 		page, err := a.store.Attention(r.Context(), storage.AttentionOptions{RoomID: query.Get("roomId"), Kind: query.Get("kind"), Cursor: query.Get("cursor"), Limit: int(limit)})
 		a.respond(w, r, page, err)
-	}))
+	})
 }

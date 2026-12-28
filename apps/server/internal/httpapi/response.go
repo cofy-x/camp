@@ -55,38 +55,134 @@ func publicError(err error) (code, message string) {
 	}
 }
 
+var errorStatusByCode = map[string]int{
+	"invalid_repository":   http.StatusBadRequest,
+	"invalid_delivery":     http.StatusBadRequest,
+	"invalid_project":      http.StatusBadRequest,
+	"invalid_memory":       http.StatusBadRequest,
+	"invalid_work_item":    http.StatusBadRequest,
+	"invalid_subscription": http.StatusBadRequest,
+	"invalid_source":       http.StatusBadRequest,
+	"invalid_page":         http.StatusBadRequest,
+	"invalid_avatar":       http.StatusBadRequest,
+	"invalid_task":         http.StatusBadRequest,
+	"invalid_intent":       http.StatusBadRequest,
+	"invalid_review":       http.StatusBadRequest,
+	"invalid_team":         http.StatusBadRequest,
+	"invalid_user":         http.StatusBadRequest,
+	"invalid_password":     http.StatusBadRequest,
+	"invalid_invite":       http.StatusBadRequest,
+	"invalid_draft":        http.StatusBadRequest,
+	"invalid_cursor":       http.StatusBadRequest,
+	"invalid_runner":       http.StatusBadRequest,
+	"invalid_import":       http.StatusBadRequest,
+	"invalid_artifact":     http.StatusBadRequest,
+	"invalid_command":      http.StatusBadRequest,
+	"invalid_lease":        http.StatusBadRequest,
+	"invalid_result":       http.StatusBadRequest,
+	"invalid_wallpaper":    http.StatusBadRequest,
+	"invalid_message":      http.StatusBadRequest,
+	"invalid_client":       http.StatusBadRequest,
+	"invalid_layout":       http.StatusBadRequest,
+	"invalid_run":          http.StatusBadRequest,
+	"invalid_event":        http.StatusBadRequest,
+	"invalid_room":         http.StatusBadRequest,
+	"invalid_agent":        http.StatusBadRequest,
+	"invalid_resource":     http.StatusBadRequest,
+	"invalid_reference":    http.StatusBadRequest,
+	"invalid_upload":       http.StatusBadRequest,
+
+	"invalid_credentials": http.StatusUnauthorized,
+	"unauthenticated":     http.StatusUnauthorized,
+
+	"forbidden":        http.StatusForbidden,
+	"runner_forbidden": http.StatusForbidden,
+	"owner_disabled":   http.StatusForbidden,
+
+	"not_found": http.StatusNotFound,
+
+	"repository_exists":           http.StatusConflict,
+	"repository_limit":            http.StatusConflict,
+	"repository_identity_changed": http.StatusConflict,
+	"delivery_source_changed":     http.StatusConflict,
+	"source_conflict":             http.StatusConflict,
+	"event_decided":               http.StatusConflict,
+	"profile_conflict":            http.StatusConflict,
+	"username_conflict":           http.StatusConflict,
+	"setup_complete":              http.StatusConflict,
+	"last_admin":                  http.StatusConflict,
+	"work_item_finished":          http.StatusConflict,
+	"work_budget_exhausted":       http.StatusConflict,
+	"task_pagination_required":    http.StatusConflict,
+	"task_finished":               http.StatusConflict,
+	"task_busy":                   http.StatusConflict,
+	"task_budget_exhausted":       http.StatusConflict,
+	"invalid_task_recovery":       http.StatusConflict,
+	"question_answered":           http.StatusConflict,
+	"review_conflict":             http.StatusConflict,
+	"review_finished":             http.StatusConflict,
+	"name_conflict":               http.StatusConflict,
+	"unavailable":                 http.StatusConflict,
+	"revision_conflict":           http.StatusConflict,
+	"resource_busy":               http.StatusConflict,
+	"work_expired":                http.StatusConflict,
+	"connection":                  http.StatusConflict,
+	"repository_changed":          http.StatusConflict,
+	"project_changed":             http.StatusConflict,
+	"rule_changed":                http.StatusConflict,
+	"source_changed":              http.StatusConflict,
+	"agent_changed":               http.StatusConflict,
+	"repair_unavailable":          http.StatusConflict,
+	"daily_task_limit":            http.StatusConflict,
+	"run_finished":                http.StatusConflict,
+	"request_conflict":            http.StatusConflict,
+	"request_cancelled":           http.StatusConflict,
+	"run_busy":                    http.StatusConflict,
+	"agent_unavailable":           http.StatusConflict,
+	"resource_conflict":           http.StatusConflict,
+	"runner_required":             http.StatusConflict,
+	"runner_unavailable":          http.StatusConflict,
+	"runner_revision_conflict":    http.StatusConflict,
+	"runner_storage_changed":      http.StatusConflict,
+	"source_unavailable":          http.StatusConflict,
+	"runner_mismatch":             http.StatusConflict,
+	"attempt_conflict":            http.StatusConflict,
+	"attempt_expired":             http.StatusConflict,
+	"attempt_finished":            http.StatusConflict,
+	"event_sequence_gap":          http.StatusConflict,
+	"stale_attempt":               http.StatusConflict,
+	"stale_connection":            http.StatusConflict,
+	"stale_lease":                 http.StatusConflict,
+	"run_cancelled":               http.StatusConflict,
+	"import_expired":              http.StatusConflict,
+	"import_finished":             http.StatusConflict,
+
+	"text_too_large": http.StatusRequestEntityTooLarge,
+	"file_too_large": http.StatusRequestEntityTooLarge,
+
+	"execution_unavailable": http.StatusServiceUnavailable,
+}
+
 // errorStatus keeps protocol choices at the HTTP boundary. Unknown errors
 // remain internal failures until their public response has been defined here.
 func errorStatus(code string) int {
-	switch code {
-	case "invalid_repository", "invalid_delivery", "invalid_project", "invalid_memory", "invalid_work_item", "invalid_subscription", "invalid_source", "invalid_page", "invalid_avatar", "invalid_task", "invalid_intent", "invalid_review", "invalid_team", "invalid_user", "invalid_password", "invalid_invite", "invalid_draft", "invalid_cursor",
-		"invalid_runner", "invalid_import", "invalid_artifact", "invalid_command", "invalid_lease", "invalid_result":
-		return http.StatusBadRequest
-	case "invalid_credentials", "unauthenticated":
-		return http.StatusUnauthorized
-	case "forbidden", "runner_forbidden", "owner_disabled":
-		return http.StatusForbidden
-	case "repository_exists", "repository_limit", "repository_identity_changed", "delivery_source_changed", "source_conflict", "event_decided", "profile_conflict", "username_conflict", "setup_complete", "last_admin":
-		return http.StatusConflict
-	case "invalid_wallpaper", "invalid_message",
-		"invalid_client", "invalid_layout", "invalid_run", "invalid_event",
-		"invalid_room", "invalid_agent", "invalid_resource", "invalid_reference", "invalid_upload":
-		return http.StatusBadRequest
-	case "not_found":
-		return http.StatusNotFound
-	case "work_item_finished", "work_budget_exhausted", "task_pagination_required", "task_finished", "task_busy", "task_budget_exhausted", "invalid_task_recovery", "question_answered", "review_conflict", "review_finished", "name_conflict", "unavailable", "revision_conflict", "resource_busy",
-		"work_expired", "connection", "repository_changed", "project_changed", "rule_changed", "source_changed", "agent_changed", "repair_unavailable", "daily_task_limit",
-		"run_finished", "request_conflict", "request_cancelled", "run_busy", "agent_unavailable", "resource_conflict",
-		"runner_required", "runner_unavailable", "runner_revision_conflict", "runner_storage_changed", "source_unavailable", "runner_mismatch",
-		"attempt_conflict", "attempt_expired", "attempt_finished", "event_sequence_gap", "stale_attempt", "stale_connection", "stale_lease", "run_cancelled", "import_expired", "import_finished":
-		return http.StatusConflict
-	case "execution_unavailable":
-		return http.StatusServiceUnavailable
-	case "text_too_large", "file_too_large":
-		return http.StatusRequestEntityTooLarge
-	default:
-		return http.StatusInternalServerError
+	if status, ok := errorStatusByCode[code]; ok {
+		return status
 	}
+	return http.StatusInternalServerError
+}
+
+func writeJSONAttachment(w http.ResponseWriter, filename string, raw []byte) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
+}
+
+func decodeEmpty(w http.ResponseWriter, r *http.Request) bool {
+	var in struct{}
+	return decode(w, r, &in, 1024)
 }
 
 func (a *API) respond(w http.ResponseWriter, r *http.Request, value any, err error) {

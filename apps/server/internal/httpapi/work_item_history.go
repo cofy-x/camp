@@ -4,7 +4,7 @@ import "net/http"
 
 func (a *API) workItemHistoryRoutes(mux *http.ServeMux) {
 	const route = "GET /api/work-items/{id}/history/{kind}"
-	mux.HandleFunc(route, a.authorizeRoute(route, func(w http.ResponseWriter, r *http.Request) {
+	a.handle(mux, route, func(w http.ResponseWriter, r *http.Request) {
 		if len(r.URL.Query()["cursor"]) > 1 {
 			writeError(w, 400, "invalid_page", "Provide one work item history cursor.")
 			return
@@ -19,5 +19,5 @@ func (a *API) workItemHistoryRoutes(mux *http.ServeMux) {
 		}
 		page, err := a.store.WorkItemHistory(r.Context(), r.PathValue("id"), r.PathValue("kind"), r.URL.Query().Get("cursor"), int(limit))
 		a.respond(w, r, page, err)
-	}))
+	})
 }

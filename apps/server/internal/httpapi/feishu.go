@@ -2,8 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"io"
-	"mime"
 	"net/http"
 	"time"
 
@@ -21,7 +19,7 @@ func (a *API) feishuRoutes(mux *http.ServeMux) {
 		a.hooks = http.NewServeMux()
 	}
 	a.hooks.HandleFunc("POST /api/hooks/feishu/{id}", a.feishuDelivery)
-	register := func(route string, h http.HandlerFunc) { mux.HandleFunc(route, a.authorizeRoute(route, h)) }
+	register := func(route string, h http.HandlerFunc) { a.handle(mux, route, h) }
 	register("GET /api/rooms/{id}/feishu-sources", func(w http.ResponseWriter, r *http.Request) {
 		sources, err := a.store.ListFeishuSources(r.Context(), r.PathValue("id"))
 		a.respond(w, r, map[string]any{"sources": sources}, err)
@@ -80,11 +78,7 @@ func (a *API) feishuRoutes(mux *http.ServeMux) {
 			a.fail(w, r, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="feishu-event.json"`)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(raw)
+		writeJSONAttachment(w, "feishu-event.json", raw)
 	})
 }
 
@@ -102,38 +96,18 @@ func (a *API) saveFeishuCredentials(w http.ResponseWriter, r *http.Request, toke
 }
 
 func (a *API) feishuDelivery(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	if !a.allowTransport(w, r) {
-		return
-	}
-	for _, header := range []string{"Cookie", "Origin", "Authorization"} {
-		if len(r.Header.Values(header)) != 0 {
-			writeError(w, 403, "invalid_webhook", "Use Feishu webhook authentication without browser credentials.")
-			return
-		}
-	}
-	if a.feishuCredentials == nil {
-		writeError(w, 503, "settings_unavailable", "Feishu webhook credentials are not initialized.")
-		return
-	}
-	if len(r.Header.Values("Content-Type")) != 1 {
-		writeError(w, 400, "invalid_webhook", "Provide one JSON content type.")
-		return
-	}
-	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" {
-		writeError(w, 415, "invalid_webhook", "Use application/json deliveries.")
-		return
-	}
-	for _, header := range []string{"X-Lark-Request-Timestamp", "X-Lark-Request-Nonce", "X-Lark-Signature"} {
-		if len(r.Header.Values(header)) > 1 {
-			writeError(w, 400, "invalid_webhook", "Provide at most one Feishu signature header of each kind.")
-			return
-		}
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, feishuhooks.MaxPayloadBytes))
-	if err != nil {
-		writeError(w, 413, "invalid_webhook", "The encrypted webhook payload must fit within 1 MiB.")
+	body, ok := a.readWebhookRequest(w, r, webhookRequestOptions{
+		Initialized:              a.feishuCredentials != nil,
+		UninitializedMessage:     "Feishu webhook credentials are not initialized.",
+		BrowserCredentialMessage: "Use Feishu webhook authentication without browser credentials.",
+		RequiredSingleHeaders:    []string{"Content-Type"},
+		RequiredHeadersMessage:   "Provide one JSON content type.",
+		OptionalSingleHeaders:    []string{"X-Lark-Request-Timestamp", "X-Lark-Request-Nonce", "X-Lark-Signature"},
+		OptionalHeadersMessage:   "Provide at most one Feishu signature header of each kind.",
+		MaxBytes:                 feishuhooks.MaxPayloadBytes,
+		TooLargeMessage:          "The encrypted webhook payload must fit within 1 MiB.",
+	})
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)

@@ -12,7 +12,7 @@ func (a *API) EnableAutomation(credentials *configuration.GitHubCredentials) {
 	a.commentCredentials = credentials
 }
 func (a *API) automationRoutes(mux *http.ServeMux) {
-	register := func(route string, h http.HandlerFunc) { mux.HandleFunc(route, a.authorizeRoute(route, h)) }
+	register := func(route string, h http.HandlerFunc) { a.handle(mux, route, h) }
 	register("GET /api/rooms/{id}/automation-policies", func(w http.ResponseWriter, r *http.Request) {
 		p, e := a.store.AutomationPolicies(r.Context(), r.PathValue("id"))
 		a.respond(w, r, map[string]any{"policies": p}, e)

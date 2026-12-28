@@ -227,36 +227,61 @@ func (a *API) authRoutes(mux *http.ServeMux) {
 		a.write(w, 200, map[string]bool{"ok": true})
 	})
 }
-func (a *API) authorizeRoute(route string, next http.HandlerFunc) http.HandlerFunc {
+func (a *API) handle(mux *http.ServeMux, route string, next http.HandlerFunc) {
+	mux.HandleFunc(route, a.authorize(next))
+}
+
+func (a *API) handleAdmin(mux *http.ServeMux, route string, next http.HandlerFunc) {
+	mux.HandleFunc(route, a.authorize(func(w http.ResponseWriter, r *http.Request) {
+		if a.team != nil {
+			u, ok := storage.UserFromContext(r.Context())
+			if !ok || u.Role != "admin" {
+				writeError(w, 403, "forbidden", "An administrator is required.")
+				return
+			}
+		}
+		next(w, r)
+	}))
+}
+
+func (a *API) authorize(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if a.team == nil {
 			localRoomHandler(next)(w, r)
 			return
 		}
-		u, ok := storage.UserFromContext(r.Context())
-		if !ok {
+		if _, ok := storage.UserFromContext(r.Context()); !ok {
 			writeError(w, 401, "unauthenticated", "Sign in to Camp.")
 			return
 		}
-		admin := route == "POST /api/resources" || route == "PATCH /api/resources/{id}"
-		if admin && u.Role != "admin" {
-			writeError(w, 403, "forbidden", "An administrator is required.")
-			return
-		}
-		if route == "POST /api/runs/{id}/cancel" && u.Role != "admin" {
-			run, e := a.store.GetRun(r.Context(), r.PathValue("id"))
-			if e != nil {
-				a.fail(w, r, e)
+		next(w, r)
+	}
+}
+
+func (a *API) authorizeRunCancel(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if a.team != nil {
+			u, ok := storage.UserFromContext(r.Context())
+			if !ok {
+				writeError(w, 401, "unauthenticated", "Sign in to Camp.")
 				return
 			}
-			if run.RequestedByUserID != u.ID {
-				writeError(w, 403, "forbidden", "You can cancel your own agent work.")
-				return
+			if u.Role != "admin" {
+				run, e := a.store.GetRun(r.Context(), r.PathValue("id"))
+				if e != nil {
+					a.fail(w, r, e)
+					return
+				}
+				if run.RequestedByUserID != u.ID {
+					writeError(w, 403, "forbidden", "You can cancel your own agent work.")
+					return
+				}
 			}
 		}
 		next(w, r)
 	}
 }
+
 func (a *API) admin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u, ok := storage.UserFromContext(r.Context())

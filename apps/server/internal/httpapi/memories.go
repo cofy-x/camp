@@ -8,7 +8,7 @@ import (
 )
 
 func (a *API) memoryRoutes(mux *http.ServeMux) {
-	register := func(route string, h http.HandlerFunc) { mux.HandleFunc(route, a.authorizeRoute(route, h)) }
+	register := func(route string, h http.HandlerFunc) { a.handle(mux, route, h) }
 	register("GET /api/rooms/{id}/memories", func(w http.ResponseWriter, r *http.Request) {
 		if len(r.URL.Query()["q"]) > 1 {
 			writeError(w, 400, "invalid_memory", "Provide one memory query.")

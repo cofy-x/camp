@@ -11,7 +11,7 @@ import (
 )
 
 func (a *API) workItemRoutes(mux *http.ServeMux) {
-	register := func(route string, h http.HandlerFunc) { mux.HandleFunc(route, a.authorizeRoute(route, h)) }
+	register := func(route string, h http.HandlerFunc) { a.handle(mux, route, h) }
 	register("POST /api/rooms/{id}/project-settings", func(w http.ResponseWriter, r *http.Request) {
 		var in orchestration.ProjectSettingsInput
 		if !decode(w, r, &in, 32<<10) {

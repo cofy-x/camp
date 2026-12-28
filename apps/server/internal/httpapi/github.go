@@ -2,8 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"io"
-	"mime"
 	"net/http"
 	"time"
 
@@ -19,7 +17,7 @@ func (a *API) githubRoutes(mux *http.ServeMux) {
 		a.hooks = http.NewServeMux()
 	}
 	a.hooks.HandleFunc("POST /api/hooks/github/{id}", a.githubDelivery)
-	register := func(route string, h http.HandlerFunc) { mux.HandleFunc(route, a.authorizeRoute(route, h)) }
+	register := func(route string, h http.HandlerFunc) { a.handle(mux, route, h) }
 	register("GET /api/rooms/{id}/github-sources", func(w http.ResponseWriter, r *http.Request) {
 		sources, err := a.store.ListGitHubSources(r.Context(), r.PathValue("id"))
 		a.respond(w, r, map[string]any{"sources": sources}, err)
@@ -115,11 +113,7 @@ func (a *API) githubRoutes(mux *http.ServeMux) {
 			a.fail(w, r, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="github-event.json"`)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.WriteHeader(200)
-		_, _ = w.Write(raw)
+		writeJSONAttachment(w, "github-event.json", raw)
 	})
 	register("POST /api/github-events/{id}/dismiss", func(w http.ResponseWriter, r *http.Request) {
 		var in storage.DismissGitHubEventInput
@@ -145,34 +139,16 @@ func (a *API) saveWebhookSecret(w http.ResponseWriter, r *http.Request, secret s
 }
 
 func (a *API) githubDelivery(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	if !a.allowTransport(w, r) {
-		return
-	}
-	for _, header := range []string{"Cookie", "Origin", "Authorization"} {
-		if len(r.Header.Values(header)) != 0 {
-			writeError(w, 403, "invalid_webhook", "Use signature authentication without browser credentials.")
-			return
-		}
-	}
-	if a.webhookSecrets == nil {
-		writeError(w, 503, "settings_unavailable", "Webhook credentials are not initialized.")
-		return
-	}
-	for _, header := range []string{"X-Hub-Signature-256", "X-GitHub-Delivery", "X-GitHub-Event", "Content-Type"} {
-		if len(r.Header.Values(header)) != 1 {
-			writeError(w, 400, "invalid_webhook", "Provide one signature, delivery GUID, event type and JSON content type.")
-			return
-		}
-	}
-	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" {
-		writeError(w, 415, "invalid_webhook", "Use application/json deliveries.")
-		return
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, githubhooks.MaxPayloadBytes))
-	if err != nil {
-		writeError(w, 413, "invalid_webhook", "The webhook payload must fit within 1 MiB.")
+	body, ok := a.readWebhookRequest(w, r, webhookRequestOptions{
+		Initialized:              a.webhookSecrets != nil,
+		UninitializedMessage:     "Webhook credentials are not initialized.",
+		BrowserCredentialMessage: "Use signature authentication without browser credentials.",
+		RequiredSingleHeaders:    []string{"X-Hub-Signature-256", "X-GitHub-Delivery", "X-GitHub-Event", "Content-Type"},
+		RequiredHeadersMessage:   "Provide one signature, delivery GUID, event type and JSON content type.",
+		MaxBytes:                 githubhooks.MaxPayloadBytes,
+		TooLargeMessage:          "The webhook payload must fit within 1 MiB.",
+	})
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)

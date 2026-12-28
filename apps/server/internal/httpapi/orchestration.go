@@ -8,7 +8,7 @@ import (
 
 func (a *API) orchestrationRoutes(mux *http.ServeMux) {
 	const route = "GET /api/rooms/{id}/orchestration"
-	mux.HandleFunc(route, a.authorizeRoute(route, func(w http.ResponseWriter, r *http.Request) {
+	a.handle(mux, route, func(w http.ResponseWriter, r *http.Request) {
 		after, _, ok := pageNumber(w, r, "after")
 		if !ok {
 			return
@@ -31,5 +31,5 @@ func (a *API) orchestrationRoutes(mux *http.ServeMux) {
 		}
 		page, err := a.store.OrchestrationPage(r.Context(), r.PathValue("id"), after, end, int(limit))
 		a.respond(w, r, page, err)
-	}))
+	})
 }
