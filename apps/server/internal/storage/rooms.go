@@ -506,21 +506,17 @@ func (s *Store) ListWorkspaceEvents(ctx context.Context, after int64) ([]Workspa
 // CreateRoomWithResource publishes the empty directory metadata and its room
 // atomically. The caller owns removal of filesystem artifacts after failure.
 func (s *Store) CreateRoomWithResource(ctx context.Context, room Room, resource Resource) (Room, error) {
-	return s.createRoomWithResource(ctx, room, resource, "", "")
+	return s.createRoomWithResource(ctx, room, resource, "", RoomCreateInput{})
 }
 
 // SaveRoomCreation publishes the submitted Room and its prepared resource,
 // recording a receipt bound to the submitted input when it carries a request ID.
 func (s *Store) SaveRoomCreation(ctx context.Context, input RoomCreateInput, resource Resource, defaultAgentID string) (Room, error) {
 	room := Room{Name: input.Name, Description: input.Description, DefaultAgentID: defaultAgentID}
-	hash := ""
-	if input.RequestID != "" {
-		hash = roomRequestHash("create", "", input)
-	}
-	return s.createRoomWithResource(ctx, room, resource, input.RequestID, hash)
+	return s.createRoomWithResource(ctx, room, resource, input.RequestID, input)
 }
 
-func (s *Store) createRoomWithResource(ctx context.Context, room Room, resource Resource, requestID, hash string) (Room, error) {
+func (s *Store) createRoomWithResource(ctx context.Context, room Room, resource Resource, requestID string, requestInput RoomCreateInput) (Room, error) {
 	if resource.ID == "" {
 		resource.ID = newID()
 	}
@@ -540,8 +536,14 @@ func (s *Store) createRoomWithResource(ctx context.Context, room Room, resource 
 	room.UpdatedAt = room.CreatedAt
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
+		hash := ""
 		if requestID != "" {
-			previous, found, err := findRoomRequest(ctx, q, requestID, hash)
+			var (
+				previous Room
+				found    bool
+				err      error
+			)
+			previous, found, hash, err = lookupRoomRequest(ctx, q, requestID, "create", "", requestInput)
 			if found || err != nil {
 				room = previous
 				return err

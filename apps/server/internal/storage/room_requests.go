@@ -22,70 +22,69 @@ type RoomRenameInput struct {
 	ExpectedUpdatedAt string
 }
 
-func roomRequestHash(kind, roomID string, input any) string {
-	raw, _ := json.Marshal([]any{kind, roomID, input})
-	return remoteHash(raw)
-}
-
-func findRoomRequest(ctx context.Context, q *sqlgen.Queries, requestID, hash string) (room Room, found bool, err error) {
+func lookupRoomRequest(ctx context.Context, q *sqlgen.Queries, requestID, kind, roomID string, input any) (room Room, found bool, hash string, err error) {
 	if actorID(ctx) == "" {
-		return room, false, problem("unauthenticated", "Sign in to manage Room requests.")
+		return room, false, "", problem("unauthenticated", "Sign in to manage Room requests.")
 	}
 	if err = requireActor(ctx, q, false); err != nil {
-		return room, false, err
+		return room, false, "", err
 	}
-	if !validText(requestID, 128, false) {
-		return room, false, problem("invalid_room", "Provide a stable Room request ID of at most 128 bytes.")
-	}
-	row, err := q.GetRoomRequest(ctx, sqlgen.GetRoomRequestParams{UserID: actorID(ctx), RequestID: requestID})
-	if errors.Is(err, sql.ErrNoRows) {
-		return room, false, nil
-	}
-	if err != nil {
-		return room, false, err
-	}
-	if hash != "" && hash != row.RequestHash {
-		return room, false, problem("request_conflict", "This request ID belongs to a different Room operation.")
-	}
-	err = json.Unmarshal([]byte(row.Result), &room)
-	return room, true, err
+	return lookupRequestReceipt(ctx, requestID, []any{kind, roomID, input}, receiptPolicy[Room]{
+		invalidCode: "invalid_room",
+		conflictMsg: "This request ID belongs to a different Room operation.",
+	}, func(ctx context.Context, id string) (receiptRow, error) {
+		row, err := q.GetRoomRequest(ctx, sqlgen.GetRoomRequestParams{UserID: actorID(ctx), RequestID: id})
+		if err != nil {
+			return receiptRow{}, err
+		}
+		return receiptRow{RequestHash: row.RequestHash, Result: row.Result}, nil
+	})
 }
 
 func saveRoomRequest(ctx context.Context, q *sqlgen.Queries, requestID, hash string, room Room) error {
-	raw, err := json.Marshal(room)
-	if err != nil {
-		return err
-	}
-	return q.SaveRoomRequest(ctx, sqlgen.SaveRoomRequestParams{UserID: actorID(ctx), RequestID: requestID, RequestHash: hash, Result: string(raw)})
+	return saveRequestReceipt(ctx, requestID, hash, room, func(ctx context.Context, id, hash, encoded string) error {
+		return q.SaveRoomRequest(ctx, sqlgen.SaveRoomRequestParams{UserID: actorID(ctx), RequestID: id, RequestHash: hash, Result: encoded})
+	})
 }
 
-func (s *Store) readRoomRequest(ctx context.Context, requestID, hash string) (room Room, found bool, err error) {
+func (s *Store) RoomRequest(ctx context.Context, requestID string) (room Room, err error) {
+	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
+		q := sqlgen.New(tx)
+		if actorID(ctx) == "" {
+			return problem("unauthenticated", "Sign in to manage Room requests.")
+		}
+		if err := requireActor(ctx, q, false); err != nil {
+			return err
+		}
+		if !validText(requestID, 128, false) {
+			return problem("invalid_room", "Provide a stable Room request ID of at most 128 bytes.")
+		}
+		row, err := q.GetRoomRequest(ctx, sqlgen.GetRoomRequestParams{UserID: actorID(ctx), RequestID: requestID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return problem("not_found", "The Room request has no saved receipt.")
+		}
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal([]byte(row.Result), &room)
+	})
+	return
+}
+
+// FindCreateRoomRequest avoids preparing another resource for a recorded create.
+func (s *Store) FindCreateRoomRequest(ctx context.Context, input RoomCreateInput) (room Room, found bool, err error) {
 	err = s.readTransaction(ctx, func(tx *sql.Tx) error {
 		var readErr error
-		room, found, readErr = findRoomRequest(ctx, sqlgen.New(tx), requestID, hash)
+		room, found, _, readErr = lookupRoomRequest(ctx, sqlgen.New(tx), input.RequestID, "create", "", input)
 		return readErr
 	})
 	return
 }
 
-func (s *Store) RoomRequest(ctx context.Context, requestID string) (Room, error) {
-	room, found, err := s.readRoomRequest(ctx, requestID, "")
-	if err == nil && !found {
-		return room, problem("not_found", "The Room request has no saved receipt.")
-	}
-	return room, err
-}
-
-// FindCreateRoomRequest avoids preparing another resource for a recorded create.
-func (s *Store) FindCreateRoomRequest(ctx context.Context, input RoomCreateInput) (Room, bool, error) {
-	return s.readRoomRequest(ctx, input.RequestID, roomRequestHash("create", "", input))
-}
-
 func (s *Store) RenameRoom(ctx context.Context, id string, input RoomRenameInput) (room Room, err error) {
-	hash := roomRequestHash("rename", id, input)
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
-		previous, found, err := findRoomRequest(ctx, q, input.RequestID, hash)
+		previous, found, hash, err := lookupRoomRequest(ctx, q, input.RequestID, "rename", id, input)
 		if err != nil || found {
 			room = previous
 			return err

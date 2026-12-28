@@ -32,6 +32,22 @@ func TestCanonicalPageCursorJSON(t *testing.T) {
 			_, err := decodeInboxCursor(raw, "actor")
 			return err
 		}},
+		{"work history", false, `{"v":1,"w":"work","k":"evidence","a":1,"t":2}`, func(raw string) error {
+			_, err := decodeWorkHistoryCursor(raw, "work", "evidence")
+			return err
+		}},
+		{"room run timeline", false, `{"room":"room","at":"2026-01-01T00:00:00Z","id":"run-1","throughAt":"2026-01-02T00:00:00Z","throughId":"run-2"}`, func(raw string) error {
+			_, err := decodeRoomRunTimelineCursor(raw, "room")
+			return err
+		}},
+		{"task runs", false, `{"task":"task","at":"2026-01-01T00:00:00Z","id":"run-1"}`, func(raw string) error {
+			_, err := decodeTaskRunCursor(raw, "task")
+			return err
+		}},
+		{"automation deliveries", false, `{"task":"task","at":"2026-01-01T00:00:00Z","id":"delivery-1"}`, func(raw string) error {
+			_, err := decodeAutomationDeliveryCursor(raw, "task")
+			return err
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			token := func(data string) string { return base64.RawURLEncoding.EncodeToString([]byte(data)) }

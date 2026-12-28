@@ -108,25 +108,22 @@ func (s *Store) SaveProjectSettings(ctx context.Context, room string, in orchest
 		if err := requireActor(ctx, q, false); err != nil {
 			return err
 		}
-		if !validText(in.RequestID, 128, false) {
-			return problem("invalid_project", "A stable request ID is required.")
-		}
 		if in.RoomID != room {
 			return problem("invalid_project", "Save settings in their original Room.")
 		}
-		raw, _ := json.Marshal(in)
-		hash := remoteHash(raw)
-		old, err := q.ProjectSettingRequest(ctx, sqlgen.ProjectSettingRequestParams{OwnerUserID: actorID(ctx), RequestID: in.RequestID})
-		if err == nil {
-			if old.RequestHash == "" {
-				return problem("request_cancelled", "This settings operation was cancelled.")
+		previous, found, hash, err := lookupRequestReceipt(ctx, in.RequestID, in, receiptPolicy[orchestration.ProjectSettingsReceipt]{
+			invalidCode:  "invalid_project",
+			conflictMsg:  "This request belongs to another settings change.",
+			cancelledMsg: "This settings operation was cancelled.",
+		}, func(ctx context.Context, requestID string) (receiptRow, error) {
+			old, err := q.ProjectSettingRequest(ctx, sqlgen.ProjectSettingRequestParams{OwnerUserID: actorID(ctx), RequestID: requestID})
+			if err != nil {
+				return receiptRow{}, err
 			}
-			if old.RequestHash != hash {
-				return problem("request_conflict", "This request belongs to another settings change.")
-			}
-			return json.Unmarshal([]byte(old.Result), &out)
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
+			return receiptRow{RequestHash: old.RequestHash, Result: old.Result, Cancelled: old.RequestHash == ""}, nil
+		})
+		if err != nil || found {
+			out = previous
 			return err
 		}
 		current, err := projectSettings(ctx, q, actorID(ctx), room)
@@ -141,7 +138,10 @@ func (s *Store) SaveProjectSettings(ctx context.Context, room string, in orchest
 		}
 		p := in.ProjectSettings
 		p.Revision++
-		raw, _ = json.Marshal(p)
+		raw, err := json.Marshal(p)
+		if err != nil {
+			return err
+		}
 		if current == nil {
 			err = q.InsertProjectSettings(ctx, sqlgen.InsertProjectSettingsParams{OwnerUserID: actorID(ctx), RoomID: room, Value: string(raw)})
 		} else {
@@ -151,8 +151,9 @@ func (s *Store) SaveProjectSettings(ctx context.Context, room string, in orchest
 			return err
 		}
 		out = orchestration.ProjectSettingsReceipt{Kind: "saved", Settings: &p}
-		raw, _ = json.Marshal(out)
-		if err = q.InsertProjectSettingRequest(ctx, sqlgen.InsertProjectSettingRequestParams{OwnerUserID: actorID(ctx), RequestID: in.RequestID, RequestHash: hash, Result: string(raw)}); err != nil {
+		if err = saveRequestReceipt(ctx, in.RequestID, hash, out, func(ctx context.Context, requestID, hash, encoded string) error {
+			return q.InsertProjectSettingRequest(ctx, sqlgen.InsertProjectSettingRequestParams{OwnerUserID: actorID(ctx), RequestID: requestID, RequestHash: hash, Result: encoded})
+		}); err != nil {
 			return err
 		}
 		return event(ctx, q, "project.updated", room, room)

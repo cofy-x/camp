@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"time"
 
@@ -123,6 +122,17 @@ type taskRunCursor struct {
 	ID   string `json:"id"`
 }
 
+func decodeTaskRunCursor(raw, id string) (taskRunCursor, error) {
+	position := taskRunCursor{Task: id}
+	if !canonicalCursorJSON.decode(raw, 684, &position) || position.Task != id || !validText(position.ID, 128, false) {
+		return position, problem("invalid_page", "The history cursor is invalid for this collaboration.")
+	}
+	if _, err := time.Parse(time.RFC3339Nano, position.At); err != nil {
+		return position, problem("invalid_page", "The history cursor is invalid.")
+	}
+	return position, nil
+}
+
 func (s *Store) TaskRunsPage(ctx context.Context, id, cursor string, limit int) (TaskRunPage, error) {
 	page := TaskRunPage{Items: []TaskRunSummary{}}
 	if _, err := getTask(ctx, s.queries(), id); err != nil {
@@ -130,15 +140,10 @@ func (s *Store) TaskRunsPage(ctx context.Context, id, cursor string, limit int) 
 	}
 	position := taskRunCursor{Task: id}
 	if cursor != "" {
-		if len(cursor) > 684 {
-			return page, problem("invalid_page", "The history cursor is too large.")
-		}
-		data, err := base64.RawURLEncoding.DecodeString(cursor)
-		if err != nil || len(data) > 512 || json.Unmarshal(data, &position) != nil || position.Task != id || !validText(position.ID, 128, false) {
-			return page, problem("invalid_page", "The history cursor is invalid for this collaboration.")
-		}
-		if _, err := time.Parse(time.RFC3339Nano, position.At); err != nil {
-			return page, problem("invalid_page", "The history cursor is invalid.")
+		var err error
+		position, err = decodeTaskRunCursor(cursor, id)
+		if err != nil {
+			return page, err
 		}
 	}
 	if limit < 0 || limit > TaskInputPageLimit {

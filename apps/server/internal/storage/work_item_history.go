@@ -1,12 +1,9 @@
 package storage
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
-	"io"
 
 	"github.com/cofy-x/camp/apps/server/internal/storage/internal/sqlgen"
 )
@@ -43,17 +40,7 @@ func decodeWorkHistoryCursor(raw, id, kind string) (workHistoryCursor, error) {
 	invalid := func() (workHistoryCursor, error) {
 		return out, problem("invalid_page", "Use this work item's original history cursor and kind.")
 	}
-	if len(raw) > 1024 {
-		return invalid()
-	}
-	decoded, err := base64.RawURLEncoding.DecodeString(raw)
-	if err != nil {
-		return invalid()
-	}
-	decoder := json.NewDecoder(bytes.NewReader(decoded))
-	decoder.DisallowUnknownFields()
-	var extra any
-	if decoder.Decode(&out) != nil || decoder.Decode(&extra) != io.EOF || out.Version != 1 || out.WorkID != id || out.Kind != kind || out.After < 0 || out.Through < out.After {
+	if !canonicalCursorJSON.decode(raw, 1024, &out) || out.Version != 1 || out.WorkID != id || out.Kind != kind || out.After < 0 || out.Through < out.After {
 		return invalid()
 	}
 	return out, nil

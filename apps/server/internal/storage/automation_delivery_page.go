@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"time"
 
@@ -25,21 +24,26 @@ type automationDeliveryCursor struct {
 	ID   string `json:"id"`
 }
 
+func decodeAutomationDeliveryCursor(raw, id string) (automationDeliveryCursor, error) {
+	position := automationDeliveryCursor{Task: id}
+	if !canonicalCursorJSON.decode(raw, 684, &position) || position.Task != id || !validText(position.ID, 128, false) {
+		return position, problem("invalid_page", "Choose a valid delivery cursor for this collaboration.")
+	}
+	if _, err := time.Parse(time.RFC3339Nano, position.At); err != nil {
+		return position, problem("invalid_page", "The delivery cursor has an invalid timestamp.")
+	}
+	return position, nil
+}
+
 // TaskAutomationDeliveriesPage retains complete immutable bodies while bounding
 // both encoded response bytes and rows. New arrivals cannot displace older pages.
 func (s *Store) TaskAutomationDeliveriesPage(ctx context.Context, id, cursor string, limit int) (page AutomationDeliveryPage, err error) {
 	page.Deliveries = []orchestration.Delivery{}
 	position := automationDeliveryCursor{Task: id}
 	if cursor != "" {
-		if len(cursor) > 684 {
-			return page, problem("invalid_page", "The delivery cursor is too large.")
-		}
-		data, e := base64.RawURLEncoding.DecodeString(cursor)
-		if e != nil || len(data) > 512 || json.Unmarshal(data, &position) != nil || position.Task != id || !validText(position.ID, 128, false) {
-			return page, problem("invalid_page", "Choose a valid delivery cursor for this collaboration.")
-		}
-		if _, e = time.Parse(time.RFC3339Nano, position.At); e != nil {
-			return page, problem("invalid_page", "The delivery cursor has an invalid timestamp.")
+		position, err = decodeAutomationDeliveryCursor(cursor, id)
+		if err != nil {
+			return page, err
 		}
 	}
 	if limit < 0 || limit > automationDeliveryPageLimit {

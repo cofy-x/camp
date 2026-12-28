@@ -2,11 +2,8 @@ package storage
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -126,15 +123,18 @@ func reviewActor(ctx context.Context, q *sqlgen.Queries) (User, error) {
 	}
 	return userRow(current), nil
 }
-func reviewFingerprint(operation, id string, input any) string {
-	b, _ := json.Marshal(struct {
-		Operation string
-		ID        string
-		Input     any
-	}{operation, id, input})
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+
+type reviewRequestPayload struct {
+	Operation string
+	ID        string
+	Input     any
 }
+
+func reviewFingerprint(operation, id string, input any) string {
+	b, _ := json.Marshal(reviewRequestPayload{operation, id, input})
+	return remoteHash(b)
+}
+
 func loadReviewResult(ctx context.Context, q *sqlgen.Queries, out *ReviewResult, summary bool) error {
 	if !summary {
 		var err error
@@ -151,31 +151,28 @@ func loadReviewResult(ctx context.Context, q *sqlgen.Queries, out *ReviewResult,
 	out.Feedback = &ReviewEvent{ID: r.ID, Seq: r.Seq, ReviewID: r.ReviewID, ActorUserID: r.ActorUserID, ActorName: r.ActorName, Action: r.Action, Comment: r.Comment, Commit: r.CommitID, ReviewerUserID: r.ReviewerUserID, Revision: r.Revision, MessageID: r.MessageID, CreatedAt: r.CreatedAt}
 	return nil
 }
-func findReviewRequest(ctx context.Context, q *sqlgen.Queries, actor, room, request, hash string, summary bool) (ReviewResult, bool, error) {
-	r, err := q.GetReviewRequest(ctx, sqlgen.GetReviewRequestParams{UserID: actor, RoomID: room, RequestID: request})
-	if errors.Is(err, sql.ErrNoRows) {
-		return ReviewResult{}, false, nil
+func findReviewRequest(ctx context.Context, q *sqlgen.Queries, actor, room, request, operation, targetID string, input any, summary bool) (ReviewResult, bool, string, error) {
+	review, found, hash, err := lookupRequestReceipt(ctx, request, reviewRequestPayload{operation, targetID, input}, receiptPolicy[Review]{
+		invalidCode: "invalid_review",
+		conflictMsg: "This request ID belongs to a different review change.",
+	}, func(ctx context.Context, id string) (receiptRow, error) {
+		r, err := q.GetReviewRequest(ctx, sqlgen.GetReviewRequestParams{UserID: actor, RoomID: room, RequestID: id})
+		if err != nil {
+			return receiptRow{}, err
+		}
+		return receiptRow{RequestHash: r.RequestHash, Result: r.Result}, nil
+	})
+	if err != nil || !found {
+		return ReviewResult{}, false, hash, err
 	}
-	if err != nil {
-		return ReviewResult{}, false, err
-	}
-	if r.RequestHash != hash {
-		return ReviewResult{}, false, problem("request_conflict", "This request ID belongs to a different review change.")
-	}
-	var out ReviewResult
-	if err = json.Unmarshal([]byte(r.Result), &out.Review); err != nil {
-		return ReviewResult{}, false, err
-	}
+	out := ReviewResult{Review: review, Replayed: true}
 	err = loadReviewResult(ctx, q, &out, summary)
-	out.Replayed = true
-	return out, true, err
+	return out, true, hash, err
 }
 func saveReviewRequest(ctx context.Context, q *sqlgen.Queries, actor, request, hash string, out *ReviewResult, summary bool) error {
-	b, err := json.Marshal(out.Review)
-	if err != nil {
-		return err
-	}
-	if err = q.CreateReviewRequest(ctx, sqlgen.CreateReviewRequestParams{UserID: actor, RoomID: out.Review.RoomID, RequestID: request, RequestHash: hash, Result: string(b)}); err != nil {
+	if err := saveRequestReceipt(ctx, request, hash, out.Review, func(ctx context.Context, id, hash, encoded string) error {
+		return q.CreateReviewRequest(ctx, sqlgen.CreateReviewRequestParams{UserID: actor, RoomID: out.Review.RoomID, RequestID: id, RequestHash: hash, Result: encoded})
+	}); err != nil {
 		return err
 	}
 	return loadReviewResult(ctx, q, out, summary)
@@ -203,7 +200,7 @@ func (s *Store) FindCreateReview(ctx context.Context, room string, in CreateRevi
 		if e := requireActor(ctx, q, false); e != nil {
 			return e
 		}
-		out, found, err = findReviewRequest(ctx, q, actorID(ctx), room, in.RequestID, reviewFingerprint("request", room, in), reviewSummary(view))
+		out, found, _, err = findReviewRequest(ctx, q, actorID(ctx), room, in.RequestID, "request", room, in, reviewSummary(view))
 		return err
 	})
 	return
@@ -213,14 +210,13 @@ func (s *Store) CreateReview(ctx context.Context, room string, in CreateReviewIn
 	if err != nil {
 		return
 	}
-	hash := reviewFingerprint("request", room, in)
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		actor, e := reviewActor(ctx, q)
 		if e != nil {
 			return e
 		}
-		previous, found, e := findReviewRequest(ctx, q, actor.ID, room, in.RequestID, hash, reviewSummary(view))
+		previous, found, hash, e := findReviewRequest(ctx, q, actor.ID, room, in.RequestID, "request", room, in, reviewSummary(view))
 		if e != nil {
 			return e
 		}
@@ -308,7 +304,7 @@ func (s *Store) FindReviewAction(ctx context.Context, id string, in ReviewAction
 		if e != nil {
 			return e
 		}
-		out, found, err = findReviewRequest(ctx, q, actorID(ctx), r.RoomID, in.RequestID, reviewFingerprint("action", id, in), reviewSummary(view))
+		out, found, _, err = findReviewRequest(ctx, q, actorID(ctx), r.RoomID, in.RequestID, "action", id, in, reviewSummary(view))
 		return err
 	})
 	return
@@ -318,7 +314,6 @@ func (s *Store) ActOnReview(ctx context.Context, id string, in ReviewActionInput
 	if err != nil {
 		return
 	}
-	hash := reviewFingerprint("action", id, in)
 	err = s.transaction(ctx, func(tx *sql.Tx) error {
 		q := sqlgen.New(tx)
 		actor, e := reviewActor(ctx, q)
@@ -329,7 +324,7 @@ func (s *Store) ActOnReview(ctx context.Context, id string, in ReviewActionInput
 		if e != nil {
 			return e
 		}
-		previous, found, e := findReviewRequest(ctx, q, actor.ID, review.RoomID, in.RequestID, hash, reviewSummary(view))
+		previous, found, hash, e := findReviewRequest(ctx, q, actor.ID, review.RoomID, in.RequestID, "action", id, in, reviewSummary(view))
 		if e != nil {
 			return e
 		}

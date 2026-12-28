@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"sort"
@@ -152,6 +151,19 @@ func (page *RoomRunTimelinePage) Bound() error {
 	}
 	return nil
 }
+func decodeRoomRunTimelineCursor(raw, room string) (roomRunTimelineCursor, error) {
+	position := roomRunTimelineCursor{Room: room}
+	if !canonicalCursorJSON.decode(raw, 1368, &position) || position.Room != room || !validText(position.ID, 128, false) || !validText(position.ThroughID, 128, false) || position.At > position.ThroughAt || (position.At == position.ThroughAt && position.ID > position.ThroughID) {
+		return position, problem("invalid_page", "The execution cursor is invalid for this Room.")
+	}
+	if _, err := time.Parse(time.RFC3339Nano, position.At); err != nil {
+		return position, problem("invalid_page", "The execution cursor is invalid.")
+	}
+	if _, err := time.Parse(time.RFC3339Nano, position.ThroughAt); err != nil {
+		return position, problem("invalid_page", "The execution frontier is invalid.")
+	}
+	return position, nil
+}
 func (s *Store) RoomRunTimeline(ctx context.Context, room, cursor string, limit int) (RoomRunTimelinePage, error) {
 	page := RoomRunTimelinePage{Items: []RunTimeline{}}
 	if _, err := s.GetRoom(ctx, room); err != nil {
@@ -165,18 +177,10 @@ func (s *Store) RoomRunTimeline(ctx context.Context, room, cursor string, limit 
 	}
 	position := roomRunTimelineCursor{Room: room}
 	if cursor != "" {
-		if len(cursor) > 1368 {
-			return page, problem("invalid_page", "The execution cursor is too large.")
-		}
-		data, err := base64.RawURLEncoding.DecodeString(cursor)
-		if err != nil || len(data) > 1024 || json.Unmarshal(data, &position) != nil || position.Room != room || !validText(position.ID, 128, false) || !validText(position.ThroughID, 128, false) || position.At > position.ThroughAt || (position.At == position.ThroughAt && position.ID > position.ThroughID) {
-			return page, problem("invalid_page", "The execution cursor is invalid for this Room.")
-		}
-		if _, err = time.Parse(time.RFC3339Nano, position.At); err != nil {
-			return page, problem("invalid_page", "The execution cursor is invalid.")
-		}
-		if _, err = time.Parse(time.RFC3339Nano, position.ThroughAt); err != nil {
-			return page, problem("invalid_page", "The execution frontier is invalid.")
+		var err error
+		position, err = decodeRoomRunTimelineCursor(cursor, room)
+		if err != nil {
+			return page, err
 		}
 	} else {
 		last, err := s.queries().RoomRunTimelineFrontier(ctx, room)
