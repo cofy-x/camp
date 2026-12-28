@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"net"
 	"net/http"
 	"strings"
@@ -108,20 +107,6 @@ func (a *API) protect(next http.Handler) http.Handler {
 				a.fail(w, r, e)
 				return
 			}
-			monitor, done := context.WithCancel(ctx)
-			defer done()
-			go func() {
-				ticker := time.NewTicker(time.Second)
-				defer ticker.Stop()
-				for {
-					select {
-					case <-monitor.Done():
-						return
-					case <-ticker.C:
-						a.team.RevalidateSession(monitor, cookie.Value)
-					}
-				}
-			}()
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

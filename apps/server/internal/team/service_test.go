@@ -104,6 +104,67 @@ func TestPasswordsAreArgon2idAndInvalidatedSessionsStayClosed(t *testing.T) {
 		t.Fatal("revoked session accepted")
 	}
 }
+func TestWatchSessionSharedRevalidatorRevokesExternalLogoutAndStopsWhenIdle(t *testing.T) {
+	service, store, _ := testService(t)
+	service.revalidateInterval = 15 * time.Millisecond
+	ctx := context.Background()
+	token, _ := os.ReadFile(service.SetupPath())
+	_, session1, e := service.Setup(ctx, strings.TrimSpace(string(token)), "owner", "Owner", "a sufficiently long password")
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, session2, e := service.Login(ctx, "owner", "a sufficiently long password")
+	if e != nil {
+		t.Fatal(e)
+	}
+	stream1a, stop1a := service.WatchSession(ctx, session1)
+	defer stop1a()
+	stream1b, stop1b := service.WatchSession(ctx, session1)
+	defer stop1b()
+	stream2, stop2 := service.WatchSession(ctx, session2)
+	defer stop2()
+
+	service.mu.Lock()
+	active := service.revalidating
+	service.mu.Unlock()
+	if !active {
+		t.Fatal("shared revalidator did not start")
+	}
+
+	if e = store.DeleteSession(ctx, tokenHash(session1)); e != nil {
+		t.Fatal(e)
+	}
+	for name, stream := range map[string]context.Context{"1a": stream1a, "1b": stream1b} {
+		select {
+		case <-stream.Done():
+		case <-time.After(500 * time.Millisecond):
+			t.Fatalf("watcher %s stayed open after external session deletion", name)
+		}
+	}
+	select {
+	case <-stream2.Done():
+		t.Fatal("unrelated session watcher was cancelled")
+	default:
+	}
+
+	stop1a()
+	stop1b()
+	service.mu.Lock()
+	stillActive := service.revalidating
+	service.mu.Unlock()
+	if !stillActive {
+		t.Fatal("shared revalidator stopped while session2 was still watched")
+	}
+
+	stop2()
+	service.mu.Lock()
+	idleActive := service.revalidating
+	service.mu.Unlock()
+	if idleActive {
+		t.Fatal("shared revalidator did not stop when idle")
+	}
+}
+
 func TestSetupRefusesPublicOrSymlinkTokenFile(t *testing.T) {
 	for _, kind := range []string{"public", "symlink"} {
 		t.Run(kind, func(t *testing.T) {

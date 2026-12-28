@@ -22,13 +22,16 @@ import (
 const SessionLifetime = 7 * 24 * time.Hour
 
 type Service struct {
-	store         *storage.Store
-	setupPath     string
-	mu            sync.Mutex
-	subscriptions map[string]map[uint64]context.CancelFunc
-	next          uint64
-	passwordSlots chan struct{}
-	dummyHash     string
+	store              *storage.Store
+	setupPath          string
+	mu                 sync.Mutex
+	subscriptions      map[string]map[uint64]context.CancelFunc
+	next               uint64
+	revalidateInterval time.Duration
+	revalidating       bool
+	stopRevalidate     context.CancelFunc
+	passwordSlots      chan struct{}
+	dummyHash          string
 }
 
 func Open(ctx context.Context, store *storage.Store, dataDir string) (*Service, error) {
@@ -168,8 +171,9 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 	return nil
 }
 
-// WatchSession closes active streams immediately on local revocation. The HTTP
-// layer also revalidates periodically for expiry and another process's changes.
+// WatchSession closes active streams immediately on local revocation and runs a
+// single shared periodic revalidation loop while any stream is active to catch
+// expiry or revocations performed by another process.
 func (s *Service) WatchSession(ctx context.Context, token string) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	hash := tokenHash(token)
@@ -180,6 +184,7 @@ func (s *Service) WatchSession(ctx context.Context, token string) (context.Conte
 		s.subscriptions[hash] = map[uint64]context.CancelFunc{}
 	}
 	s.subscriptions[hash][id] = cancel
+	s.ensureRevalidatorLocked()
 	s.mu.Unlock()
 	return ctx, func() {
 		cancel()
@@ -188,7 +193,43 @@ func (s *Service) WatchSession(ctx context.Context, token string) (context.Conte
 		if len(s.subscriptions[hash]) == 0 {
 			delete(s.subscriptions, hash)
 		}
+		s.stopRevalidatorIfIdleLocked()
 		s.mu.Unlock()
+	}
+}
+func (s *Service) ensureRevalidatorLocked() {
+	if s.revalidating {
+		return
+	}
+	loopCtx, cancel := context.WithCancel(context.Background())
+	s.revalidating = true
+	s.stopRevalidate = cancel
+	go s.revalidateLoop(loopCtx)
+}
+func (s *Service) stopRevalidatorIfIdleLocked() {
+	if len(s.subscriptions) != 0 || s.stopRevalidate == nil {
+		return
+	}
+	s.stopRevalidate()
+	s.stopRevalidate = nil
+	s.revalidating = false
+}
+func (s *Service) revalidateLoop(ctx context.Context) {
+	interval := s.revalidateInterval
+	if interval <= 0 {
+		interval = time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			s.RevalidateSessions(checkCtx)
+			cancel()
+		}
 	}
 }
 func (s *Service) revoke(hash string) {
@@ -198,6 +239,7 @@ func (s *Service) revoke(hash string) {
 		cancel()
 	}
 	delete(s.subscriptions, hash)
+	s.stopRevalidatorIfIdleLocked()
 }
 func (s *Service) RevalidateSessions(ctx context.Context) {
 	s.mu.Lock()
@@ -255,10 +297,4 @@ func (s *Service) UpdateUser(ctx context.Context, id string, role *string, enabl
 func revokedSession(err error) bool {
 	var rejected *rejection.Error
 	return errors.As(err, &rejected) && rejected.Code == "unauthenticated"
-}
-func (s *Service) RevalidateSession(ctx context.Context, token string) {
-	hash := tokenHash(token)
-	if _, e := s.store.SessionUser(ctx, hash); revokedSession(e) {
-		s.revoke(hash)
-	}
 }
