@@ -2,18 +2,18 @@ import {
   Button,
   PixelIcon,
   Select,
-  StatusBar,
   type AppWindowProps,
 } from '@cofy-x/camp-platinum';
-import { formatTimestamp } from '../../shared/content/formatTime';
-import { FileDetail } from './FileDetail';
-import { DocumentEditor } from './DocumentEditor';
-import { VersionComparison } from './VersionComparison';
-import { VersionHistory } from './VersionHistory';
-import { EnvironmentEditor } from './ResourceEnvironment';
 import { RequestReview } from '../reviews/RequestReview';
+import { DocumentEditor } from './DocumentEditor';
+import { FileDetail } from './FileDetail';
+import { LibrarySourcesPane } from './LibrarySourcesPane';
+import { LibraryStatusBar, LibraryToolbar } from './LibraryToolbar';
+import { EnvironmentEditor } from './ResourceEnvironment';
 import { RunnerImport } from './RunnerImport';
 import { useLibraryController } from './useLibraryController';
+import { VersionComparison } from './VersionComparison';
+import { VersionHistory } from './VersionHistory';
 
 export function Library({ desktop, window }: AppWindowProps) {
   const {
@@ -96,22 +96,7 @@ export function Library({ desktop, window }: AppWindowProps) {
     !resource?.immutable && !version && !libraryError
       ? roomOriginals[0]
       : undefined;
-  const draftPaths = new Set<string>();
-  const repeatedPaths = new Set<string>();
-  for (const draft of drafts) {
-    if (draftPaths.has(draft.path)) repeatedPaths.add(draft.path);
-    draftPaths.add(draft.path);
-  }
-  const sourceGroups = [
-    { title: 'Working files', items: folders },
-    { title: 'Originals', items: roomOriginals, room: sourceRoom },
-    {
-      title: roomOriginals.length ? 'Other originals' : 'Originals',
-      items: sourceRoom
-        ? originals.filter((item) => item.uploadRoomId !== sourceRoom.id)
-        : originals,
-    },
-  ];
+
   return (
     <div className="camp-library">
       <div
@@ -124,23 +109,21 @@ export function Library({ desktop, window }: AppWindowProps) {
           }
         }}
       >
-        {sourcesOpen && !importOpen && !configuring && (
-          <button
-            type="button"
-            className="camp-library-nav-backdrop"
-            aria-label="Close Files sources"
-            tabIndex={-1}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={closeSources}
-          />
-        )}
-        <aside
-          hidden={!sourcesOpen || importOpen || configuring}
-          className="camp-resource-nav app-control-nav"
-          aria-label="Files resources"
-          id={sourcesId}
-          ref={sourcesPanel}
-          onBlur={(event) => {
+        <LibrarySourcesPane
+          sourcesOpen={sourcesOpen}
+          importOpen={importOpen}
+          configuring={configuring}
+          sourcesId={sourcesId}
+          sourcesPanel={sourcesPanel}
+          resourceId={resourceId}
+          resources={resources}
+          rooms={rooms}
+          sourceRoom={sourceRoom}
+          drafts={drafts}
+          draftsError={draftsError}
+          isAdmin={user.role === 'admin'}
+          onCloseSources={closeSources}
+          onBlurOutside={(event) => {
             if (
               sourcesOpen &&
               event.relatedTarget instanceof Node &&
@@ -148,261 +131,62 @@ export function Library({ desktop, window }: AppWindowProps) {
             )
               setSourcesPane(null);
           }}
-        >
-          <header className="camp-library-sources-heading">
-            <h2>Sources</h2>
-            <Button onClick={closeSources}>Done</Button>
-          </header>
-          <div className="camp-library-source-list">
-            {sourceGroups.map(({ title, items, room }) => {
-              if (!items.length) return null;
-              return (
-                <section key={title}>
-                  <h3>
-                    {title}
-                    {room && ` · ${room.name}`}
-                  </h3>
-                  {items.map((item) => {
-                    const owner = room
-                      ? undefined
-                      : rooms.find((entry) =>
-                          item.immutable
-                            ? entry.id === item.uploadRoomId
-                            : entry.resourceId === item.id,
-                        );
-                    return (
-                      <button
-                        type="button"
-                        key={item.id}
-                        aria-current={
-                          resourceId === item.id ? 'true' : undefined
-                        }
-                        className={resourceId === item.id ? 'selected' : ''}
-                        onClick={() => void selectResource(item.id)}
-                      >
-                        <PixelIcon
-                          name={item.immutable ? 'document' : 'folder'}
-                          size={22}
-                        />
-                        <span>
-                          {item.name}
-                          {owner &&
-                            item.name.toLowerCase() !==
-                              `${owner.name} files`.toLowerCase() && (
-                              <small>{owner.name}</small>
-                            )}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </section>
-              );
-            })}
-            {drafts.length > 0 && (
-              <section data-drafts>
-                <h3>Your drafts</h3>
-                {drafts.map((item) => {
-                  const owner = repeatedPaths.has(item.path)
-                    ? resources.find((target) => target.id === item.resourceId)
-                        ?.name
-                    : undefined;
-                  return (
-                    <button
-                      type="button"
-                      key={item.key}
-                      onClick={() => void openDraft(item)}
-                    >
-                      <PixelIcon name="notes" size={20} />
-                      <span>
-                        {item.path}
-                        {owner && <small>{owner}</small>}
-                      </span>
-                    </button>
-                  );
-                })}
-              </section>
-            )}
-            {draftsError && (
-              <p data-drafts className="app-error" role="alert">
-                {draftsError}{' '}
-                <Button onClick={() => void retryDrafts()}>Retry Drafts</Button>
-              </p>
-            )}
-          </div>
-          <footer className="camp-library-sources-footer">
-            <Button onClick={() => void openImport()}>
-              Import from Runner…
-            </Button>
-            {user.role === 'admin' && (
-              <Button
-                onClick={() =>
-                  void team
-                    .navigate({ app: 'settings', section: 'storage' })
-                    .then((opened) => {
-                      if (opened) setSourcesPane(null);
-                    })
-                }
-              >
-                Storage Settings…
-              </Button>
-            )}
-          </footer>
-        </aside>
+          onSelectResource={(id) => void selectResource(id)}
+          onOpenDraft={(item) => void openDraft(item)}
+          onRetryDrafts={() => void retryDrafts()}
+          onOpenImport={() => void openImport()}
+          onOpenStorageSettings={() =>
+            void team
+              .navigate({ app: 'settings', section: 'storage' })
+              .then((opened) => {
+                if (opened) setSourcesPane(null);
+              })
+          }
+        />
         <main className="camp-library-main">
           {!importOpen && (
-            <>
-              <div
-                className="app-toolbar camp-library-toolbar"
-                hidden={configuring}
-              >
-                {onBackToWork && (
-                  <Button
-                    className="camp-library-back"
-                    disabled={pending}
-                    onClick={() => void onBackToWork()}
-                  >
-                    Back to Work
-                  </Button>
-                )}
-                <Button
-                  className="camp-library-sources-toggle"
-                  ref={sourcesToggle}
-                  aria-controls={sourcesId}
-                  aria-expanded={sourcesOpen}
-                  aria-pressed={sourcesOpen}
-                  title="Working folders, originals, private drafts and imports"
-                  onClick={() => setSourcesPane('folders')}
-                >
-                  <PixelIcon name="folder" size={16} />
-                  Sources
-                </Button>
-                {resource && !resource.immutable && folders.length > 1 && (
-                  <Select
-                    className="camp-library-folder"
-                    aria-label="Working folder"
-                    title={resource.name}
-                    value={resource.id}
-                    onChange={(event) =>
-                      void selectResource(event.target.value)
-                    }
-                  >
-                    {folders.map((folder) => (
-                      <option key={folder.id} value={folder.id}>
-                        {folder.name}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-                <div className="app-actions">
-                  <Button
-                    aria-label="New Document"
-                    className="camp-library-new"
-                    disabled={
-                      importOpen ||
-                      !resource ||
-                      resource.immutable ||
-                      pending ||
-                      Boolean(version) ||
-                      Boolean(requestReview)
-                    }
-                    onClick={() => void edit(true)}
-                  >
-                    New<span> Document</span>
-                  </Button>
-                  <Button
-                    disabled={!resource || Boolean(requestReview) || importOpen}
-                    onClick={() => void toggleHistory()}
-                  >
-                    {history ? 'Back to Files' : 'History'}
-                  </Button>
-                  <Button
-                    ref={libraryActions}
-                    aria-label="More Files actions"
-                    aria-haspopup="menu"
-                    onClick={(event) => openLibraryActions(event.currentTarget)}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'ArrowDown') return;
-                      event.preventDefault();
-                      openLibraryActions(event.currentTarget);
-                    }}
-                  >
-                    More
-                  </Button>
-                </div>
-              </div>
-              {(publicationOperation.pending || publicationOperation.error) && (
-                <div className="app-actions">
-                  <span role={publicationOperation.busy ? 'status' : 'alert'}>
-                    {publicationOperation.pending &&
-                      (publicationOperation.busy
-                        ? 'Confirming publication… '
-                        : publicationOperation.pending.kind === 'copy'
-                          ? 'Working copy save unconfirmed. '
-                          : 'Restore unconfirmed. ')}
-                    {publicationOperation.error}
-                  </span>
-                  {publicationOperation.pending && (
-                    <Button
-                      disabled={publicationOperation.busy}
-                      onClick={() => void publicationOperation.check()}
-                    >
-                      Check Saved Publication
-                    </Button>
-                  )}
-                  {publicationOperation.missing && (
-                    <Button
-                      disabled={publicationOperation.busy}
-                      onClick={() => void publicationOperation.retry()}
-                    >
-                      Retry Original Request
-                    </Button>
-                  )}
-                </div>
-              )}
-              {publicationOperation.confirmed && (
-                <div className="app-actions">
-                  <span role="status">
-                    {publicationOperation.confirmed.kind === 'copy'
-                      ? 'Working copy saved.'
-                      : 'Shared files restored.'}
-                  </span>
-                  <Button
-                    onClick={() => {
-                      const saved = publicationOperation.confirmed?.publication;
-                      if (!saved) return;
-                      void team
-                        .navigate({
-                          app: 'library',
-                          resourceId: saved.resourceId,
-                          commit: saved.commit,
-                          path: saved.path,
-                        })
-                        .then((opened) => {
-                          if (opened) publicationOperation.dismiss();
-                        });
-                    }}
-                  >
-                    View Saved Version
-                  </Button>
-                </div>
-              )}
-              {error && (
-                <p className="app-error" role="alert">
-                  {error}
-                </p>
-              )}
-              {libraryError && (
-                <p className="app-error" role="alert">
-                  {libraryError}{' '}
-                  <Button onClick={refresh}>Retry Sources</Button>
-                </p>
-              )}
-              {loading && !resources.length && (
-                <div className="camp-empty" role="status">
-                  Opening Files…
-                </div>
-              )}
-            </>
+            <LibraryToolbar
+              configuring={configuring}
+              importOpen={importOpen}
+              onBackToWork={
+                onBackToWork ? () => void onBackToWork() : undefined
+              }
+              pending={pending}
+              sourcesToggle={sourcesToggle}
+              sourcesId={sourcesId}
+              sourcesOpen={sourcesOpen}
+              onOpenSources={() => setSourcesPane('folders')}
+              resource={resource}
+              folders={folders}
+              onSelectResource={(id) => void selectResource(id)}
+              version={version}
+              requestReviewOpen={Boolean(requestReview)}
+              onNewDocument={() => void edit(true)}
+              history={history}
+              onToggleHistory={() => void toggleHistory()}
+              libraryActions={libraryActions}
+              onOpenActions={openLibraryActions}
+              publicationOperation={publicationOperation}
+              onViewSavedVersion={() => {
+                const saved = publicationOperation.confirmed?.publication;
+                if (!saved) return;
+                void team
+                  .navigate({
+                    app: 'library',
+                    resourceId: saved.resourceId,
+                    commit: saved.commit,
+                    path: saved.path,
+                  })
+                  .then((opened) => {
+                    if (opened) publicationOperation.dismiss();
+                  });
+              }}
+              error={error}
+              libraryError={libraryError}
+              loading={loading}
+              hasResources={resources.length > 0}
+              onRefresh={refresh}
+            />
           )}
           {importOpen ? (
             <RunnerImport
@@ -587,49 +371,21 @@ export function Library({ desktop, window }: AppWindowProps) {
         </main>
       </div>
       {!importOpen && !configuring && (
-        <StatusBar className="camp-library-status">
-          {pinnedVersion ? (
-            <span className="camp-library-version">
-              <strong>
-                {pinnedVersion.commit === resource?.currentCommit
-                  ? 'Saved version'
-                  : 'Historical version'}{' '}
-                · read only
-              </strong>
-              {pinnedVersion.createdAt && (
-                <time dateTime={pinnedVersion.createdAt}>
-                  {formatTimestamp(pinnedVersion.createdAt)}
-                </time>
-              )}
-              <Button onClick={returnToLatest}>Return to Latest</Button>
-            </span>
-          ) : (
-            <span>
-              {!resource
-                ? 'Shared files'
-                : filesLoading
-                  ? 'Loading files…'
-                  : filesError
-                    ? 'Files unavailable'
-                    : `${files.length} ${files.length === 1 ? 'file' : 'files'}`}
-            </span>
-          )}
-          {!editor && (drafts.length > 0 || draftsError) && (
-            <Button
-              ref={draftsToggle}
-              variant="text"
-              aria-controls={sourcesId}
-              aria-expanded={sourcesOpen}
-              onClick={() => setSourcesPane('drafts')}
-            >
-              {draftsError
-                ? 'Check drafts…'
-                : drafts.length === 1
-                  ? '1 private draft'
-                  : `${drafts.length} private drafts`}
-            </Button>
-          )}
-        </StatusBar>
+        <LibraryStatusBar
+          pinnedVersion={pinnedVersion}
+          resource={resource}
+          filesLoading={filesLoading}
+          filesError={filesError}
+          filesCount={files.length}
+          editorOpen={Boolean(editor)}
+          drafts={drafts}
+          draftsError={draftsError}
+          draftsToggle={draftsToggle}
+          sourcesId={sourcesId}
+          sourcesOpen={sourcesOpen}
+          onReturnToLatest={returnToLatest}
+          onOpenDrafts={() => setSourcesPane('drafts')}
+        />
       )}
     </div>
   );

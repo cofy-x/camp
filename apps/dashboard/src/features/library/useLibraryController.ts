@@ -1,32 +1,24 @@
 import {
-  createElement,
   useCallback,
   useEffect,
-  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
   useState,
 } from 'react';
-import {
-  Select,
-  type AppWindowProps,
-  type MenuItem,
-} from '@cofy-x/camp-platinum';
-import {
-  libraryApi,
-  type LibraryListing,
-  type LibraryResource,
-  type Publication,
-} from './api';
-import type { Reference } from '../workspace/api';
+import type { AppWindowProps } from '@cofy-x/camp-platinum';
 import type { FileVersion } from '../../shared/content/fileVersion';
-import { useTeam } from '../../team/TeamContext';
+import { useSafeTransition } from '../../shared/hooks/useSafeTransition';
 import { useRead } from '../../shared/reads/useRead';
-import { useAccount } from '../../team/AuthContext';
-import { flushPrivateDrafts } from '../../team/draftRegistry';
 import type { PrivateDraftSummary } from '../../team/api';
+import { useAccount } from '../../team/AuthContext';
+import { useTeam } from '../../team/TeamContext';
+import type { Reference } from '../workspace/api';
+import type { LibraryListing, Publication } from './api';
+import { buildLibraryActionsMenu } from './libraryActionsMenu';
 import { readTextFile } from './textFile';
+import { useLibraryHandoff } from './useLibraryHandoff';
+import { useLibraryNavigation } from './useLibraryNavigation';
 import { useLibraryPublication } from './useLibraryPublication';
 import { useLibraryView } from './useLibraryView';
 
@@ -35,7 +27,6 @@ const emptyListing: LibraryListing = { rooms: [], resources: [] };
 // Owns reads, mutations and recovery for this mounted view.
 export function useLibraryController({ desktop, window }: AppWindowProps) {
   const team = useTeam();
-  const { releaseNavigation } = team;
   const [sourcesPane, setSourcesPane] = useState<'folders' | 'drafts' | null>(
     null,
   );
@@ -78,14 +69,6 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     const target = sourcesPane === 'drafts' ? draftsToggle.current : null;
     (target ?? sourcesToggle.current)?.focus({ preventScroll: true });
   };
-  const [origin, setOrigin] = useState<{
-    workId: string;
-    resourceId: string;
-    roomId: string;
-    create: boolean;
-    revision: number;
-  }>();
-  const appliedNavigation = useRef(0);
   const selectedResource = useRef(window.params.resourceId ?? '');
   const { user } = useAccount();
   const [resourceId, setResourceId] = useState(window.params.resourceId ?? '');
@@ -152,10 +135,8 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
       fileSelection.current.scrollTop = position.top;
   }, [reviewScope, resourceId, path, commit]);
   const [pending, setPending] = useState(false);
-  const editorRequest = useRef(0);
   const editorController = useRef<AbortController | null>(null);
   const invalidateEditorRequest = useCallback(() => {
-    editorRequest.current += 1;
     if (editorController.current) {
       editorController.current.abort();
       editorController.current = null;
@@ -164,141 +145,19 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
   }, []);
   useEffect(
     () => () => {
-      editorRequest.current += 1;
       editorController.current?.abort();
     },
     [],
   );
+  const transition = useSafeTransition(desktop, invalidateEditorRequest);
   const refresh = team.refresh;
   const publicationOperation = useLibraryPublication(user.id, refresh);
 
   async function flushTransition() {
-    team.cancelNavigation();
-    const teamRequest = team.getNavigationRevision();
-    invalidateEditorRequest();
-    const request = editorRequest.current;
-    const activation = desktop.getActivationRevision();
-    const saved = await flushPrivateDrafts();
-    return (
-      saved &&
-      request === editorRequest.current &&
-      teamRequest === team.getNavigationRevision() &&
-      activation === desktop.getActivationRevision()
-    );
+    const { saved, current } = await transition.flush();
+    return saved && current;
   }
 
-  const openLibraryActions = (button: HTMLButtonElement) => {
-    const items: MenuItem[] = [];
-    const downloadCommit = version?.commit ?? commit;
-    if (browsing && reference && resource) {
-      // Commands retain the exact selected version while the menu is open.
-      const selected = { ...reference };
-      items.push({
-        label: 'Add to Message…',
-        disabled: !rooms.length,
-        action: () => void handoff(selected),
-      });
-      if (resource.immutable) {
-        items.push({
-          label: 'Create Working Copy…',
-          disabled: !copyAvailable,
-          action: () => void handoff(selected, true),
-        });
-      } else {
-        const room = reviewRoom;
-        items.push({
-          label: 'Human approval',
-          children: [
-            {
-              label: 'Request Review…',
-              disabled:
-                !room ||
-                Boolean(version && version.commit !== resource.currentCommit),
-              action: () => {
-                if (!room) return;
-                void flushTransition().then((saved) => {
-                  if (saved)
-                    setRequestReview({
-                      roomId: room.id,
-                      resourceId: selected.resourceId,
-                      path: selected.path,
-                      commit: selected.commit,
-                    });
-                });
-              },
-            },
-            {
-              label: 'Review history…',
-              action: () => {
-                // Short windows share the outer scroller between the preview and history.
-                previewPosition.current ??= {
-                  file: selected,
-                  top: fileSelection.current?.scrollTop ?? 0,
-                };
-                setReviewScope({
-                  resourceId: resource.id,
-                  path: selected.path,
-                });
-              },
-            },
-          ],
-        });
-      }
-      items.push({ separator: true });
-    }
-    items.push({
-      label: 'Download Files',
-      href:
-        resource && downloadCommit
-          ? libraryApi.archiveURL(resource.id, downloadCommit)
-          : undefined,
-      download: true,
-      disabled:
-        !resource ||
-        !downloadCommit ||
-        !files.length ||
-        filesLoading ||
-        commit !== (version?.commit ?? resource?.currentCommit) ||
-        Boolean(filesError) ||
-        loading ||
-        Boolean(libraryError) ||
-        pending ||
-        Boolean(editor) ||
-        Boolean(requestReview) ||
-        history ||
-        Boolean(comparison) ||
-        environmentOpen,
-    });
-    items.push({ separator: true });
-    if (user.role === 'admin' && resource && !resource.immutable) {
-      items.push(
-        {
-          label: 'Environment…',
-          disabled: Boolean(requestReview),
-          action: () =>
-            void flushTransition().then((saved) => {
-              if (!saved) return;
-              setSourcesPane(null);
-              setEnvironmentOpen(true);
-            }),
-        },
-        { separator: true },
-      );
-    }
-    items.push({ label: 'Refresh', action: refresh });
-    const rect = button.getBoundingClientRect();
-    desktop.contextMenu(items, { x: rect.left, y: rect.bottom });
-  };
-  useEffect(
-    () =>
-      desktop.beforeClose(window.id, async () => {
-        const revision = appliedNavigation.current;
-        if (!(await flushPrivateDrafts())) return false;
-        releaseNavigation(revision);
-        return true;
-      }),
-    [desktop, window.id, releaseNavigation],
-  );
   const editingResource = Boolean(editor || requestReview || environmentOpen);
   useEffect(() => {
     const result = libraryRead.data;
@@ -326,73 +185,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
           ''),
     );
   }, [libraryRead.data, editingResource]);
-  useEffect(() => {
-    const intent = team.navigation;
-    if (
-      intent?.app !== 'library' ||
-      appliedNavigation.current === intent.revision
-    )
-      return;
-    // Navigation owns interaction state; list completion must not replay it
-    // over actions taken while the initial read or its retry was pending.
-    appliedNavigation.current = intent.revision;
-    setOrigin(
-      intent.fromWorkId && intent.resourceId && intent.contextRoomId
-        ? {
-            workId: intent.fromWorkId,
-            resourceId: intent.resourceId,
-            roomId: intent.contextRoomId,
-            create: !!intent.createDocument,
-            revision: intent.revision,
-          }
-        : undefined,
-    );
-    invalidateEditorRequest();
-    const context =
-      rooms.find((room) => room.id === intent.contextRoomId) ??
-      rooms.find((room) => room.resourceId === intent.resourceId);
-    if (intent.contextRoomId) setTargetRoom(intent.contextRoomId);
-    else if (context) setTargetRoom(context.id);
-    setSourcesPane(null);
-    setRequestReview(null);
-    setImportOpen(false);
-    setEnvironmentOpen(false);
-    setVersion(intent.commit ? { commit: intent.commit } : null);
-    setComparison(null);
-    if (intent.resourceId) {
-      setResourceId(intent.resourceId);
-      setEditor(null);
-      setHistory(Boolean(intent.compareCommit));
-      setPendingCompareCommit(intent.compareCommit ?? '');
-    } else {
-      setPendingCompareCommit('');
-    }
-    if (intent.path) setPath(intent.path);
-    if (
-      intent.requestReview &&
-      intent.contextRoomId &&
-      intent.resourceId &&
-      intent.path &&
-      intent.commit
-    ) {
-      setRequestReview({
-        roomId: intent.contextRoomId,
-        resourceId: intent.resourceId,
-        path: intent.path,
-        commit: intent.commit,
-      });
-    }
-  }, [
-    team.navigation,
-    rooms,
-    invalidateEditorRequest,
-    setComparison,
-    setEditor,
-    setEnvironmentOpen,
-    setHistory,
-    setImportOpen,
-    setRequestReview,
-  ]);
+
   const resource = resources.find((item) => item.id === resourceId);
   const libraryError =
     libraryRead.error ||
@@ -408,54 +201,43 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
           resource.name === `${room.name} files`,
       )?.name) ||
     resource?.name;
-  useEffect(() => {
-    desktop.setTitle(
-      window.id,
-      importOpen
-        ? 'Import from Runner — Files'
-        : requestReview
-          ? ['Request Review', location, 'Files'].filter(Boolean).join(' — ')
-          : location
-            ? `${location} — ${environmentOpen ? 'Environment' : 'Files'}`
-            : 'Files',
-    );
-  }, [
+
+  const { workOrigin, clearOrigin, backToWork } = useLibraryNavigation({
     desktop,
-    window.id,
+    windowId: window.id,
+    team,
+    rooms,
+    resourceId,
+    resource,
     location,
+    version,
+    commit,
+    editor,
     importOpen,
     requestReview,
     environmentOpen,
-  ]);
-  useEffect(() => {
-    if (!pendingCompareCommit || !history || comparison) return;
-    if (!historyRead.data) return;
-    const match = historyRead.data.publications.find(
-      (item) =>
-        item.resourceId === resourceId &&
-        item.commit === pendingCompareCommit &&
-        item.previousCommit,
-    );
-    if (match) {
-      setPendingCompareCommit('');
-      setComparison(match);
-      return;
-    }
-    if (!historyRead.loading && !historyRead.refreshing)
-      setPendingCompareCommit('');
-  }, [
-    pendingCompareCommit,
     history,
     comparison,
-    historyRead.data,
-    historyRead.loading,
-    historyRead.refreshing,
-    resourceId,
+    historyPublications: historyRead.data?.publications,
+    historyLoading: historyRead.loading,
+    historyRefreshing: historyRead.refreshing,
+    pendingCompareCommit,
+    setPendingCompareCommit,
+    setTargetRoom,
+    setSourcesPane,
+    setRequestReview,
+    setImportOpen,
+    setEnvironmentOpen,
+    setVersion,
     setComparison,
-  ]);
-  useEffect(() => {
-    if (!history) setPendingCompareCommit('');
-  }, [history]);
+    setResourceId,
+    setEditor,
+    setHistory,
+    setPath,
+    invalidateEditorRequest: transition.invalidate,
+    onStartDocument: () => void edit(true),
+  });
+
   useEffect(() => {
     selectedResource.current = resourceId;
   }, [resourceId]);
@@ -478,7 +260,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
         } satisfies Reference)
       : null;
 
-  const browsing =
+  const browsing = Boolean(
     reference?.commit &&
     !pending &&
     !editor &&
@@ -490,7 +272,8 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     !filesError &&
     !loading &&
     !libraryError &&
-    commit === (version?.commit ?? resource?.currentCommit);
+    commit === (version?.commit ?? resource?.currentCommit),
+  );
 
   const writable = new Set(
     resources
@@ -505,11 +288,6 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     !publicationOperation.pending &&
     !publicationOperation.busy,
   );
-
-  function createWorkingCopy(trigger: HTMLButtonElement) {
-    if (copyAvailable && reference)
-      void handoff({ ...reference }, true, trigger);
-  }
 
   async function selectResource(
     id: string,
@@ -528,7 +306,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
       setHistory(false);
       return;
     }
-    setOrigin(undefined);
+    clearOrigin();
     setResourceId(id);
     const ownerId =
       copied?.roomId ?? rooms.find((room) => room.resourceId === id)?.id;
@@ -539,55 +317,85 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     setHistory(false);
   }
 
-  const startDocument = useEffectEvent(() => void edit(true));
-  const workOrigin = origin?.resourceId === resourceId ? origin : undefined;
-  const readyToCreate =
-    workOrigin?.create &&
-    team.navigation?.revision === workOrigin.revision &&
-    desktop.activeWindowId === window.id &&
-    resource &&
-    !resource.immutable &&
-    !version &&
-    commit === resource.currentCommit;
-  useEffect(() => {
-    if (!readyToCreate || !workOrigin) return;
-    setOrigin({ ...workOrigin, create: false });
-    startDocument();
-  }, [readyToCreate, workOrigin]);
+  const { handoff, restore } = useLibraryHandoff({
+    desktop,
+    team,
+    rooms,
+    resources,
+    copyRooms,
+    sourceRoom,
+    targetRoom,
+    pending,
+    publicationOperation,
+    libraryActions,
+    trackTransition: transition.track,
+    setError,
+    selectResource,
+  });
 
-  async function backToWork(published?: string) {
-    if (!workOrigin) return;
-    const suggestedFile =
-      published && editor
-        ? { resourceId, commit: published, path: editor.path }
-        : undefined;
-    if (
-      !(await team.navigate({
-        app: 'work',
-        roomId: workOrigin.roomId,
-        workItemId: workOrigin.workId,
-        suggestedFile,
-      }))
-    )
-      return;
-    if (suggestedFile) setPath(suggestedFile.path);
-    setEditor(null);
-    setOrigin(undefined);
+  const openLibraryActions = (button: HTMLButtonElement) => {
+    const items = buildLibraryActionsMenu({
+      browsing,
+      reference,
+      resource,
+      rooms,
+      reviewRoom,
+      copyAvailable,
+      version,
+      commit,
+      filesLength: files.length,
+      filesLoading,
+      filesError,
+      loading,
+      libraryError,
+      pending,
+      editorOpen: Boolean(editor),
+      requestReviewOpen: Boolean(requestReview),
+      historyOpen: history,
+      comparisonOpen: Boolean(comparison),
+      environmentOpen,
+      isAdmin: user.role === 'admin',
+      onHandoff: (selected, copying) => void handoff(selected, copying),
+      onRequestReview: (selected, room) => {
+        void flushTransition().then((saved) => {
+          if (saved)
+            setRequestReview({
+              roomId: room.id,
+              resourceId: selected.resourceId,
+              path: selected.path,
+              commit: selected.commit,
+            });
+        });
+      },
+      onOpenFileReviews: (id, filePath, selected) => {
+        // Short windows share the outer scroller between the preview and history.
+        previewPosition.current ??= {
+          file: selected,
+          top: fileSelection.current?.scrollTop ?? 0,
+        };
+        setReviewScope({ resourceId: id, path: filePath });
+      },
+      onOpenEnvironment: () =>
+        void flushTransition().then((saved) => {
+          if (!saved) return;
+          setSourcesPane(null);
+          setEnvironmentOpen(true);
+        }),
+      onRefresh: refresh,
+    });
+    const rect = button.getBoundingClientRect();
+    desktop.contextMenu(items, { x: rect.left, y: rect.bottom });
+  };
+
+  function createWorkingCopy(trigger: HTMLButtonElement) {
+    if (copyAvailable && reference)
+      void handoff({ ...reference }, true, trigger);
   }
 
   async function edit(newFile = false) {
-    team.cancelNavigation();
-    const teamRequest = team.getNavigationRevision();
-    invalidateEditorRequest();
-    const request = editorRequest.current;
-    const activation = desktop.getActivationRevision();
-    if (!(await flushPrivateDrafts())) return;
-    if (
-      request !== editorRequest.current ||
-      teamRequest !== team.getNavigationRevision() ||
-      activation !== desktop.getActivationRevision()
-    )
-      return;
+    const { saved, current } = await transition.flush();
+    if (!saved || !current) return;
+    const isCurrent = transition.track();
     if (!resource || resource.immutable || version) return;
     const baseline = commit || resource.currentCommit;
     let file = path;
@@ -600,12 +408,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
           { label: 'Create Draft', value: 'create', default: true },
         ],
       });
-      if (
-        request !== editorRequest.current ||
-        teamRequest !== team.getNavigationRevision() ||
-        activation !== desktop.getActivationRevision()
-      )
-        return;
+      if (!isCurrent()) return;
       if (result?.button !== 'create' || !result.value.trim()) return;
       file = result.value.trim();
     }
@@ -628,12 +431,7 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
             newFile,
             controller.signal,
           );
-      if (
-        request !== editorRequest.current ||
-        teamRequest !== team.getNavigationRevision() ||
-        activation !== desktop.getActivationRevision()
-      )
-        return;
+      if (!isCurrent()) return;
       setEnvironmentOpen(false);
       setHistory(false);
       setEditor({
@@ -643,110 +441,16 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
         baseCommit: baseline,
       });
     } catch (error) {
-      if (
-        request !== editorRequest.current ||
-        teamRequest !== team.getNavigationRevision() ||
-        activation !== desktop.getActivationRevision()
-      )
-        return;
+      if (!isCurrent()) return;
       setError(
         error instanceof Error ? error.message : 'Could not open the editor.',
       );
     } finally {
-      if (request === editorRequest.current) {
+      if (editorController.current === controller) {
         editorController.current = null;
         setPending(false);
       }
     }
-  }
-
-  async function handoff(
-    source: Reference,
-    copying = false,
-    trigger = libraryActions.current,
-  ) {
-    const destinations = copying ? copyRooms : rooms;
-    if (
-      !source.resourceId ||
-      !source.path ||
-      !source.commit ||
-      !destinations.length
-    )
-      return;
-    const preferredRoom = copying ? (sourceRoom?.id ?? targetRoom) : targetRoom;
-    let roomId = destinations.some((room) => room.id === preferredRoom)
-      ? preferredRoom
-      : destinations[0].id;
-    const result = await desktop.dialog({
-      title: copying ? 'Create Working Copy' : 'Add to Message',
-      message: createElement(
-        'div',
-        null,
-        createElement('p', null, createElement('strong', null, source.path)),
-        createElement(
-          Select,
-          {
-            label: 'Room',
-            defaultValue: roomId,
-            onChange: (event) => {
-              roomId = event.target.value;
-            },
-          },
-          destinations.map((room) =>
-            createElement(
-              'option',
-              { key: room.id, value: room.id },
-              room.name,
-            ),
-          ),
-        ),
-      ),
-      input: copying
-        ? { label: 'File path', value: source.path.split('/').at(-1) }
-        : undefined,
-      buttons: [
-        { label: 'Cancel', value: 'cancel', cancel: true },
-        {
-          label: copying ? 'Create Copy' : 'Add to Message',
-          value: 'continue',
-          default: true,
-        },
-      ],
-    });
-    if (result?.button !== 'continue') {
-      requestAnimationFrame(() => trigger?.focus({ preventScroll: true }));
-      return;
-    }
-    if (!copying) {
-      await team.navigate({ roomId, reference: source });
-      return;
-    }
-    const room = destinations.find((item) => item.id === roomId);
-    const target = resources.find((item) => item.id === room?.resourceId);
-    const targetPath = result.value.trim();
-    if (!target || target.immutable || !targetPath) return;
-    setError('');
-    const navigation = team.getNavigationRevision();
-    const interaction = editorRequest.current;
-    const activation = desktop.getActivationRevision();
-    const saved = await publicationOperation.submit({
-      kind: 'copy',
-      resourceId: target.id,
-      input: {
-        expectedCommit: target.currentCommit,
-        path: targetPath,
-        sourceResourceId: source.resourceId,
-        sourceCommit: source.commit,
-        sourcePath: source.path,
-      },
-    });
-    if (
-      saved &&
-      navigation === team.getNavigationRevision() &&
-      interaction === editorRequest.current &&
-      activation === desktop.getActivationRevision()
-    )
-      await selectResource(target.id, { roomId, path: saved.publication.path });
   }
 
   function viewVersion(publication: Publication, sourceId: string) {
@@ -765,56 +469,23 @@ export function useLibraryController({ desktop, window }: AppWindowProps) {
     setComparison(publication);
   }
 
-  async function restore(publication: Publication, source: LibraryResource) {
-    if (
-      source.immutable ||
-      source.currentCommit === publication.commit ||
-      pending ||
-      publicationOperation.pending
-    )
-      return;
-    const target = {
-      id: source.id,
-      name: source.name,
-      expectedCommit: source.currentCommit,
-      commit: publication.commit,
-    };
-    const answer = await desktop.dialog({
-      title: 'Restore Shared Files',
-      message: `Restore all shared files in “${target.name}” to this version? This creates a new shared version; the current version stays in history.`,
-      buttons: [
-        { label: 'Cancel', value: 'cancel', cancel: true },
-        { label: 'Restore Version', value: 'restore', default: true },
-      ],
-    });
-    if (answer?.button !== 'restore') return;
-    setError('');
-    await publicationOperation.submit({
-      kind: 'restore',
-      resourceId: target.id,
-      input: { expectedCommit: target.expectedCommit, commit: target.commit },
-    });
-  }
-
   async function openDraft(item: (typeof drafts)[number]) {
     if (!(await flushTransition())) return;
-    const resource = resources.find(
-      (resource) => resource.id === item.resourceId,
-    );
-    if (!resource || resource.immutable) return;
+    const target = resources.find((entry) => entry.id === item.resourceId);
+    if (!target || target.immutable) return;
     closeSources();
     setEnvironmentOpen(false);
     setRequestReview(null);
     setVersion(null);
     setComparison(null);
     setPendingCompareCommit('');
-    setResourceId(resource.id);
+    setResourceId(target.id);
     setHistory(false);
     setEditor({
-      resourceId: resource.id,
+      resourceId: target.id,
       path: item.path,
       content: '',
-      baseCommit: resource.currentCommit,
+      baseCommit: target.currentCommit,
     });
   }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { useAccount } from '../../team/AuthContext';
 import { APIError } from '../../shared/api/http';
 import {
@@ -11,29 +11,19 @@ import { useTeam } from '../../team/TeamContext';
 import { useRead } from '../../shared/reads/useRead';
 import type { Agent } from '../workspace/api';
 import { tasksApi, taskSummaryPath, type TaskSummary, type Task } from './api';
+import {
+  initialTaskFormState,
+  taskFormReducer,
+  type PendingTaskRequest,
+} from './taskFormReducer';
 
-interface PendingAction {
-  key: string;
-  kind: 'input' | 'continue';
-  requestId: string;
-  revision: number;
-  content: string;
-  agentId: string;
-  addTurns: number;
-  addModelRequests: number;
-  fromLatest: boolean;
-  fromRunId?: string;
-  refreshModelSettings?: boolean;
-  participantAgentIds?: string[];
-}
-
-function isPendingAction(value: unknown): value is PendingAction {
+function isPendingAction(value: unknown): value is PendingTaskRequest {
   if (!value || typeof value !== 'object') return false;
-  const record = value as Partial<PendingAction>;
+  const record = value as Partial<PendingTaskRequest>;
   return (
     ['input', 'continue'].includes(record.kind ?? '') &&
     ['key', 'requestId', 'content', 'agentId'].every(
-      (key) => typeof record[key as keyof PendingAction] === 'string',
+      (key) => typeof record[key as keyof PendingTaskRequest] === 'string',
     ) &&
     Number.isInteger(record.revision) &&
     Number.isInteger(record.addTurns) &&
@@ -61,9 +51,27 @@ export function useTaskController(
     readSessionReceipt(key, isPendingAction),
   );
   const [acceptedTask, setTask] = useState<Task | null>(null);
-  const [error, setError] = useState(
-    savedRequest ? 'A previous action is awaiting confirmation.' : '',
+  const [form, dispatch] = useReducer(
+    taskFormReducer,
+    savedRequest,
+    initialTaskFormState,
   );
+  const {
+    error,
+    notice,
+    pending,
+    content,
+    agentId,
+    continueOpen,
+    fromLatest,
+    fromRunId,
+    refreshRoutes,
+    refreshModelSettings,
+    addTurns,
+    addModelRequests,
+    retryAvailable,
+    participantIds,
+  } = form;
   const taskRead = useRead<TaskSummary>(taskSummaryPath(id));
   const snapshot = taskRead.data?.task;
   const mismatch =
@@ -78,32 +86,7 @@ export function useTaskController(
   const loadError = mismatch
     ? 'This session does not belong to the selected work.'
     : taskRead.error;
-  const [notice, setNotice] = useState('');
-  const [pending, setPending] = useState(false);
-  const [content, setContent] = useState(savedRequest?.content ?? '');
-  const [agentId, setAgentId] = useState(savedRequest?.agentId ?? '');
-  const [continueOpen, setContinueOpen] = useState(
-    savedRequest?.kind === 'continue',
-  );
-  const [fromLatest, setFromLatest] = useState(
-    savedRequest?.fromLatest ?? false,
-  );
-  const [fromRunId, setFromRunId] = useState(savedRequest?.fromRunId ?? '');
-  const [refreshRoutes, setRefreshRoutes] = useState(
-    Boolean(savedRequest?.participantAgentIds),
-  );
-  const [refreshModelSettings, setRefreshModelSettings] = useState(
-    savedRequest?.refreshModelSettings ?? false,
-  );
-  const [addTurns, setAddTurns] = useState(savedRequest?.addTurns ?? 0);
-  const [addModelRequests, setAddModelRequests] = useState(
-    savedRequest?.addModelRequests ?? 0,
-  );
-  const [retryAvailable, setRetryAvailable] = useState(Boolean(savedRequest));
-  const request = useRef<PendingAction | null>(savedRequest);
-  const [participantIds, setParticipantIds] = useState<string[] | null>(
-    savedRequest?.participantAgentIds ?? null,
-  );
+  const request = useRef<PendingTaskRequest | null>(savedRequest);
 
   const roomId = task?.roomId;
   const activeRunId = task?.activeRunId;
@@ -205,9 +188,7 @@ export function useTaskController(
       requestId: saved.requestId,
       revision: saved.revision,
     };
-    setPending(true);
-    setError('');
-    setNotice('');
+    dispatch({ type: 'submit_start' });
     try {
       writeSessionReceipt(key, saved);
       const result =
@@ -232,30 +213,21 @@ export function useTaskController(
           ? result.task
           : current,
       );
-      setContent('');
-      setContinueOpen(false);
-      setAddTurns(0);
-      setAddModelRequests(0);
-      setFromLatest(false);
-      setFromRunId('');
-      setRefreshRoutes(false);
-      setRefreshModelSettings(false);
-      setParticipantIds(null);
       clearSessionReceipt(key);
       request.current = null;
-      setRetryAvailable(false);
+      dispatch({
+        type: 'submit_success',
+        notice:
+          kind === 'input'
+            ? 'Input saved for the next turn.'
+            : 'Continuation requested.',
+      });
       team.refresh();
-      setNotice(
-        kind === 'input'
-          ? 'Input saved for the next turn.'
-          : 'Continuation requested.',
-      );
     } catch (error) {
       const uncertain =
         !(error instanceof APIError) ||
         error.status === 0 ||
         error.status >= 500;
-      setRetryAvailable(uncertain);
       if (!uncertain) {
         clearSessionReceipt(key);
         request.current = null;
@@ -267,13 +239,14 @@ export function useTaskController(
         )
       )
         team.refresh();
-      setError(
-        error instanceof Error
-          ? error.message
-          : 'The action could not be saved.',
-      );
-    } finally {
-      setPending(false);
+      dispatch({
+        type: 'submit_error',
+        uncertain,
+        error:
+          error instanceof Error
+            ? error.message
+            : 'The action could not be saved.',
+      });
     }
   }
 
@@ -290,26 +263,36 @@ export function useTaskController(
     notice,
     pending,
     content,
-    setContent,
-    setAgentId,
+    setContent: (value: string) =>
+      dispatch({ type: 'set_field', patch: { content: value } }),
+    setAgentId: (value: string) =>
+      dispatch({ type: 'set_field', patch: { agentId: value } }),
     continueOpen,
-    setContinueOpen,
+    setContinueOpen: (value: boolean) =>
+      dispatch({ type: 'set_field', patch: { continueOpen: value } }),
     fromLatest,
-    setFromLatest,
+    setFromLatest: (value: boolean) =>
+      dispatch({ type: 'set_field', patch: { fromLatest: value } }),
     fromRunId,
-    setFromRunId,
+    setFromRunId: (value: string) =>
+      dispatch({ type: 'set_field', patch: { fromRunId: value } }),
     recoveryRun: recoveryLoaded ? taskRead.data?.recoveryRun : undefined,
     recoveryLoaded,
     refreshRoutes,
-    setRefreshRoutes,
+    setRefreshRoutes: (value: boolean) =>
+      dispatch({ type: 'set_field', patch: { refreshRoutes: value } }),
     refreshModelSettings,
-    setRefreshModelSettings,
+    setRefreshModelSettings: (value: boolean) =>
+      dispatch({ type: 'set_field', patch: { refreshModelSettings: value } }),
     addTurns,
-    setAddTurns,
+    setAddTurns: (value: number) =>
+      dispatch({ type: 'set_field', patch: { addTurns: value } }),
     addModelRequests,
-    setAddModelRequests,
+    setAddModelRequests: (value: number) =>
+      dispatch({ type: 'set_field', patch: { addModelRequests: value } }),
     retryAvailable,
-    setParticipantIds,
+    setParticipantIds: (value: string[] | null) =>
+      dispatch({ type: 'set_field', patch: { participantIds: value } }),
     roomAgents,
     membersError,
     retryMembers: () => void membersRead.refresh(),
